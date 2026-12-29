@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Static checks and restricted-word guard
+        run: |
+          python -m py_compile scripts/build_release.py
+          node --check physics.js
+          node --check vial.js
+          node --check toolbox.js
+          node --check web.js
+          node --check server.mjs
+          node --check tests/test_prism_core.mjs
+          node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('plugin.json','utf8'));if(m.id!=='t3-prism'||m.apiVersion!==11)throw new Error('bad manifest id/apiVersion');if(!Array.isArray(m.permissions)||!m.permissions.includes('ui')||!m.permissions.includes('agent')||!m.permissions.includes('server'))throw new Error('missing permissions');if((m.description||'').length>300||((m.locales&&m.locales.en&&m.locales.en.description)||'').length>300)throw new Error('description exceeds 300 chars');const web=m.entries.web.map(f=>fs.readFileSync(f,'utf8')).join('\n;\n');new Function('host',\"'use strict';\n\"+web);"
+          python -c "import pathlib,re;pat=re.compile(r'\u53cd\u4ee3|reverse[\s-]*proxy|\bproxied\b',re.I);hits=[];[hits.append(f'{p}:{i+1}') for p in sorted(pathlib.Path('.').rglob('*')) if p.is_file() and not any(x in p.parts for x in ('.git','__pycache__','dist','screenshots')) and p.suffix in ('.py','.js','.mjs','.css','.md','.json','.yml','.yaml') for i,l in enumerate(p.read_text('utf-8',errors='ignore').splitlines()) if pat.search(l)];assert not hits, f'Restricted wording found: {hits}'"
+          python -c "import pathlib;web=''.join(pathlib.Path(f).read_text('utf-8') for f in ('physics.js','vial.js','toolbox.js','web.js','server.mjs'));assert '48673' not in web and 'dsh-go-quota' not in web and 't3-quota-panel' not in web, 'Must remain 100% independent from quota panel'"
+      - name: Node core & server unit tests
+        run: node --test tests/test_prism_core.mjs

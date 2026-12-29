@@ -1,0 +1,22 @@
+{
+  "id": "t3-prism",
+  "apiVersion": 11,
+  "name": "T3 棱镜工具箱",
+  "version": "0.1.0",
+  "description": "输入区物理流体上下文瓶与按需模块化工具箱：浅水波浪、Token 拆解与压缩预警、草稿防丢保险库、快捷指令、跨环境会话雷达与本机只读系统体检。关闭即零占用，完全独立于额度面板。",
+  "author": "Lim nuli",
+  "repository": "https://github.com/lxwxy62-design/t3code-prism",
+  "license": "MIT",
+  "permissions": ["ui", "agent", "server"],
+  "entries": {
+    "web": ["physics.js", "vial.js", "toolbox.js", "web.js"],
+    "styles": ["prism.css"],
+    "server": "server.mjs"
+  },
+  "locales": {
+    "en": {
+      "name": "T3 Prism",
+      "description": "Input-area physics fluid context vial & on-demand modular toolbox: shallow-water waves, token breakdown, auto-compact warnings, draft vault, snippets, thread radar, and read-only system health. Zero idle cost; fully independent from quota panels."
+    }
+  }
+}
