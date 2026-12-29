@@ -1,4 +1,4 @@
-// T3 Prism v0.1.0 — On-demand modular toolbox (zero DOM / zero polling when closed, MIT).
+// T3 Prism v0.2.0 — On-demand modular toolbox (zero DOM / zero polling when closed, MIT).
 
 function T3PPrismIcon({ h, size = 16 }) {
   return h(
@@ -43,6 +43,20 @@ function t3pNormalizeProjects(raw) {
   return [];
 }
 
+function t3pCopyText(text, notify, okMsg, failMsg) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(String(text || "")).then(
+        () => notify(okMsg),
+        () => notify(failMsg)
+      );
+      return true;
+    }
+  } catch {}
+  notify(failMsg);
+  return false;
+}
+
 function T3PContextLabTab({ host, snap, vialSensitivity, restoreDraft, deleteDraft, saveDraftSnapshot, notify, tr }) {
   const { React, h } = host;
   const isDark = t3pIsDarkMode();
@@ -53,6 +67,7 @@ function T3PContextLabTab({ host, snap, vialSensitivity, restoreDraft, deleteDra
   const compacting = Boolean(state?.compacting);
   const working = Boolean(state?.working);
   const [draftText, setDraftText] = React.useState("");
+  const [hoveredSlice, setHoveredSlice] = React.useState(null);
 
   React.useEffect(() => {
     try {
@@ -86,17 +101,11 @@ function T3PContextLabTab({ host, snap, vialSensitivity, restoreDraft, deleteDra
     }
   };
 
-  const onCopyDraft = (text) => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(
-          () => notify(tr("已复制草稿", "Draft copied")),
-          () => notify(tr("复制失败", "Copy failed"))
-        );
-      }
-    } catch {
-      notify(tr("复制失败", "Copy failed"));
-    }
+  const sliceReadout = hoveredSlice && metrics.slices && metrics.slices[hoveredSlice] ? metrics.slices[hoveredSlice] : null;
+  const sliceTitles = {
+    uncached: tr("未缓存输入层", "Uncached input"),
+    cached: tr("缓存命中层", "Cached input"),
+    output: tr("输出层", "Output tokens"),
   };
 
   return h(
@@ -105,28 +114,37 @@ function T3PContextLabTab({ host, snap, vialSensitivity, restoreDraft, deleteDra
     h(
       "div",
       { className: "t3p-ctx-hero" },
-      h(T3PVialCanvas, {
-        h,
-        React,
-        metrics,
-        working,
-        compacting,
-        sensitivity: vialSensitivity,
-        variant: "hero",
-        isDark,
-        stirSignal: 0,
-      }),
+      h(
+        "div",
+        { className: "t3p-hero-vial-col" },
+        h(T3PVialCanvas, {
+          h,
+          React,
+          metrics,
+          working,
+          compacting,
+          sensitivity: vialSensitivity,
+          variant: "hero",
+          isDark,
+          stirSignal: 0,
+          hoveredSlice,
+          interactive: true,
+        }),
+        h("span", { className: "t3p-hero-hint" }, tr("点瓶身拨浪", "Click to ripple"))
+      ),
       h(
         "div",
         { className: "t3p-ctx-main" },
         h(
           "div",
           { className: "t3p-ctx-title-row" },
-          h("span", { className: "t3p-ctx-big t3p-num" }, metrics.hasData ? t3pFmtPct(metrics.pct) : "—"),
+          h("span", { className: "t3p-ctx-big t3p-num" }, sliceReadout ? sliceReadout.pct + "%" : metrics.hasData ? t3pFmtPct(metrics.pct) : "—"),
           h(
             "span",
             { className: "t3p-pill " + (compacting ? "warn" : metrics.tone === "danger" ? "danger" : metrics.tone === "warn" ? "warn" : metrics.hasData ? "ok" : "") },
-            compacting
+            sliceReadout
+              ? `${sliceTitles[hoveredSlice]} · ${t3pFmtTok(sliceReadout.tokens)}`
+              : compacting
               ? tr("正在压缩", "Compacting")
               : working
               ? tr("运行中", "Working")
@@ -137,28 +155,73 @@ function T3PContextLabTab({ host, snap, vialSensitivity, restoreDraft, deleteDra
         ),
         h(
           "div",
-          { style: { fontSize: "12px", color: "var(--t3p-muted)", marginBottom: "8px" }, className: "t3p-num" },
+          { style: { fontSize: "12px", color: "var(--t3p-muted)", marginBottom: "10px" }, className: "t3p-num" },
           metrics.hasData
             ? `${t3pFmtTok(metrics.usedTokens)} / ${t3pFmtTok(metrics.maxTokens)} tokens` +
-                (metrics.compactAt ? tr(` · 压缩线 ${t3pFmtTok(metrics.compactAt)}`, ` · compacts at ${t3pFmtTok(metrics.compactAt)}`) : "")
-            : tr("发送首条消息后自动显示流体水位与 Token 构成。", "Liquid level and token breakdown appear after the first response.")
+                (metrics.compactAt ? tr(` · 压缩线 ${t3pFmtTok(metrics.compactAt)}`, ` · compacts at ${t3pFmtTok(metrics.compactAt)}`) : "") +
+                (metrics.draftEstTokens > 0 ? tr(` · 草稿 +${metrics.draftEstTokens}`, ` · draft +${metrics.draftEstTokens}`) : "")
+            : tr("发送首条消息后自动显示流体水位与三层构成。", "Liquid level and stratified layers appear after the first response.")
         ),
-        h(T3PSegBar, { h, metrics, compacting })
+        h(T3PSegBar, { h, metrics, compacting, hoveredSlice, onHoverSlice: setHoveredSlice }),
+        h(
+          "div",
+          { className: "t3p-legend t3p-num", style: { marginTop: "8px", marginBottom: 0 }, onMouseLeave: () => setHoveredSlice(null) },
+          [
+            ["uncached", "#0ea5e9", tr(`未缓存 ${t3pFmtTok(metrics.slices.uncached.tokens)}`, `Uncached ${t3pFmtTok(metrics.slices.uncached.tokens)}`)],
+            ["cached", "#10b981", tr(`缓存 ${t3pFmtTok(metrics.slices.cached.tokens)}`, `Cached ${t3pFmtTok(metrics.slices.cached.tokens)}`)],
+            ["output", "#8b5cf6", tr(`输出 ${t3pFmtTok(metrics.slices.output.tokens)}`, `Output ${t3pFmtTok(metrics.slices.output.tokens)}`)],
+          ].map(([key, color, label]) =>
+            h(
+              "span",
+              {
+                key,
+                className: "t3p-legend-item" + (hoveredSlice === key ? " is-active" : ""),
+                onMouseEnter: () => setHoveredSlice(key),
+                "data-t3p-slice": key,
+              },
+              h("span", { className: "t3p-swatch", style: { background: color } }),
+              label
+            )
+          ),
+          metrics.draftFill !== null && metrics.draftFill > metrics.fill + 0.008
+            ? h("span", { className: "t3p-legend-item" }, h("span", { className: "t3p-swatch-dash" }), tr("虚线为草稿水位", "Dashed: draft"))
+            : null
+        )
       )
     ),
     h(
       "div",
-      { className: "t3p-metrics-grid" },
-      h("div", { className: "t3p-stat-card" }, h("div", { className: "t3p-stat-label" }, tr("输入 Token", "Input")), h("div", { className: "t3p-stat-val t3p-num" }, t3pFmtTok(metrics.inputTokens))),
+      { className: "t3p-metrics-grid", onMouseLeave: () => setHoveredSlice(null) },
       h(
         "div",
-        { className: "t3p-stat-card" },
+        { className: "t3p-stat-card" + (hoveredSlice === "uncached" ? " is-lit" : ""), onMouseEnter: () => setHoveredSlice("uncached") },
+        h("div", { className: "t3p-stat-label" }, tr("输入 Token", "Input")),
+        h("div", { className: "t3p-stat-val t3p-num" }, t3pFmtTok(metrics.inputTokens))
+      ),
+      h(
+        "div",
+        { className: "t3p-stat-card" + (hoveredSlice === "cached" ? " is-lit" : ""), onMouseEnter: () => setHoveredSlice("cached") },
         h("div", { className: "t3p-stat-label" }, tr("缓存命中", "Cache hit")),
         h("div", { className: "t3p-stat-val t3p-num" }, metrics.cacheHitPct !== null ? metrics.cacheHitPct + "%" : "—")
       ),
-      h("div", { className: "t3p-stat-card" }, h("div", { className: "t3p-stat-label" }, tr("输出 Token", "Output")), h("div", { className: "t3p-stat-val t3p-num" }, t3pFmtTok(metrics.outputTokens))),
-      h("div", { className: "t3p-stat-card" }, h("div", { className: "t3p-stat-label" }, tr("距压缩线", "To compact")), h("div", { className: "t3p-stat-val t3p-num" }, t3pFmtTok(metrics.tokensToCompact))),
-      h("div", { className: "t3p-stat-card" }, h("div", { className: "t3p-stat-label" }, tr("单轮均值", "Avg / turn")), h("div", { className: "t3p-stat-val t3p-num" }, t3pFmtTok(metrics.avgTurnDelta))),
+      h(
+        "div",
+        { className: "t3p-stat-card" + (hoveredSlice === "output" ? " is-lit" : ""), onMouseEnter: () => setHoveredSlice("output") },
+        h("div", { className: "t3p-stat-label" }, tr("输出 Token", "Output")),
+        h("div", { className: "t3p-stat-val t3p-num" }, t3pFmtTok(metrics.outputTokens))
+      ),
+      h(
+        "div",
+        { className: "t3p-stat-card" },
+        h("div", { className: "t3p-stat-label" }, tr("距压缩线", "To compact")),
+        h("div", { className: "t3p-stat-val t3p-num" }, t3pFmtTok(metrics.tokensToCompact))
+      ),
+      h(
+        "div",
+        { className: "t3p-stat-card" },
+        h("div", { className: "t3p-stat-label" }, tr("单轮均值", "Avg / turn")),
+        h("div", { className: "t3p-stat-val t3p-num" }, t3pFmtTok(metrics.avgTurnDelta))
+      ),
       h(
         "div",
         { className: "t3p-stat-card" },
@@ -172,7 +235,7 @@ function T3PContextLabTab({ host, snap, vialSensitivity, restoreDraft, deleteDra
       h("span", null, tr("本会话上下文曲线", "Session context trend")),
       h("span", { style: { fontSize: "11px", color: "var(--t3p-muted)", fontWeight: 400 }, className: "t3p-num" }, tr(`${history.length} 个采样`, `${history.length} samples`))
     ),
-    h(T3PSparkline, { h, points: history, maxTokens: metrics.maxTokens, compactAt: metrics.compactAt, tone: compacting ? "compacting" : metrics.tone, height: 64, width: 656 }),
+    h(T3PSparkline, { h, points: history, maxTokens: metrics.maxTokens, compactAt: metrics.compactAt, tone: compacting ? "compacting" : metrics.tone, height: 68, width: 656, showAxis: true }),
     h(
       "div",
       { className: "t3p-sec-title" },
@@ -202,7 +265,7 @@ function T3PContextLabTab({ host, snap, vialSensitivity, restoreDraft, deleteDra
                 "div",
                 { style: { display: "inline-flex", gap: "4px", flexShrink: 0 } },
                 h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-primary", onClick: () => restoreDraft(item.text) }, tr("恢复", "Restore")),
-                h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: () => onCopyDraft(item.text) }, tr("复制", "Copy")),
+                h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: () => t3pCopyText(item.text, notify, tr("已复制草稿", "Draft copied"), tr("复制失败", "Copy failed")) }, tr("复制", "Copy")),
                 h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-danger", onClick: () => deleteDraft(key) }, tr("删除", "Delete"))
               )
             )
@@ -215,7 +278,9 @@ function T3PSnippetsTab({ host, snap, customSnippets, saveCustomSnippets, closeM
   const { React, h } = host;
   const [query, setQuery] = React.useState("");
   const [cat, setCat] = React.useState("all");
-  const [editing, setEditing] = React.useState(null); // null | { id?, title, desc, body, category }
+  const [editing, setEditing] = React.useState(null);
+  const [ioMode, setIoMode] = React.useState(null); // null | "import" | "export"
+  const [ioText, setIoText] = React.useState("");
 
   const state = snap.active;
   const threadKey = state?.threadKey || "__global__";
@@ -306,6 +371,46 @@ function T3PSnippetsTab({ host, snap, customSnippets, saveCustomSnippets, closeM
     notify(tr("已删除指令", "Snippet deleted"));
   };
 
+  const onOpenExport = () => {
+    const payload = JSON.stringify(Array.isArray(customSnippets) ? customSnippets : [], null, 2);
+    setIoText(payload);
+    setIoMode("export");
+    t3pCopyText(payload, notify, tr("已复制自定义指令 JSON", "Copied custom snippets JSON"), tr("已生成 JSON，可手动复制", "JSON ready to copy"));
+  };
+
+  const onApplyImport = () => {
+    try {
+      const parsed = JSON.parse(ioText || "[]");
+      if (!Array.isArray(parsed)) throw new Error("Expected JSON array");
+      const incoming = [];
+      for (const row of parsed) {
+        if (!row || typeof row !== "object") continue;
+        const title = String(row.title || "").trim().slice(0, 36);
+        const body = String(row.body || "").trim();
+        if (!title || !body) continue;
+        incoming.push({
+          id: "snip-" + Date.now() + "-" + incoming.length,
+          title,
+          desc: String(row.desc || "").trim().slice(0, 90),
+          body,
+          category: "custom",
+        });
+        if (incoming.length >= 50) break;
+      }
+      if (!incoming.length) {
+        notify(tr("未找到有效指令条目（需含 title 和 body）", "No valid snippets found (need title and body)"));
+        return;
+      }
+      const merged = [...incoming, ...(Array.isArray(customSnippets) ? customSnippets : [])].slice(0, 50);
+      saveCustomSnippets(merged);
+      setIoMode(null);
+      setIoText("");
+      notify(tr(`已导入 ${incoming.length} 条指令`, `Imported ${incoming.length} snippet(s)`));
+    } catch {
+      notify(tr("JSON 格式无效，请检查后重试", "Invalid JSON format"));
+    }
+  };
+
   return h(
     "div",
     { "data-t3p-tab-view": "snippets" },
@@ -319,30 +424,51 @@ function T3PSnippetsTab({ host, snap, customSnippets, saveCustomSnippets, closeM
         placeholder: tr("搜索指令或关键字…", "Search snippets…"),
         onChange: (e) => setQuery(e.target.value),
       }),
+      h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: () => { setIoText(""); setIoMode(ioMode === "import" ? null : "import"); }, "data-t3p-snip-import": "1" }, tr("导入", "Import")),
+      h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: onOpenExport, "data-t3p-snip-export": "1" }, tr("导出", "Export")),
       h(
         "button",
         {
           type: "button",
           className: "t3p-btn t3p-btn-primary",
-          onClick: () => setEditing({ title: "", desc: "", body: "", category: "custom" }),
+          onClick: () => { setIoMode(null); setEditing({ title: "", desc: "", body: "", category: "custom" }); },
         },
         tr("新建", "New")
       )
     ),
+    ioMode
+      ? h(
+          "div",
+          { className: "t3p-snip-editor", "data-t3p-snip-io": ioMode },
+          h(
+            "div",
+            { style: { fontSize: "11.5px", fontWeight: 600 } },
+            ioMode === "import"
+              ? tr("粘贴 JSON 数组（每项含 title 与 body，最多 50 条）", "Paste a JSON array of { title, body } items (max 50)")
+              : tr("自定义指令 JSON 备份", "Custom snippets JSON export")
+          ),
+          h("textarea", {
+            className: "t3p-textarea",
+            rows: 4,
+            value: ioText,
+            placeholder: '[{"title":"Review","body":"Check diff carefully"}]',
+            onChange: (e) => setIoText(e.target.value),
+          }),
+          h(
+            "div",
+            { style: { display: "flex", justifyContent: "flex-end", gap: "6px" } },
+            h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: () => setIoMode(null) }, tr("关闭", "Close")),
+            ioMode === "import"
+              ? h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-primary", onClick: onApplyImport, "data-t3p-snip-apply-import": "1" }, tr("确定", "Apply"))
+              : null
+          )
+        )
+      : null,
     h(
       "div",
       { className: "t3p-chips", style: { marginBottom: "10px" } },
       cats.map(([key, label]) =>
-        h(
-          "button",
-          {
-            key,
-            type: "button",
-            className: "t3p-chip" + (cat === key ? " active" : ""),
-            onClick: () => setCat(key),
-          },
-          label
-        )
+        h("button", { key, type: "button", className: "t3p-chip" + (cat === key ? " active" : ""), onClick: () => setCat(key) }, label)
       )
     ),
     editing
@@ -398,12 +524,8 @@ function T3PSnippetsTab({ host, snap, customSnippets, saveCustomSnippets, closeM
                 "div",
                 { style: { display: "flex", gap: "6px", marginTop: "auto", paddingTop: "4px" } },
                 h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-primary", onClick: () => onInsert(item) }, tr("插入", "Insert")),
-                !item.builtin
-                  ? h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: () => setEditing({ ...item }) }, tr("编辑", "Edit"))
-                  : null,
-                !item.builtin
-                  ? h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-danger", onClick: () => onDeleteCustom(item.id) }, tr("删除", "Delete"))
-                  : null
+                !item.builtin ? h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: () => setEditing({ ...item }) }, tr("编辑", "Edit")) : null,
+                !item.builtin ? h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-danger", onClick: () => onDeleteCustom(item.id) }, tr("删除", "Delete")) : null
               )
             )
           )
@@ -445,6 +567,10 @@ function T3PThreadsTab({ host, closeModal, tr }) {
     return list;
   }, [rawThreads]);
 
+  const pendingCount = sorted.filter(
+    (t) => t.awaiting || t.hasPendingUserInput || t.pendingRequestCount > 0 || t.status === "waiting" || t.status === "failed" || t.error
+  ).length;
+
   const q = query.trim().toLowerCase();
   const visible = sorted.filter((t) => {
     const needs = t.awaiting || t.hasPendingUserInput || t.pendingRequestCount > 0 || t.status === "waiting" || t.status === "failed" || t.error;
@@ -482,10 +608,10 @@ function T3PThreadsTab({ host, closeModal, tr }) {
         { className: "t3p-chips" },
         [
           ["all", tr(`全部 ${sorted.length}`, `All ${sorted.length}`)],
-          ["attention", tr("待处理", "Pending")],
+          ["attention", pendingCount > 0 ? tr(`待处理 ${pendingCount}`, `Pending ${pendingCount}`) : tr("待处理", "Pending")],
           ["running", tr("运行中", "Running")],
         ].map(([key, label]) =>
-          h("button", { key, type: "button", className: "t3p-chip" + (filter === key ? " active" : ""), onClick: () => setFilter(key) }, label)
+          h("button", { key, type: "button", className: "t3p-chip t3p-num" + (filter === key ? " active" : ""), onClick: () => setFilter(key) }, label)
         )
       )
     ),
@@ -524,13 +650,14 @@ function T3PThreadsTab({ host, closeModal, tr }) {
 }
 
 // Mounted ONLY when the System Radar tab is active AND modules.radar is enabled.
-function T3PRadarTab({ host, tr }) {
+function T3PRadarTab({ host, notify, tr }) {
   const { React, h } = host;
   const rawProjects = host.agent && typeof host.agent.useProjects === "function" ? host.agent.useProjects({ allEnvironments: true }) : [];
   const [data, setData] = React.useState(null);
   const [loading, setLoading] = React.useState(false);
   const [err, setErr] = React.useState("");
   const [skillQuery, setSkillQuery] = React.useState("");
+  const [dirtyOnly, setDirtyOnly] = React.useState(false);
 
   const roots = React.useMemo(
     () =>
@@ -566,10 +693,7 @@ function T3PRadarTab({ host, tr }) {
 
   const skillNames = React.useMemo(() => {
     if (!data || !data.skills) return [];
-    const list = [
-      ...(data.skills.agents?.names || []),
-      ...(data.skills.dsh?.names || []),
-    ];
+    const list = [...(data.skills.agents?.names || []), ...(data.skills.dsh?.names || [])];
     const seen = new Set();
     const out = [];
     for (const n of list) {
@@ -582,6 +706,23 @@ function T3PRadarTab({ host, tr }) {
     const q = skillQuery.trim().toLowerCase();
     return q ? out.filter((n) => n.toLowerCase().includes(q)) : out;
   }, [data, skillQuery]);
+
+  const reposAll = data?.repos || [];
+  const visibleRepos = dirtyOnly ? reposAll.filter((r) => !r.ok || r.dirtyCount > 0 || r.untrackedCount > 0) : reposAll;
+
+  const onCopyReport = () => {
+    if (!data) return;
+    const lines = [
+      `# T3 Prism Health (${data.checkedAt || ""})`,
+      `- Platform: ${data.platform || "unknown"}`,
+      `- Skills: ${data.skills?.total ?? 0}`,
+      `- Workflows: ${data.workflows?.count ?? 0}`,
+      `- MCP (names only): ${data.mcp?.enabledCount ?? 0}/${data.mcp?.count ?? 0} (${(data.mcp?.servers || []).map((s) => `${s.name}:${s.enabled ? "on" : "off"}`).join(", ")})`,
+      `- Git repos: ${reposAll.length}`,
+      ...reposAll.map((r) => `  - ${r.name} (${r.branch}): ${r.ok ? `M ${r.dirtyCount} / ? ${r.untrackedCount}` : r.error}`),
+    ];
+    t3pCopyText(lines.join("\n"), notify, tr("已复制脱敏体检报告", "Copied sanitized health report"), tr("复制失败", "Copy failed"));
+  };
 
   return h(
     "div",
@@ -596,7 +737,12 @@ function T3PRadarTab({ host, tr }) {
           ? tr(`仅打开时按需体检 · ${data.checkedAt.slice(11, 19)} UTC`, `On-demand scan · ${data.checkedAt.slice(11, 19)} UTC`)
           : tr("仅打开时按需只读体检，不暴露密钥或参数。", "On-demand read-only scan; zero secrets or args exposed.")
       ),
-      h("button", { type: "button", className: "t3p-btn t3p-btn-sm", disabled: loading, onClick: loadSnapshot }, loading ? tr("扫描中", "Scanning") : tr("刷新", "Refresh"))
+      h(
+        "div",
+        { style: { display: "inline-flex", gap: "6px" } },
+        data ? h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: onCopyReport, "data-t3p-radar-copy": "1" }, tr("复制报告", "Copy")) : null,
+        h("button", { type: "button", className: "t3p-btn t3p-btn-sm", disabled: loading, onClick: loadSnapshot }, loading ? tr("扫描中", "Scanning") : tr("刷新", "Refresh"))
+      )
     ),
     err ? h("div", { className: "t3p-empty", style: { color: "var(--t3p-danger)" } }, err) : null,
     !data && loading ? h("div", { className: "t3p-empty" }, tr("正在只读读取本机状态…", "Reading local health snapshot…")) : null,
@@ -610,7 +756,7 @@ function T3PRadarTab({ host, tr }) {
             h("div", { className: "t3p-stat-card" }, h("div", { className: "t3p-stat-label" }, "Skills"), h("div", { className: "t3p-stat-val t3p-num" }, String(data.skills?.total ?? 0))),
             h("div", { className: "t3p-stat-card" }, h("div", { className: "t3p-stat-label" }, "Workflows"), h("div", { className: "t3p-stat-val t3p-num" }, String(data.workflows?.count ?? 0))),
             h("div", { className: "t3p-stat-card" }, h("div", { className: "t3p-stat-label" }, "MCP"), h("div", { className: "t3p-stat-val t3p-num" }, `${data.mcp?.enabledCount ?? 0}/${data.mcp?.count ?? 0}`)),
-            h("div", { className: "t3p-stat-card" }, h("div", { className: "t3p-stat-label" }, tr("Git 仓库", "Git repos")), h("div", { className: "t3p-stat-val t3p-num" }, String((data.repos || []).length)))
+            h("div", { className: "t3p-stat-card" }, h("div", { className: "t3p-stat-label" }, tr("Git 仓库", "Git repos")), h("div", { className: "t3p-stat-val t3p-num" }, String(reposAll.length)))
           ),
           h(
             "div",
@@ -630,14 +776,25 @@ function T3PRadarTab({ host, tr }) {
           h(
             "div",
             { className: "t3p-sec-title" },
-            h("span", null, tr(`Git 仓库状态（${(data.repos || []).length}）`, `Git repositories (${(data.repos || []).length})`))
+            h("span", null, tr(`Git 仓库状态（${visibleRepos.length}/${reposAll.length}）`, `Git repositories (${visibleRepos.length}/${reposAll.length})`)),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "t3p-chip" + (dirtyOnly ? " active" : ""),
+                style: { height: "22px", fontSize: "10.5px" },
+                "data-t3p-radar-dirty": "1",
+                onClick: () => setDirtyOnly((v) => !v),
+              },
+              tr("仅看未提交", "Dirty only")
+            )
           ),
-          (data.repos || []).length === 0
-            ? h("div", { className: "t3p-empty", style: { padding: "10px" } }, tr("暂未发现本地 Git 仓库。", "No local Git repositories detected."))
-            : data.repos.map((r) =>
+          visibleRepos.length === 0
+            ? h("div", { className: "t3p-empty", style: { padding: "10px" } }, dirtyOnly ? tr("全部仓库均干净。", "All repositories are clean.") : tr("暂未发现本地 Git 仓库。", "No local Git repositories detected."))
+            : visibleRepos.map((r) =>
                 h(
                   "div",
-                  { key: r.root, className: "t3p-repo-row" },
+                  { key: r.root, className: "t3p-repo-row", "data-t3p-repo": r.name },
                   h(
                     "div",
                     { className: "t3p-repo-main" },
@@ -691,6 +848,8 @@ function T3PPrismToolbox({
   modules,
   toggleModule,
   vialSensitivity,
+  toolboxWide,
+  toggleWide,
   snap,
   customSnippets,
   saveCustomSnippets,
@@ -706,7 +865,7 @@ function T3PPrismToolbox({
   const [modMenuOpen, setModMenuOpen] = React.useState(false);
 
   const tabDefs = [
-    ["context", tr("上下文", "Context"), true], // Context Lab always accessible in toolbox
+    ["context", tr("上下文", "Context"), true],
     ["snippets", tr("指令", "Snippets"), Boolean(modules.snippets)],
     ["threads", tr("会话", "Threads"), Boolean(modules.threads)],
     ["radar", tr("雷达", "Radar"), Boolean(modules.radar)],
@@ -746,6 +905,7 @@ function T3PPrismToolbox({
 
   const moduleRows = [
     ["vial", tr("流体上下文瓶", "Context Vial")],
+    ["guard", tr("上下文预警条", "Guard Banner")],
     ["snippets", tr("快捷指令", "Snippets")],
     ["threads", tr("会话雷达", "Thread Radar")],
     ["radar", tr("系统体检", "System Radar")],
@@ -765,7 +925,7 @@ function T3PPrismToolbox({
     },
     h(
       "div",
-      { className: "t3p-modal" },
+      { className: "t3p-modal" + (toolboxWide ? " is-wide" : ""), "data-t3p-wide": toolboxWide ? "1" : "0" },
       h(
         "div",
         { className: "t3p-modal-head" },
@@ -793,6 +953,16 @@ function T3PPrismToolbox({
         h(
           "div",
           { className: "t3p-head-right" },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "t3p-btn t3p-btn-sm",
+              "data-t3p-wide-btn": "1",
+              onClick: toggleWide,
+            },
+            toolboxWide ? tr("紧凑", "Compact") : tr("宽幅", "Wide")
+          ),
           h(
             "button",
             {
@@ -842,7 +1012,7 @@ function T3PPrismToolbox({
           : activeTab === "threads" && modules.threads
           ? h(T3PThreadsTab, { host, closeModal, tr })
           : activeTab === "radar" && modules.radar
-          ? h(T3PRadarTab, { host, tr })
+          ? h(T3PRadarTab, { host, notify, tr })
           : null
       ),
       h(

@@ -1,14 +1,16 @@
-// T3 Prism v0.1.0 — Extension bootstrap, reactive snapshot store, commands & settings (MIT).
+// T3 Prism v0.2.0 — Extension bootstrap, reactive snapshot store, banner guard, commands & settings (MIT).
 // 100% independent from quota panels: separate ID, storage, styles, and zero quota/billing code.
 
 (function initT3Prism(host) {
   const { React, h } = host;
 
-  const DEFAULT_MODULES = { vial: true, snippets: true, threads: true, radar: true };
+  const DEFAULT_MODULES = { vial: true, guard: true, snippets: true, threads: true, radar: true };
   const STORAGE_KEYS = {
     modules: "modules",
     draftAutoSave: "draftAutoSave",
     vialSensitivity: "vialSensitivity",
+    vialStyle: "vialStyle",
+    toolboxWide: "toolboxWide",
     customSnippets: "customSnippets",
     draftVault: "draftVault",
   };
@@ -47,10 +49,13 @@
     vialSensitivity: ["normal", "soft", "static"].includes(safeGet(STORAGE_KEYS.vialSensitivity, "normal"))
       ? safeGet(STORAGE_KEYS.vialSensitivity, "normal")
       : "normal",
+    vialStyle: safeGet(STORAGE_KEYS.vialStyle, "pill") === "tube" ? "tube" : "pill",
+    toolboxWide: Boolean(safeGet(STORAGE_KEYS.toolboxWide, false)),
     customSnippets: Array.isArray(safeGet(STORAGE_KEYS.customSnippets, [])) ? safeGet(STORAGE_KEYS.customSnippets, []) : [],
+    dismissedGuards: {},
     toolboxOpen: false,
     activeTab: "context",
-    toast: null, // { id, text, undoModule?, undoLabel? }
+    toast: null,
   };
 
   let toastTimer = 0;
@@ -161,6 +166,7 @@
       const tr = makeTr(lang);
       const labels = {
         vial: tr("流体上下文瓶", "Context Vial"),
+        guard: tr("上下文预警条", "Guard Banner"),
         snippets: tr("快捷指令", "Snippets"),
         threads: tr("会话雷达", "Thread Radar"),
         radar: tr("系统体检", "System Radar"),
@@ -175,6 +181,11 @@
 
   const toggleModule = (key) => setModule(key, !state.modules[key]);
 
+  const dismissGuard = (threadKey) => {
+    state.dismissedGuards = { ...state.dismissedGuards, [threadKey || "__global__"]: true };
+    emit();
+  };
+
   const setDraftAutoSave = (on) => {
     state.draftAutoSave = Boolean(on);
     safeSet(STORAGE_KEYS.draftAutoSave, state.draftAutoSave);
@@ -185,6 +196,20 @@
     if (!["normal", "soft", "static"].includes(val)) return;
     state.vialSensitivity = val;
     safeSet(STORAGE_KEYS.vialSensitivity, val);
+    emit();
+  };
+
+  const setVialStyle = (val) => {
+    const next = val === "tube" ? "tube" : "pill";
+    if (state.vialStyle === next) return;
+    state.vialStyle = next;
+    safeSet(STORAGE_KEYS.vialStyle, next);
+    emit();
+  };
+
+  const toggleWide = () => {
+    state.toolboxWide = !state.toolboxWide;
+    safeSet(STORAGE_KEYS.toolboxWide, state.toolboxWide);
     emit();
   };
 
@@ -208,11 +233,12 @@
     emit();
   };
 
-  // Sync external storage edits (e.g. from another window/settings reload).
   for (const [k, apply] of [
     [STORAGE_KEYS.modules, (v) => (state.modules = { ...DEFAULT_MODULES, ...(v || {}) })],
     [STORAGE_KEYS.draftAutoSave, (v) => (state.draftAutoSave = v !== false)],
     [STORAGE_KEYS.vialSensitivity, (v) => { if (["normal", "soft", "static"].includes(v)) state.vialSensitivity = v; }],
+    [STORAGE_KEYS.vialStyle, (v) => (state.vialStyle = v === "tube" ? "tube" : "pill")],
+    [STORAGE_KEYS.toolboxWide, (v) => (state.toolboxWide = Boolean(v))],
     [STORAGE_KEYS.customSnippets, (v) => (state.customSnippets = Array.isArray(v) ? v : [])],
     [STORAGE_KEYS.draftVault, (v) => (state.draftVault = t3pTruncateVault(v || {}, 12))],
   ]) {
@@ -233,7 +259,6 @@
       const nextKey = chatProps?.threadKey || "__global__";
       const nextModel = chatProps?.model || chatProps?.driver || "";
 
-      // Capture draft when leaving the previous thread (zero polling).
       if (lastThreadKey && lastThreadKey !== nextKey && state.draftAutoSave && lastDraftSeen.trim()) {
         saveDraftSnapshot(lastThreadKey, lastDraftSeen, state.active?.model || state.active?.driver || "");
       }
@@ -296,6 +321,7 @@
     return h(T3PVialToolbarWidget, {
       host,
       modules: snap.modules,
+      vialStyle: snap.vialStyle,
       vialSensitivity: snap.vialSensitivity,
       useChatSnapshot: () => snap,
       openToolbox,
@@ -307,7 +333,24 @@
     });
   }
 
-  // ---------- 3. On-demand Prism Toolbox + Undo Toast ----------
+  // ---------- 3. Native composer.banner Context Guard ----------
+  function BannerMount() {
+    const lang = typeof host.useLang === "function" ? host.useLang() : "zh";
+    const tr = React.useMemo(() => makeTr(lang), [lang]);
+    const snap = useStore();
+    return h(T3PContextGuardBanner, {
+      host,
+      modules: snap.modules,
+      snap,
+      dismissedGuards: snap.dismissedGuards,
+      dismissGuard,
+      saveDraftSnapshot,
+      notify: showToast,
+      tr,
+    });
+  }
+
+  // ---------- 4. On-demand Prism Toolbox + Undo Toast ----------
   function AppMount() {
     const lang = typeof host.useLang === "function" ? host.useLang() : "zh";
     const isZh = lang !== "en";
@@ -326,6 +369,8 @@
         modules: snap.modules,
         toggleModule,
         vialSensitivity: snap.vialSensitivity,
+        toolboxWide: snap.toolboxWide,
+        toggleWide,
         snap,
         customSnippets: snap.customSnippets,
         saveCustomSnippets,
@@ -364,7 +409,7 @@
     );
   }
 
-  // ---------- 4. Settings View ----------
+  // ---------- 5. Settings View ----------
   function SettingsView() {
     const lang = typeof host.useLang === "function" ? host.useLang() : "zh";
     const tr = React.useMemo(() => makeTr(lang), [lang]);
@@ -383,8 +428,9 @@
     }, []);
 
     const modItems = [
-      ["vial", tr("流体上下文瓶", "Fluid Context Vial"), tr("输入框发送按钮旁的浅水物理瓶与治理浮层", "Shallow-water vial and quick actions beside Send")],
-      ["snippets", tr("快捷指令", "Quick Snippets"), tr("内置双语工程指令与自定义变量片段", "Built-in bilingual prompts and custom templates")],
+      ["vial", tr("流体上下文瓶", "Fluid Context Vial"), tr("输入框发送按钮旁的纤细 120Hz 实验瓶与治理浮层", "Slender 120Hz vial and quick actions beside Send")],
+      ["guard", tr("上下文预警条", "Context Guard Banner"), tr("上下文 ≥88% 或逼近压缩线时在输入区上方弹出原生提醒", "Native banner above composer at >=88% or near auto-compact")],
+      ["snippets", tr("快捷指令", "Quick Snippets"), tr("内置双语工程指令、变量插值与 JSON 导入/导出", "Built-in bilingual prompts, variables & JSON import/export")],
       ["threads", tr("会话雷达", "Thread Radar"), tr("按需挂载的跨环境待处理会话聚合", "On-demand cross-environment pending thread list")],
       ["radar", tr("系统体检", "System Radar"), tr("按需只读查看 Skills / Workflows / 脱敏 MCP / Git 仓", "On-demand read-only Skills, Workflows, MCP names & Git")],
     ];
@@ -414,6 +460,26 @@
       h(
         "div",
         { className: "t3p-set-card" },
+        h(
+          "div",
+          { className: "t3p-set-row" },
+          h(
+            "div",
+            null,
+            h("div", { style: { fontWeight: 600 } }, tr("瓶身外观", "Vial style")),
+            h("div", { className: "t3p-set-desc" }, tr("胶囊含百分比数字；纯瓶身极致精简", "Pill includes percentage; Tube shows only the glass vial"))
+          ),
+          h(
+            "div",
+            { className: "t3p-chips" },
+            [
+              ["pill", tr("胶囊", "Pill")],
+              ["tube", tr("纯瓶", "Tube")],
+            ].map(([val, label]) =>
+              h("button", { key: val, type: "button", className: "t3p-chip" + (snap.vialStyle === val ? " active" : ""), "data-t3p-set-style": val, onClick: () => setVialStyle(val) }, label)
+            )
+          )
+        ),
         h(
           "div",
           { className: "t3p-set-row" },
@@ -477,6 +543,7 @@
   // ---------- Registration ----------
   host.register("chat.overlay", ChatObserver);
   host.register("composer.toolbar", VialMount, { order: 10 });
+  host.register("composer.banner", BannerMount, { order: 10 });
   host.register("app", AppMount);
 
   if (host.commands && typeof host.commands.register === "function") {

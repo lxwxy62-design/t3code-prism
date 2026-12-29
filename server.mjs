@@ -1,4 +1,4 @@
-// Read-only background system radar for T3 Prism v0.1.0 (apiVersion 11, entries.server).
+// Read-only background system radar for T3 Prism v0.2.0 (apiVersion 11, entries.server).
 // On-demand ONLY: zero background timers, zero mutations, zero secret reads.
 // MCP config exposes ONLY server names and enabled flags — never env, headers, args, or commands.
 import { execFile } from "node:child_process";
@@ -230,7 +230,7 @@ export async function activate(t3x) {
     };
   });
 
-  t3x.handle("ping", async () => ({ ok: true, version: "0.1.0", platform: process.platform }));
+  t3x.handle("ping", async () => ({ ok: true, version: "0.2.0", platform: process.platform }));
 
   return () => {};
 }

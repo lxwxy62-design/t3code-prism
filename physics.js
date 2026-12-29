@@ -1,10 +1,12 @@
-// T3 Prism v0.1.0 — Pure physics, context metrics, and snippet helpers.
+// T3 Prism v0.2.0 — Fixed-timestep 120Hz hydrodynamics, context metrics & snippet helpers.
 // Clean-room MIT implementation. Loaded before vial.js, toolbox.js, and web.js in strict mode.
 // Zero browser globals required so Node unit tests can evaluate this file directly via node:vm.
 
-const T3P_DEFAULT_COLUMNS = 20;
-const T3P_MAX_BUBBLES = 8;
-const T3P_MAX_DROPLETS = 4;
+const T3P_DEFAULT_COLUMNS = 24;
+const T3P_FIXED_DT = 1 / 120;
+const T3P_MAX_SUBSTEPS = 8;
+const T3P_MAX_BUBBLES = 10;
+const T3P_MAX_DROPLETS = 5;
 
 const T3P_DEFAULT_SNIPPETS = [
   {
@@ -112,7 +114,6 @@ function t3pFmtPct(n) {
 function t3pEstimateDraftTokens(text) {
   if (typeof text !== "string" || !text.length) return { draftChars: 0, draftEstTokens: 0 };
   const chars = text.length;
-  // Rough mixed CJK/ASCII token estimate without tokenizer overhead.
   const cjk = (text.match(/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/g) || []).length;
   const nonCjk = Math.max(0, chars - cjk);
   const est = Math.ceil(cjk * 1.15 + nonCjk / 3.6);
@@ -139,7 +140,8 @@ function t3pComputeContextMetrics(context, history, draftText) {
     pct = t3pClamp(ctx.usedPercentage, 0, 100);
   }
 
-  const compactPct = validMax !== null && compactAt !== null && compactAt < validMax ? t3pClamp((compactAt / validMax) * 100, 5, 99) : null;
+  const compactPct =
+    validMax !== null && compactAt !== null && compactAt < validMax ? t3pClamp((compactAt / validMax) * 100, 5, 99) : null;
   const compactTarget = compactAt !== null && validMax !== null ? Math.min(compactAt, validMax) : compactAt ?? validMax;
   const tokensToCompact = used !== null && compactTarget !== null ? Math.max(0, Math.round(compactTarget - used)) : null;
   const remainingTokens = used !== null && validMax !== null ? Math.max(0, Math.round(validMax - used)) : null;
@@ -153,7 +155,7 @@ function t3pComputeContextMetrics(context, history, draftText) {
     cacheHitPct = Math.round(t3pClamp((cachedInputTokens / inputTokens) * 100, 0, 100));
   }
 
-  // Compute average positive turn growth only from real monotonic increments (need >= 2 points & >= 1 delta).
+  // Average positive turn growth only from real monotonic increments (>= 2 points & >= 1 delta).
   let avgTurnDelta = null;
   let estTurnsLeft = null;
   if (Array.isArray(history) && history.length >= 2) {
@@ -174,11 +176,11 @@ function t3pComputeContextMetrics(context, history, draftText) {
     }
   }
 
-  let fill = 0;
-  if (pct !== null) {
-    fill = t3pClamp(pct / 100, 0, 1);
-  }
+  const fill = pct !== null ? t3pClamp(pct / 100, 0, 1) : 0;
   const nearCompact = compactPct !== null && pct !== null && pct >= compactPct - 6;
+  const shouldGuard = Boolean(
+    hasData && pct !== null && (pct >= 88 || (compactPct !== null && pct >= compactPct - 2))
+  );
 
   let tone = "idle";
   if (hasData) {
@@ -187,8 +189,11 @@ function t3pComputeContextMetrics(context, history, draftText) {
     else tone = "cool";
   }
 
-  // Stacked breakdown ratios relative to maxTokens (or usedTokens if max unknown).
+  // Exact slice breakdown (tokens + %) for stratified 3-layer optical rendering & hover inspection.
   const denom = validMax !== null ? validMax : used !== null && used > 0 ? used : 1;
+  let uncachedTokens = 0;
+  let cachedSliceTokens = 0;
+  let outputSliceTokens = 0;
   let uncachedPart = 0;
   let cachedPart = 0;
   let outputPart = 0;
@@ -198,21 +203,30 @@ function t3pComputeContextMetrics(context, history, draftText) {
       const u = Math.max(0, (inputTokens ?? 0) - c);
       const o = Math.max(0, outputTokens ?? 0);
       const sum = u + c + o;
+      uncachedTokens = Math.round(u);
+      cachedSliceTokens = Math.round(c);
+      outputSliceTokens = Math.round(o);
       if (sum > 0) {
         const scale = used > 0 && sum > used ? used / sum : 1;
         uncachedPart = (u * scale) / denom;
         cachedPart = (c * scale) / denom;
         outputPart = (o * scale) / denom;
       } else {
+        uncachedTokens = Math.round(used);
         uncachedPart = used / denom;
       }
     } else {
+      uncachedTokens = Math.round(used);
       uncachedPart = used / denom;
     }
   }
 
   const pctWithDraft =
     validMax !== null && used !== null ? t3pClamp(((used + draft.draftEstTokens) / validMax) * 100, 0, 100) : pct;
+  const draftFill =
+    hasData && validMax !== null && used !== null && draft.draftEstTokens > 0
+      ? t3pClamp((used + draft.draftEstTokens) / validMax, 0, 1)
+      : null;
 
   return {
     hasData,
@@ -222,6 +236,8 @@ function t3pComputeContextMetrics(context, history, draftText) {
     pctRounded: pct !== null ? Math.round(pct) : null,
     pctWithDraft,
     fill,
+    draftFill,
+    shouldGuard,
     compactAt: compactAt !== null ? Math.round(compactAt) : null,
     compactPct,
     tokensToCompact,
@@ -239,6 +255,11 @@ function t3pComputeContextMetrics(context, history, draftText) {
       uncached: t3pClamp(uncachedPart, 0, 1),
       cached: t3pClamp(cachedPart, 0, 1),
       output: t3pClamp(outputPart, 0, 1),
+    },
+    slices: {
+      uncached: { tokens: uncachedTokens, pct: Math.round(t3pClamp(uncachedPart * 100, 0, 100)) },
+      cached: { tokens: cachedSliceTokens, pct: Math.round(t3pClamp(cachedPart * 100, 0, 100)) },
+      output: { tokens: outputSliceTokens, pct: Math.round(t3pClamp(outputPart * 100, 0, 100)) },
     },
   };
 }
@@ -263,17 +284,29 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
   const lDeltas = new Float32Array(count);
   const rDeltas = new Float32Array(count);
 
-  const tension = 0.028;
-  const damping = 0.045;
-  const spread = 0.22;
+  // Tuned 120Hz shallow-water constants (stable under fixed sub-stepping).
+  const waveTension = 42.0;
+  const waveDamping = 2.65;
+  const waveSpread = 16.0;
+  const tiltOmega = 5.4;
+  const tiltZeta = 0.28;
 
   let level = 0;
   let targetLevel = 0;
-  let squeeze = 0; // 0 = normal, 1 = compacted squeeze
+  let tiltAngle = 0; // radians, positive tilts right side downward
+  let tiltVel = 0;
+  let wetLeft = 0; // 0..0.24 peak wet film above resting meniscus
+  let wetRight = 0;
+  let pendantProgress = 0; // 0..1 hanging teardrop under the glass cap
+  let dropCooldown = 0.35;
+  let squeeze = 0;
   let compactPhase = 0;
   let prevCompacting = false;
   let quietTime = 0;
   let clock = 0;
+  let backPhase = 0;
+  let accumulator = 0;
+
   const bubbles = [];
   const droplets = [];
   let rngState = 1337;
@@ -284,26 +317,70 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
   };
 
   function splash(index, force) {
-    const f = t3pClamp(Number(force) || 0, -1.6, 1.6);
+    const f = t3pClamp(Number(force) || 0, -4.5, 4.5);
     const idx = Math.max(0, Math.min(count - 1, Math.round(index)));
     velocities[idx] += f;
-    if (idx > 0) velocities[idx - 1] += f * 0.48;
-    if (idx < count - 1) velocities[idx + 1] += f * 0.48;
+    if (idx > 0) velocities[idx - 1] += f * 0.52;
+    if (idx < count - 1) velocities[idx + 1] += f * 0.52;
+    quietTime = 0;
+  }
+
+  function slosh(impulse) {
+    const imp = t3pClamp(Number(impulse) || 0, -1.6, 1.6);
+    tiltVel += imp * 1.15;
+    splash(imp >= 0 ? count - 2 : 1, Math.abs(imp) * 1.2);
+    splash(imp >= 0 ? 1 : count - 2, -Math.abs(imp) * 0.9);
     quietTime = 0;
   }
 
   function stir(normX, velX) {
+    const vx = t3pClamp(Number(velX) || 0, -1.6, 1.6);
     const idx = t3pClamp(normX, 0, 1) * (count - 1);
-    const mag = t3pClamp(Math.abs(velX || 0), 0.05, 1.4);
-    const sign = (velX || 0) >= 0 ? 1 : -1;
-    splash(idx, -sign * mag * 0.26);
+    const mag = Math.max(0.08, Math.abs(vx));
+    const sign = vx >= 0 ? 1 : -1;
+    splash(idx, -sign * mag * 0.95);
     const lead = Math.min(count - 1, Math.max(0, Math.round(idx + sign * 2)));
-    splash(lead, sign * mag * 0.14);
+    splash(lead, sign * mag * 0.55);
+    tiltVel += vx * 0.35;
+    quietTime = 0;
+  }
+
+  function spawnBubbles(normX, n, boost) {
+    const total = Math.max(1, Math.min(5, Math.floor(n || 1)));
+    for (let i = 0; i < total; i += 1) {
+      if (bubbles.length >= T3P_MAX_BUBBLES) bubbles.shift();
+      bubbles.push({
+        x: t3pClamp((normX ?? 0.5) + (rand() - 0.5) * 0.24, 0.14, 0.86),
+        y: t3pClamp(1 - level + 0.08 + rand() * Math.max(0.06, level * 0.72), 0.15, 0.96),
+        r: 0.022 + rand() * (boost ? 0.044 : 0.032),
+        vy: (0.28 + rand() * 0.34) * (boost ? 1.45 : 1),
+        wobble: rand() * Math.PI * 2,
+        alpha: 0.42 + rand() * 0.42,
+      });
+    }
+    quietTime = 0;
+  }
+
+  function poke(normX, strength = 0.75) {
+    const nx = t3pClamp(Number(normX) || 0.5, 0.08, 0.92);
+    const center = nx * (count - 1);
+    const width = Math.max(2.2, count * 0.2);
+    const s = t3pClamp(Number(strength) || 0.75, 0.15, 1.5);
+    for (let i = 0; i < count; i += 1) {
+      const d = Math.abs(i - center);
+      if (d <= width) {
+        const bell = 0.5 * (1 + Math.cos((d / width) * Math.PI));
+        velocities[i] += bell * 2.15 * s;
+      }
+    }
+    tiltVel += (nx - 0.5) * 1.4 * s;
+    spawnBubbles(nx, 3, true);
+    quietTime = 0;
   }
 
   function emitDroplet(normX) {
     if (droplets.length >= T3P_MAX_DROPLETS) droplets.shift();
-    droplets.push({ x: t3pClamp(normX ?? 0.5, 0.2, 0.8), y: 0.04, vy: 0.015 });
+    droplets.push({ x: t3pClamp(normX ?? 0.5, 0.24, 0.76), y: 0.06, vy: 0.08 });
     quietTime = 0;
   }
 
@@ -317,115 +394,105 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
       return;
     }
     if (Math.abs(delta) >= 0.006) {
-      const strength = t3pClamp(Math.abs(delta) * 2.2, 0.08, 0.55);
-      splash(count * (0.28 + rand() * 0.44), delta > 0 ? -strength : strength * 0.85);
-      if (delta > 0.012 && !opts?.reducedMotion) emitDroplet(0.32 + rand() * 0.36);
+      const strength = t3pClamp(Math.abs(delta) * 2.6, 0.22, 1.25);
+      slosh((rand() > 0.5 ? 1 : -1) * strength * 0.55);
+      if (delta > 0.012 && !opts?.reducedMotion) emitDroplet(0.35 + rand() * 0.3);
       quietTime = 0;
     }
   }
 
-  function step(dtRaw, opts) {
-    const dt = t3pClamp(Number(dtRaw) || 0.016, 0.004, 0.05);
-    const k = dt / 0.016;
-    const reduced = Boolean(opts?.reducedMotion);
-    const working = Boolean(opts?.working);
-    const compacting = Boolean(opts?.compacting);
-    const sens = opts?.sensitivity === "soft" ? 0.55 : opts?.sensitivity === "static" ? 0 : 1;
-
+  function subStep(dt, working, compacting, sens) {
     clock += dt;
+    backPhase += dt * (working || compacting ? 2.8 : 1.1);
 
-    // Detect compacting transitions for tactile squeeze -> recoil splash.
-    if (compacting && !prevCompacting) {
-      splash(count * 0.5, -0.45 * sens);
-      quietTime = 0;
-    } else if (!compacting && prevCompacting) {
-      splash(count * 0.25, 0.5 * sens);
-      splash(count * 0.75, 0.5 * sens);
-      quietTime = 0;
-    }
-    prevCompacting = compacting;
-
-    // Smoothly approach target liquid level.
+    // Smooth approach to target level & compacting squeeze.
     const levelDiff = targetLevel - level;
-    level += levelDiff * Math.min(1, 0.14 * k);
-    if (Math.abs(levelDiff) > 0.001) quietTime = 0;
-
-    // Squeeze spring for compacting animation.
+    level += levelDiff * Math.min(1, dt * 8.5);
     const targetSqueeze = compacting ? 1 : 0;
-    squeeze += (targetSqueeze - squeeze) * Math.min(1, 0.12 * k);
-    if (compacting) {
-      compactPhase += dt * 4.2;
-      quietTime = 0;
-    }
+    squeeze += (targetSqueeze - squeeze) * Math.min(1, dt * 7.5);
+    if (compacting) compactPhase += dt * 4.5;
 
-    if (reduced || sens === 0) {
-      heights.fill(0);
-      velocities.fill(0);
-      bubbles.length = 0;
-      droplets.length = 0;
-      level = targetLevel;
-      quietTime += dt;
-      return;
-    }
+    // Pendulum tilt spring inertia.
+    const tiltAcc = -tiltOmega * tiltOmega * tiltAngle - 2 * tiltZeta * tiltOmega * tiltVel;
+    tiltVel += tiltAcc * dt;
+    tiltAngle = t3pClamp(tiltAngle + tiltVel * dt, -0.22, 0.22);
 
     // Gentle living swell while agent is working.
     if (working && targetLevel > 0.02) {
       const waveIdx = Math.floor(((Math.sin(clock * 2.1) + 1) * 0.5) * (count - 1));
-      velocities[waveIdx] += Math.sin(clock * 3.7) * 0.009 * sens * k;
-      quietTime = 0;
+      velocities[waveIdx] += Math.sin(clock * 3.7) * 0.65 * sens * dt * 8;
     }
 
-    // Hooke's law + damping.
+    // 1D shallow-water spring-damper integration.
     for (let i = 0; i < count; i += 1) {
-      const acc = -tension * heights[i] - damping * velocities[i];
-      velocities[i] += acc * k;
-      heights[i] += velocities[i] * k;
-      heights[i] = t3pClamp(heights[i], -0.22, 0.22);
+      const acc = -waveTension * heights[i] - waveDamping * velocities[i];
+      velocities[i] += acc * dt;
+      heights[i] = t3pClamp(heights[i] + velocities[i] * dt, -0.24, 0.24);
     }
 
-    // Shallow-water neighbor coupling (2 passes for crisp ripple speed).
     for (let pass = 0; pass < 2; pass += 1) {
       for (let i = 0; i < count; i += 1) {
         if (i > 0) {
-          lDeltas[i] = spread * (heights[i] - heights[i - 1]) * k;
+          lDeltas[i] = waveSpread * (heights[i] - heights[i - 1]) * dt;
           velocities[i - 1] += lDeltas[i];
         }
         if (i < count - 1) {
-          rDeltas[i] = spread * (heights[i] - heights[i + 1]) * k;
+          rDeltas[i] = waveSpread * (heights[i] - heights[i + 1]) * dt;
           velocities[i + 1] += rDeltas[i];
         }
       }
       for (let i = 0; i < count; i += 1) {
-        if (i > 0) heights[i - 1] += lDeltas[i] * 0.25;
-        if (i < count - 1) heights[i + 1] += rDeltas[i] * 0.25;
+        if (i > 0) heights[i - 1] += lDeltas[i] * 0.35;
+        if (i < count - 1) heights[i + 1] += rDeltas[i] * 0.35;
       }
     }
 
-    // Update incoming droplets.
+    // Wet-wall film trails peak at left/right glass wall excursion & slowly drain.
+    const leftExc = Math.max(0, -heights[0] + Math.sin(tiltAngle) * 0.28);
+    const rightExc = Math.max(0, -heights[count - 1] - Math.sin(tiltAngle) * 0.28);
+    wetLeft = Math.max(Math.max(0, wetLeft - dt * 0.085), t3pClamp(leftExc, 0, 0.2));
+    wetRight = Math.max(Math.max(0, wetRight - dt * 0.085), t3pClamp(rightExc, 0, 0.2));
+
+    // Hanging pendant ceiling teardrop detaches periodically while working/compacting.
+    if ((working || compacting) && level < 0.84) {
+      if (dropCooldown > 0) {
+        dropCooldown -= dt;
+      } else {
+        pendantProgress += dt * (compacting ? 1.55 : 0.72);
+        if (pendantProgress >= 1) {
+          pendantProgress = 0;
+          dropCooldown = compacting ? 0.55 : 1.5 + rand() * 0.8;
+          emitDroplet(0.46 + rand() * 0.08);
+        }
+      }
+    } else {
+      pendantProgress = Math.max(0, pendantProgress - dt * 2.2);
+    }
+
+    // Update falling droplets under gravity; splash & spawn 2 bubbles on impact.
     for (let i = droplets.length - 1; i >= 0; i -= 1) {
       const d = droplets[i];
-      d.vy += 0.004 * k;
-      d.y += d.vy * k;
+      d.vy += 2.6 * dt;
+      d.y += d.vy * dt;
       const surfaceY = 1 - level;
       if (d.y >= surfaceY) {
-        splash(d.x * (count - 1), 0.24 * sens);
+        splash(d.x * (count - 1), 1.35 * sens);
+        spawnBubbles(d.x, 2, compacting);
         droplets.splice(i, 1);
-      } else {
-        quietTime = 0;
       }
     }
 
     // Rising micro-bubbles during working or compacting.
     if ((working || compacting) && level > 0.08 && bubbles.length < T3P_MAX_BUBBLES) {
-      const rate = compacting ? 0.14 : 0.055;
-      if (rand() < rate * k) {
+      const rate = compacting ? 5.2 : 1.9;
+      if (rand() < rate * dt) {
         bubbles.push({
           x: 0.16 + rand() * 0.68,
-          y: 0.96,
-          r: 0.025 + rand() * 0.04,
-          vy: (0.28 + rand() * 0.34) * (compacting ? 1.5 : 1),
+          y: 0.94,
+          r: 0.02 + rand() * 0.036,
+          vy: (0.26 + rand() * 0.3) * (compacting ? 1.55 : 1),
           wobble: rand() * Math.PI * 2,
-          alpha: 0.35 + rand() * 0.35,
+          alpha: 0.38 + rand() * 0.44,
         });
       }
     }
@@ -433,23 +500,72 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
     for (let i = bubbles.length - 1; i >= 0; i -= 1) {
       const b = bubbles[i];
       b.y -= b.vy * dt;
-      b.wobble += dt * 5;
-      b.x = t3pClamp(b.x + Math.sin(b.wobble) * 0.002 * k, 0.12, 0.88);
+      b.wobble += dt * 5.2;
+      b.x = t3pClamp(b.x + Math.sin(b.wobble) * 0.045 * dt, 0.12, 0.88);
       if (b.y <= 1 - level + 0.02) {
-        splash(b.x * (count - 1), -0.045 * sens);
+        splash(b.x * (count - 1), -0.25 * sens);
         bubbles.splice(i, 1);
-      } else {
-        quietTime = 0;
       }
     }
+  }
 
-    let energy = Math.abs(levelDiff) + Math.abs(targetSqueeze - squeeze);
-    for (let i = 0; i < count; i += 1) {
-      energy += Math.abs(heights[i]) + Math.abs(velocities[i]);
+  function step(dtRaw, opts) {
+    const dt = t3pClamp(Number(dtRaw) || 0.016, 0.002, 0.05);
+    const reduced = Boolean(opts?.reducedMotion);
+    const working = Boolean(opts?.working);
+    const compacting = Boolean(opts?.compacting);
+    const sens = opts?.sensitivity === "soft" ? 0.55 : opts?.sensitivity === "static" ? 0 : 1;
+
+    if (compacting && !prevCompacting) {
+      slosh(0.95 * sens);
+      quietTime = 0;
+    } else if (!compacting && prevCompacting) {
+      splash(count * 0.28, 1.9 * sens);
+      splash(count * 0.72, 1.9 * sens);
+      quietTime = 0;
     }
-    if (energy < 0.003 && bubbles.length === 0 && droplets.length === 0 && !working && !compacting) {
+    prevCompacting = compacting;
+
+    if (reduced || sens === 0) {
+      heights.fill(0);
+      velocities.fill(0);
+      bubbles.length = 0;
+      droplets.length = 0;
+      pendantProgress = 0;
+      tiltAngle = 0;
+      tiltVel = 0;
+      wetLeft = 0;
+      wetRight = 0;
+      level = targetLevel;
+      squeeze = compacting ? 1 : 0;
+      accumulator = 0;
       quietTime += dt;
-    } else if (energy >= 0.003) {
+      return;
+    }
+
+    accumulator += dt;
+    let steps = 0;
+    while (accumulator >= T3P_FIXED_DT && steps < T3P_MAX_SUBSTEPS) {
+      subStep(T3P_FIXED_DT, working, compacting, sens);
+      accumulator -= T3P_FIXED_DT;
+      steps += 1;
+    }
+    if (steps >= T3P_MAX_SUBSTEPS) accumulator = 0;
+
+    let energy =
+      Math.abs(targetLevel - level) +
+      Math.abs((compacting ? 1 : 0) - squeeze) +
+      Math.abs(tiltAngle) +
+      Math.abs(tiltVel) * 0.2 +
+      wetLeft +
+      wetRight +
+      pendantProgress;
+    for (let i = 0; i < count; i += 1) {
+      energy += Math.abs(heights[i]) + Math.abs(velocities[i]) * 0.1;
+    }
+    if (energy < 0.008 && bubbles.length === 0 && droplets.length === 0 && !working && !compacting) {
+      quietTime += dt;
+    } else if (energy >= 0.008) {
       quietTime = 0;
     }
   }
@@ -463,8 +579,14 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
       columns: count,
       level,
       targetLevel,
+      tiltAngle,
+      tiltVel,
+      wetLeft,
+      wetRight,
+      pendantProgress,
       squeeze,
       compactPhase,
+      backPhase,
       heights,
       velocities,
       bubbles,
@@ -474,7 +596,7 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
     };
   }
 
-  return { splash, stir, emitDroplet, setTargetLevel, step, isSettled, getState };
+  return { splash, slosh, stir, poke, emitDroplet, spawnBubbles, setTargetLevel, step, isSettled, getState };
 }
 
 function t3pTruncateVault(vault, maxEntries = 12) {

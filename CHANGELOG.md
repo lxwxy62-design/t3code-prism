@@ -1,14 +1,19 @@
 # Changelog
 
+## v0.2.0 (2026-12-29)
+
+- **Hydrodynamics & Optical Craft Upgrade**:
+  - Upgraded `physics.js` to fixed-timestep **120Hz sub-stepping** with pendulum tilt inertia, draining wet-wall film trails, hanging ceiling pendant teardrop (detaches & splashes into 2 micro-bubbles), 3D back-wave phase, and interactive `poke()` crater ripples.
+  - Upgraded toolbar vial to slender **`18×24px`** laboratory cylinder with `Pill / Tube` display switch, and Context Lab hero vial to tall **`76×146px`** clickable vessel (`Click to ripple`).
+  - Added **3-layer stratified optical liquid** (`cached / uncached / output`) wired to live hover highlighting across popover, Context Lab legend, and metric cards.
+  - Added live **ghost draft meniscus** dashed waterline previewing unsent draft impact.
+- **Native Context Guard (`composer.banner`)**:
+  - Added 5th independently toggleable module `guard` using native `host.ui.ComposerBanner` (with safe fallback) at `>= 88%` or near `autoCompactThreshold`, featuring draft-safe `/compact`, `Handoff`, and per-thread dismiss.
+- **Prism Toolbox Enhancements**:
+  - Added `Compact / Wide` (`720px ↔ 880px`) width toggle, Y-axis sparkline labels (`max` & `compact`), Snippets JSON **Import / Export**, live `Pending N` count badge on Threads, and **Dirty only** filter + sanitized Markdown **Copy** report on Radar.
+- Expanded Node unit tests and Playwright E2E + added 5-state optical vial showcase screenshot (`screenshots/vial-states.png`).
+
 ## v0.1.0 (2026-12-29)
 
 - Initial clean-room MIT release for T3 Code Extensions (`apiVersion 11`), completely independent from `t3code-quota-panel`.
-- Added input-area **Physics Fluid Context Vial** (`composer.toolbar`) with 1D shallow-water physics, micro-bubbles, compacting squeeze/recoil, dashed auto-compact threshold mark, idle rAF sleep, and `prefers-reduced-motion` degradation.
-- Added **Hover HUD** and **Click Governance Popover** with 4-segment token bar, session sparkline, draft-safe `/compact` backup, handoff prompt insertion, and quick Toolbox launcher.
-- Added **Prism Modular Toolbox** (`Mod+Alt+P`, `1–4` tabs, `Esc` to close) with 4 on-demand modules:
-  - **Context Lab & Draft Vault** (automatic draft snapshots on thread switch / compact, restore/copy/delete)
-  - **Snippets** (6 bilingual built-ins + variable interpolation + custom CRUD)
-  - **Thread Radar** (cross-environment pending/error/running priority list, zero polling when closed)
-  - **System Radar** (read-only Skills, Workflows, sanitized MCP names/flags, auto-discovered Git repos via `server.mjs`)
-- Added 6-second Undo toast for module toggles and full Chinese/English i18n (zero CJK leaks in English mode).
-- Added Node core/server tests (`tests/test_prism_core.mjs`), Playwright UI/E2E screenshot suite (`tests/test_prism_ui.py`), and GitHub Actions `CI` & `Release` workflows.
+- Embedded fluid context vial, Hover HUD, governance popover, draft-safe `/compact`, Draft Vault, 4-module Prism Toolbox, 6s Undo toast, full bilingual i18n, and Ubuntu `CI` & `Release` workflows.

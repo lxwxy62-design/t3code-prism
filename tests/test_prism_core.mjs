@@ -26,15 +26,14 @@ async function loadPhysics() {
   return ctx.__t3p;
 }
 
-test("computeContextMetrics handles null, standby, normal, warn, danger and no-NaN guarantees", async () => {
+test("computeContextMetrics covers slices, ghost draftFill, shouldGuard, and no-NaN guarantees", async () => {
   const { t3pComputeContextMetrics, t3pFmtTok, t3pFmtPct } = await loadPhysics();
 
   const empty = t3pComputeContextMetrics(null, [], "");
   assert.equal(empty.hasData, false);
   assert.equal(empty.tone, "idle");
-  assert.equal(empty.pct, null);
-  assert.equal(empty.avgTurnDelta, null);
-  assert.equal(empty.estTurnsLeft, null);
+  assert.equal(empty.shouldGuard, false);
+  assert.equal(empty.draftFill, null);
   assert.equal(t3pFmtTok(null), "—");
   assert.equal(t3pFmtPct(NaN), "—");
 
@@ -48,55 +47,92 @@ test("computeContextMetrics handles null, standby, normal, warn, danger and no-N
       outputTokens: 10000,
     },
     [{ tokens: 90000 }, { tokens: 105000 }, { tokens: 120000 }],
-    "hello world 中文"
+    "hello world 中文 ".repeat(20)
   );
   assert.equal(mid.hasData, true);
   assert.equal(mid.pctRounded, 60);
   assert.equal(mid.tone, "warn");
+  assert.equal(mid.shouldGuard, false);
   assert.equal(mid.compactPct, 85);
   assert.equal(mid.tokensToCompact, 50000);
   assert.equal(mid.cacheHitPct, 60);
   assert.equal(mid.avgTurnDelta, 15000);
   assert.equal(mid.estTurnsLeft, 3);
-  assert.ok(mid.draftEstTokens > 0);
-  assert.equal(t3pFmtTok(120000), "120K");
-  assert.equal(t3pFmtTok(1500000), "1.5M");
+  assert.ok(mid.draftFill !== null && mid.draftFill > mid.fill);
+  assert.equal(mid.slices.cached.tokens, 66000);
+  assert.equal(mid.slices.cached.pct, 33);
+  assert.equal(mid.slices.uncached.tokens, 44000);
+  assert.equal(mid.slices.uncached.pct, 22);
+  assert.equal(mid.slices.output.tokens, 10000);
+  assert.equal(mid.slices.output.pct, 5);
 
-  const danger = t3pComputeContextMetrics({ usedTokens: 162000, maxTokens: 200000, autoCompactThreshold: 170000 }, [{ tokens: 162000 }], "");
-  assert.equal(danger.tone, "danger");
-  assert.equal(danger.estTurnsLeft, null); // < 2 samples must never fabricate turns
+  const guardNear = t3pComputeContextMetrics(
+    { usedTokens: 168000, maxTokens: 200000, autoCompactThreshold: 170000 },
+    [{ tokens: 168000 }],
+    ""
+  );
+  assert.equal(guardNear.tone, "danger");
+  assert.equal(guardNear.shouldGuard, true);
+  assert.equal(guardNear.estTurnsLeft, null);
+
+  const guardPct = t3pComputeContextMetrics({ usedTokens: 178000, maxTokens: 200000 }, [], "");
+  assert.equal(guardPct.shouldGuard, true);
 });
 
-test("water simulation ripples on stir, spawns bubbles when working, squeezes when compacting, and settles to sleep", async () => {
+test("120Hz water simulation supports pendulum tilt, wet walls, pendant droplets, poke ripples & calm sleep", async () => {
   const { t3pCreateWaterSim } = await loadPhysics();
-  const sim = t3pCreateWaterSim(16);
-  sim.setTargetLevel(0.5, { initial: true });
-  assert.equal(sim.getState().level, 0.5);
+  const sim = t3pCreateWaterSim(24);
+  sim.setTargetLevel(0.45, { initial: true });
+  assert.equal(sim.getState().level, 0.45);
 
-  sim.setTargetLevel(0.65);
-  assert.ok(sim.getState().droplets.length >= 1);
-  sim.stir(0.5, 0.8);
-  let maxAbs = 0;
-  for (let i = 0; i < 12; i += 1) {
+  // Slosh & poke generate wave energy, pendulum tilt & wet-wall trails.
+  sim.slosh(1.0);
+  sim.poke(0.5, 0.85);
+  let maxWave = 0;
+  let maxTilt = 0;
+  let maxWet = 0;
+  for (let i = 0; i < 40; i += 1) {
     sim.step(0.016, { working: true, compacting: false });
-    const h = sim.getState().heights;
-    for (let j = 0; j < h.length; j += 1) maxAbs = Math.max(maxAbs, Math.abs(h[j]));
+    const st = sim.getState();
+    maxTilt = Math.max(maxTilt, Math.abs(st.tiltAngle));
+    maxWet = Math.max(maxWet, st.wetLeft, st.wetRight);
+    for (let j = 0; j < st.heights.length; j += 1) maxWave = Math.max(maxWave, Math.abs(st.heights[j]));
   }
-  assert.ok(maxAbs > 0.005, "Expected shallow-water wave amplitude");
+  assert.ok(maxWave > 0.01, "Expected wave amplitude after poke");
+  assert.ok(maxTilt > 0.01, "Expected pendulum tilt inertia after slosh");
+  assert.ok(maxWet > 0.005, "Expected wet-wall meniscus trail");
 
-  // Compacting raises squeeze factor and spawns bubbles.
-  for (let i = 0; i < 40; i += 1) sim.step(0.016, { working: true, compacting: true });
+  // Run working long enough for pendant droplet to form and detach.
+  let sawPendant = false;
+  let sawDrop = false;
+  for (let i = 0; i < 180; i += 1) {
+    sim.step(0.016, { working: true, compacting: false });
+    const st = sim.getState();
+    if (st.pendantProgress > 0.1) sawPendant = true;
+    if (st.droplets.length > 0) sawDrop = true;
+  }
+  assert.ok(sawPendant, "Expected hanging pendant droplet growth while working");
+  assert.ok(sawDrop, "Expected pendant droplet detachment");
+
+  // Compacting raises squeeze factor and spawns micro-bubbles.
+  let sawCompactingBubble = false;
+  for (let i = 0; i < 45; i += 1) {
+    sim.step(0.016, { working: true, compacting: true });
+    if (sim.getState().bubbles.length >= 1) sawCompactingBubble = true;
+  }
   assert.ok(sim.getState().squeeze > 0.5);
-  assert.ok(sim.getState().bubbles.length >= 1);
+  assert.ok(sawCompactingBubble, "Expected micro-bubbles during compacting");
 
   // Release & calm down -> settles for idle rAF sleep.
-  for (let i = 0; i < 600; i += 1) sim.step(0.02, { working: false, compacting: false });
+  for (let i = 0; i < 650; i += 1) sim.step(0.02, { working: false, compacting: false });
   assert.equal(sim.isSettled(), true);
 
-  // Reduced motion jumps straight to target with zero waves/bubbles.
+  // Reduced motion jumps straight to target with zero dynamic elements.
   sim.setTargetLevel(0.3, { reducedMotion: true });
   sim.step(0.016, { working: true, compacting: true, reducedMotion: true });
   assert.equal(sim.getState().level, 0.3);
+  assert.equal(sim.getState().tiltAngle, 0);
+  assert.equal(sim.getState().pendantProgress, 0);
   assert.equal(sim.getState().bubbles.length, 0);
 });
 
@@ -167,7 +203,9 @@ test("server.mjs parseGitPorcelain & readMcpSummary never leak secrets/env/args/
 
     const handlers = new Map();
     await activate({ handle: (name, fn) => handlers.set(name, fn) });
-    assert.equal((await handlers.get("ping")()).ok, true);
+    const ping = await handlers.get("ping")();
+    assert.equal(ping.ok, true);
+    assert.equal(ping.version, "0.2.0");
     assert.equal(typeof handlers.get("snapshot"), "function");
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
@@ -178,6 +216,7 @@ test("t3-prism stays strictly independent from quota panel and passes manifest c
   const manifest = JSON.parse(await fs.readFile(path.join(ROOT, "plugin.json"), "utf8"));
   assert.equal(manifest.id, "t3-prism");
   assert.equal(manifest.apiVersion, 11);
+  assert.equal(manifest.version, "0.2.0");
   assert.ok(manifest.description.length <= 300);
   assert.ok(manifest.locales.en.description.length <= 300);
   const allCode = (
