@@ -2,21 +2,21 @@
   "id": "t3-prism",
   "apiVersion": 11,
   "name": "T3 棱镜工具箱",
-  "version": "0.2.0",
-  "description": "纤细实验瓶 120Hz 浅水物理上下文瓶（三层分层液色 · 草稿虚线水位 · 湿壁与悬垂水滴 · 原生预警条）与按需模块化工具箱。关闭即零占用，完全独立于额度面板。",
+  "version": "0.8.0",
+  "description": "画廊级黑曜石/暖陶 WebGL2 宝石玻璃上下文瓶（舒展留白·单线控制台·无框抽屉·分组设置·7 列晶石片·曲线滑读·缓存已省·草稿展开·键盘选指令·一键复制仓路径）。独立于额度面板。",
   "author": "Lim nuli",
   "repository": "https://github.com/lxwxy62-design/t3code-prism",
   "license": "MIT",
   "permissions": ["ui", "agent", "server"],
   "entries": {
-    "web": ["physics.js", "vial.js", "toolbox.js", "web.js"],
+    "web": ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "web.js"],
     "styles": ["prism.css"],
     "server": "server.mjs"
   },
   "locales": {
     "en": {
       "name": "T3 Prism",
-      "description": "Slender 120Hz physics fluid context vial (3-layer stratified liquid, ghost draft meniscus, wet walls, hanging droplets, native guard banner) & on-demand modular toolbox. Zero idle cost; independent from quota panels."
+      "description": "Gallery-grade WebGL2 jewel-glass context vial (airy whitespace, 1-divider console, borderless Dock hero, grouped Settings, 7-column swatch rail, sparkline scrub, cache savings, expandable Vault v2, keyboard snippets & repo path copy). Independent of quota panels."
     }
   }
 }

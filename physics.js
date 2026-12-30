@@ -1,5 +1,6 @@
-// T3 Prism v0.2.0 — Fixed-timestep 120Hz hydrodynamics, context metrics & snippet helpers.
-// Clean-room MIT implementation. Loaded before vial.js, toolbox.js, and web.js in strict mode.
+// T3 Prism v0.5.0 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
+// compaction/route calibration, model fallback windows, multi-agent snippets & Draft Vault v2.
+// Clean-room MIT implementation. Loaded before shader.js, enhance.js, vial.js, toolbox.js, and web.js in strict mode.
 // Zero browser globals required so Node unit tests can evaluate this file directly via node:vm.
 
 const T3P_DEFAULT_COLUMNS = 24;
@@ -24,6 +25,7 @@ const T3P_DEFAULT_SNIPPETS = [
   {
     id: "handoff",
     category: "context",
+    budgetTok: 500,
     titleZh: "生成交接卡",
     titleEn: "Handoff",
     descZh: "整理已完成项、改动路径、验证证据与下一步（当前 {context_pct}）",
@@ -35,8 +37,37 @@ const T3P_DEFAULT_SNIPPETS = [
     builtin: true,
   },
   {
+    id: "l2-dispatch",
+    category: "multi",
+    budgetTok: 500,
+    titleZh: "L2/L3 派单卡",
+    titleEn: "L2/L3 Dispatch",
+    descZh: "结构化多 Agent 委派模板（目标/路径行号/边界/验收/待解项）",
+    descEn: "Structured multi-agent handoff card (Goal/Paths/Bounds/Verify/Open)",
+    bodyZh:
+      "【派单目标】一句话说明要交付的结果（当前参考 {model} · {context_pct}）\n【涉及路径】file:line 范围，禁止改动无关文件\n【边界限制】禁止破坏现有行为/严禁泄密/保留已确认样式\n【验收标准】静态检查 + 实机测试命令与预期结果\n【已知结论】直接复用的事实，不要重复全仓搜索\n【待解项】完成后只回改动摘要、验证证据与阻塞",
+    bodyEn:
+      "[Goal] One-line deliverable ({model} · {context_pct})\n[Paths] Exact file:line targets; leave unrelated files untouched\n[Boundaries] Keep existing behavior intact; zero secret leaks\n[Acceptance] Static checks + live tests and expected output\n[Known Facts] Reuse verified facts without re-scanning\n[Open] Return only diff summary, proof paths, and blockers",
+    builtin: true,
+  },
+  {
+    id: "codex-audit",
+    category: "multi",
+    budgetTok: 300,
+    titleZh: "Codex 清 P0/P1",
+    titleEn: "P0/P1 Audit",
+    descZh: "只读审阅改动，按 file:line 清零 P0/P1 隐患与越界修改",
+    descEn: "Read-only diff review focused on P0/P1 defects by file:line",
+    bodyZh:
+      "请仅做只读审阅（不要直接改文件）：针对本轮改动清查 P0/P1 问题（空值、竞态、异常吞没、安全边界、性能退化、越界修改）。按 file:line 输出：严重度 / 证据 / 最小修复建议；无问题请直接写通过。",
+    bodyEn:
+      "Perform a read-only audit (do not edit files) of the current changes for P0/P1 issues (nulls, races, swallowed errors, security bounds, regressions, scope drift). Report by file:line: severity / evidence / minimal fix; otherwise state pass.",
+    builtin: true,
+  },
+  {
     id: "root-cause",
     category: "debug",
+    budgetTok: 500,
     titleZh: "两轮根因排障",
     titleEn: "Root Cause",
     descZh: "禁止叠补丁，先复现并定位最小根因再修复",
@@ -63,6 +94,7 @@ const T3P_DEFAULT_SNIPPETS = [
   {
     id: "dual-proof",
     category: "verify",
+    budgetTok: 300,
     titleZh: "双证验收收口",
     titleEn: "Dual Proof",
     descZh: "区分静态校验与实机验证，列出证据位置",
@@ -76,6 +108,7 @@ const T3P_DEFAULT_SNIPPETS = [
   {
     id: "concise-reply",
     category: "workflow",
+    budgetTok: 200,
     titleZh: "结论先行精简",
     titleEn: "TL;DR First",
     descZh: "让回答直奔结论、路径与结果，省下上下文空间",
@@ -111,6 +144,373 @@ function t3pFmtPct(n) {
   return Math.round(t3pClamp(num, 0, 100)) + "%";
 }
 
+function t3pFormatScaleTick(tokens) {
+  const num = t3pFinite(tokens);
+  if (num === null || num <= 0) return "";
+  if (num >= 1_000_000) {
+    const m = num / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (num >= 1_000) {
+    const k = Math.round(num / 100) / 10;
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+  }
+  return String(Math.round(num));
+}
+
+function t3pFmtRate(tps, bare = false) {
+  const num = t3pFinite(tps);
+  if (num === null || num <= 0) return "—";
+  const val = num.toFixed(1);
+  return bare ? val : val + " t/s";
+}
+
+function t3pFmtSec(sec) {
+  const num = t3pFinite(sec);
+  if (num === null || num < 0) return "—";
+  return num < 10 ? num.toFixed(2) + "s" : num.toFixed(1) + "s";
+}
+
+function t3pMedian(vals) {
+  if (!vals.length) return 0;
+  const sorted = [...vals].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) * 0.5;
+}
+
+function t3pClassifyRate(rate, genSec, ttftSec, priorRates) {
+  if (!Number.isFinite(rate) || rate <= 0) return "invalid";
+  if (genSec < 1.0 && ttftSec !== null && ttftSec >= 2.0 && ttftSec / Math.max(0.05, genSec) >= 20) {
+    return "short-tool-window";
+  }
+  if (rate > 2500) return "short-burst";
+  if (genSec < 1.0 && rate > 800) return "short-burst";
+  if (genSec < 0.5 && ttftSec !== null && genSec < (ttftSec + genSec) * 0.1) return "short-burst";
+  if (Array.isArray(priorRates) && priorRates.length >= 5) {
+    const med = t3pMedian(priorRates);
+    const absDevs = priorRates.map((v) => Math.abs(v - med));
+    const mad = t3pMedian(absDevs);
+    const limit = Math.max(8 * med, med + 12 * mad);
+    if (med > 0 && rate > limit) return "outlier";
+  }
+  return "ok";
+}
+
+function t3pWeightedTps(turns) {
+  if (!Array.isArray(turns) || !turns.length) return null;
+  let totalOut = 0;
+  let totalSec = 0;
+  for (const t of turns) {
+    if (t && Number.isFinite(t.outTokens) && t.outTokens > 0 && Number.isFinite(t.genSec) && t.genSec > 0) {
+      totalOut += t.outTokens;
+      totalSec += t.genSec;
+    }
+  }
+  if (totalSec <= 0 || totalOut <= 0) return null;
+  return Number((totalOut / totalSec).toFixed(1));
+}
+
+function t3pInferModelMaxTokens(model) {
+  const s = String(model || "").trim().toLowerCase();
+  if (!s) return null;
+  if (/gemini|neon|helium|antigravity|hydrogen|carbon/.test(s)) return 1_000_000;
+  if (/claude|sonnet|opus|haiku/.test(s)) return 200_000;
+  if (/gpt-?5|gpt-?6|astra|codex|\bo3\b|\bo4\b|o3-|o4-/.test(s)) return 272_000;
+  if (/gpt-?4|\bo1\b|o1-/.test(s)) return 128_000;
+  if (/deepseek|qwen|kimi|moonshot|glm|zhipu|minimax/.test(s)) return 128_000;
+  return null;
+}
+
+function t3pCarrierKey(driver, model) {
+  const s = `${driver || ""} ${model || ""}`.toLowerCase();
+  if (/antigravity|gemini|neon|helium|hydrogen|carbon/.test(s)) return "antigravity";
+  if (/codex|gpt-|openai|astra|\bo[134]\b/.test(s)) return "codex";
+  if (/claude|sonnet|opus|haiku|anthropic/.test(s)) return "claude";
+  if (/dsh|deepseek|opencode|workbuddy/.test(s)) return "dsh";
+  return "other";
+}
+
+function t3pResolveCarrierTone(accentPref, driver, model) {
+  const pref = String(accentPref || "auto").toLowerCase();
+  if (["cobalt", "platinum", "amber", "indigo", "iris", "mono"].includes(pref)) return pref;
+  const key = t3pCarrierKey(driver, model);
+  if (key === "codex") return "platinum";
+  if (key === "claude") return "amber";
+  if (key === "dsh") return "indigo";
+  return "cobalt";
+}
+
+function t3pTrackRoute(prevRoute, driver, model, nowMs) {
+  const d = String(driver || "").trim();
+  const m = String(model || "").trim();
+  const now = t3pFinite(nowMs) !== null ? nowMs : Date.now();
+  if (!d && !m) return prevRoute || null;
+  const label = m || d;
+  if (!prevRoute || (!prevRoute.initialModel && !prevRoute.initialDriver)) {
+    return {
+      initialDriver: d,
+      initialModel: m,
+      currentDriver: d,
+      currentModel: m,
+      switched: false,
+      switchCount: 0,
+      lastSwitch: null,
+    };
+  }
+  const prevLabel = prevRoute.currentModel || prevRoute.currentDriver;
+  const changed = (m && prevRoute.currentModel && m !== prevRoute.currentModel) ||
+    (d && prevRoute.currentDriver && d !== prevRoute.currentDriver);
+  if (!changed) {
+    if ((!prevRoute.currentModel && m) || (!prevRoute.currentDriver && d)) {
+      return {
+        ...prevRoute,
+        currentDriver: d || prevRoute.currentDriver,
+        currentModel: m || prevRoute.currentModel,
+      };
+    }
+    return prevRoute;
+  }
+  return {
+    ...prevRoute,
+    currentDriver: d || prevRoute.currentDriver,
+    currentModel: m || prevRoute.currentModel,
+    switched: true,
+    switchCount: (Number(prevRoute.switchCount) || 0) + 1,
+    lastSwitch: { from: prevLabel, to: label, at: now },
+  };
+}
+
+function t3pCreateSpeedTracker() {
+  const byThread = new Map();
+
+  function getOrInit(key) {
+    if (!byThread.has(key)) {
+      byThread.set(key, {
+        wasWorking: false,
+        turnStartMs: 0,
+        startOut: 0,
+        lastOut: 0,
+        startUsed: 0,
+        lastUsed: 0,
+        ttftSec: null,
+        latestTps: null,
+        validTurns: [],
+        rateWarning: null,
+        filteredCount: 0,
+        lastTurnSec: null,
+        cacheSamples: [],
+        latestCacheHitPct: null,
+        prevCache: null,
+        latestBreak: null,
+        breakCount: 0,
+        healthyCacheStreak: 0,
+        savedTokens: 0,
+        latestSavedTokens: null,
+        uncachedRecompute: null,
+        rounds: 0,
+      });
+    }
+    return byThread.get(key);
+  }
+
+  function observe({ threadKey, working, context, nowMs }) {
+    const key = threadKey || "__global__";
+    const s = getOrInit(key);
+    const now = t3pFinite(nowMs) !== null ? nowMs : Date.now();
+    const isWork = Boolean(working);
+    const outTok = t3pFinite(context?.outputTokens);
+    const usedTok = t3pFinite(context?.usedTokens);
+    const inTok = t3pFinite(context?.inputTokens);
+    const cachedTok = t3pFinite(context?.cachedInputTokens);
+
+    // Cache hit tracking & Cache Break detection on distinct input/cached updates.
+    if (inTok !== null && inTok > 0 && cachedTok !== null && cachedTok >= 0) {
+      const clampedCached = Math.min(cachedTok, inTok);
+      const isDistinct =
+        !s.prevCache || s.prevCache.input !== Math.round(inTok) || s.prevCache.cached !== Math.round(clampedCached);
+      if (isDistinct) {
+        const hit = Math.round(t3pClamp((clampedCached / inTok) * 100, 0, 100));
+        if (s.prevCache) {
+          const bigDrop =
+            s.prevCache.hitPct >= 50 &&
+            hit <= s.prevCache.hitPct - 25 &&
+            clampedCached < s.prevCache.cached * 0.9;
+          const coldWipe = s.prevCache.cached >= 20000 && clampedCached === 0;
+          if (bigDrop || coldWipe) {
+            s.breakCount += 1;
+            s.healthyCacheStreak = 0;
+            s.latestBreak = {
+              fromPct: s.prevCache.hitPct,
+              toPct: hit,
+              lostTokens: Math.max(0, Math.round(s.prevCache.cached - clampedCached)),
+              severity: hit < 45 ? 2 : 1,
+              at: now,
+            };
+          } else if (hit >= 65) {
+            s.healthyCacheStreak += 1;
+            if (s.healthyCacheStreak >= 2) s.latestBreak = null;
+          } else {
+            s.healthyCacheStreak = 0;
+          }
+        }
+        s.prevCache = { input: Math.round(inTok), cached: Math.round(clampedCached), hitPct: hit };
+        s.latestCacheHitPct = hit;
+        s.savedTokens += Math.round(clampedCached);
+        s.latestSavedTokens = Math.round(clampedCached);
+        s.uncachedRecompute = Math.max(0, Math.round(inTok - clampedCached));
+        s.cacheSamples.push(hit);
+        if (s.cacheSamples.length > 24) s.cacheSamples.shift();
+      }
+    }
+
+    if (isWork && !s.wasWorking) {
+      s.turnStartMs = now;
+      s.startOut = outTok !== null ? outTok : 0;
+      s.lastOut = s.startOut;
+      s.startUsed = usedTok !== null ? usedTok : 0;
+      s.lastUsed = s.startUsed;
+      s.ttftSec = null;
+      s.rateWarning = null;
+    }
+
+    if (isWork && s.turnStartMs > 0) {
+      const elapsedSec = (now - s.turnStartMs) / 1000;
+      const dOut = outTok !== null ? outTok - s.startOut : 0;
+      const dUsed = usedTok !== null ? usedTok - s.startUsed : 0;
+      const growth = dOut > 0 ? dOut : dUsed > 0 ? dUsed : 0;
+      if (growth > 0 && s.ttftSec === null && elapsedSec >= 0.05) {
+        s.ttftSec = Number(t3pClamp(elapsedSec, 0.05, 120).toFixed(2));
+      }
+      if (dOut >= 1 && elapsedSec >= 0.15) {
+        const genSec = Math.max(0.25, elapsedSec - (s.ttftSec !== null ? Math.min(s.ttftSec, elapsedSec * 0.85) : 0));
+        const rate = dOut / genSec;
+        const cls = t3pClassifyRate(rate, genSec, s.ttftSec, s.validTurns.map((t) => t.tps));
+        if (cls === "ok") {
+          s.latestTps = Number(rate.toFixed(1));
+          s.rateWarning = null;
+        } else {
+          s.rateWarning = cls;
+        }
+      }
+      if (outTok !== null) s.lastOut = outTok;
+      if (usedTok !== null) s.lastUsed = usedTok;
+    }
+
+    if (!isWork && s.wasWorking && s.turnStartMs > 0) {
+      const elapsedSec = (now - s.turnStartMs) / 1000;
+      const dOut = outTok !== null ? outTok - s.startOut : s.lastOut - s.startOut;
+      if (elapsedSec >= 0.15) {
+        s.lastTurnSec = Number(t3pClamp(elapsedSec, 0.05, 600).toFixed(2));
+        if (dOut >= 1) {
+          const genSec = Math.max(0.15, elapsedSec - (s.ttftSec !== null ? Math.min(s.ttftSec, elapsedSec * 0.85) : 0));
+          const finalRate = dOut / genSec;
+          const prior = s.validTurns.map((t) => t.tps);
+          const cls = t3pClassifyRate(finalRate, genSec, s.ttftSec, prior);
+          if (cls === "ok") {
+            const rounded = Number(finalRate.toFixed(1));
+            s.latestTps = rounded;
+            s.rateWarning = null;
+            s.validTurns.push({ tps: rounded, outTokens: Math.round(dOut), genSec, ttftSec: s.ttftSec, at: now });
+            if (s.validTurns.length > 20) s.validTurns.shift();
+          } else {
+            s.rateWarning = cls;
+            s.filteredCount += 1;
+          }
+        }
+        s.rounds += 1;
+      }
+      s.turnStartMs = 0;
+    }
+
+    s.wasWorking = isWork;
+    return getStats(key);
+  }
+
+  function getStats(threadKey) {
+    const s = byThread.get(threadKey || "__global__");
+    if (!s) {
+      return {
+        ttftSec: null,
+        ttftTier: "none",
+        latestTps: null,
+        windowTps: null,
+        sessionTps: null,
+        avgTps: null,
+        rateWarning: null,
+        filteredCount: 0,
+        lastTurnSec: null,
+        latestCacheHitPct: null,
+        avgCacheHitPct: null,
+        latestBreak: null,
+        breakCount: 0,
+        savedTokens: 0,
+        latestSavedTokens: null,
+        uncachedRecompute: null,
+        rounds: 0,
+      };
+    }
+    const windowTps = t3pWeightedTps(s.validTurns.slice(-5)) ?? s.latestTps;
+    const sessionTps = t3pWeightedTps(s.validTurns) ?? s.latestTps;
+    const avgCacheHitPct = s.cacheSamples.length
+      ? Math.round(s.cacheSamples.reduce((a, b) => a + b, 0) / s.cacheSamples.length)
+      : s.latestCacheHitPct;
+    const ttftTier =
+      s.ttftSec === null ? "none" : s.ttftSec < 1.0 ? "fast" : s.ttftSec <= 3.0 ? "mid" : "slow";
+    return {
+      ttftSec: s.ttftSec,
+      ttftTier,
+      latestTps: s.latestTps,
+      windowTps,
+      sessionTps,
+      avgTps: sessionTps,
+      rateWarning: s.rateWarning,
+      filteredCount: s.filteredCount,
+      lastTurnSec: s.lastTurnSec,
+      latestCacheHitPct: s.latestCacheHitPct,
+      avgCacheHitPct,
+      latestBreak: s.latestBreak,
+      breakCount: s.breakCount,
+      savedTokens: s.savedTokens,
+      latestSavedTokens: s.latestSavedTokens,
+      uncachedRecompute: s.uncachedRecompute,
+      rounds: s.rounds,
+    };
+  }
+
+  return { observe, getStats };
+}
+
+function t3pRecordHistoryPoint(prevHistory, prevCompactions, opts) {
+  const hist = Array.isArray(prevHistory) ? prevHistory : [];
+  const comps = Array.isArray(prevCompactions) ? prevCompactions : [];
+  const used = t3pFinite(opts?.usedTokens);
+  if (used === null || used < 0) {
+    return { history: hist, compactions: comps, changed: false, compacted: false };
+  }
+  const rounded = Math.round(used);
+  const now = t3pFinite(opts?.nowMs) !== null ? opts.nowMs : Date.now();
+  const tail = hist.length ? hist[hist.length - 1] : null;
+  if (tail && Math.abs(tail.tokens - rounded) < 1) {
+    return { history: hist, compactions: comps, changed: false, compacted: false };
+  }
+  // Reject noisy trailing error-turn bloat so growth baseline stays accurate.
+  if (opts?.error && tail && rounded > tail.tokens) {
+    return { history: hist, compactions: comps, changed: false, compacted: false };
+  }
+  const bigDrop = tail && tail.tokens >= 20000 && rounded <= tail.tokens * 0.65;
+  const finishDrop = Boolean(opts?.wasCompacting && !opts?.compacting && tail && rounded < tail.tokens * 0.85);
+  const compacted = Boolean(bigDrop || finishDrop);
+  const nextPoint = compacted ? { tokens: rounded, at: now, compacted: true } : { tokens: rounded, at: now };
+  const nextHistory = [...hist, nextPoint].slice(-40);
+  let nextComps = comps;
+  if (compacted && tail) {
+    const savedTokens = Math.max(0, Math.round(tail.tokens - rounded));
+    const savedPct = tail.tokens > 0 ? Math.round((savedTokens / tail.tokens) * 100) : 0;
+    nextComps = [...comps, { before: tail.tokens, after: rounded, savedTokens, savedPct, at: now }].slice(-8);
+  }
+  return { history: nextHistory, compactions: nextComps, changed: true, compacted };
+}
+
 function t3pEstimateDraftTokens(text) {
   if (typeof text !== "string" || !text.length) return { draftChars: 0, draftEstTokens: 0 };
   const chars = text.length;
@@ -120,12 +520,16 @@ function t3pEstimateDraftTokens(text) {
   return { draftChars: chars, draftEstTokens: est };
 }
 
-function t3pComputeContextMetrics(context, history, draftText) {
+function t3pComputeContextMetrics(context, history, draftText, opts) {
   const draft = t3pEstimateDraftTokens(draftText);
   const ctx = context && typeof context === "object" ? context : null;
   const used = t3pFinite(ctx?.usedTokens);
-  const max = t3pFinite(ctx?.maxTokens);
-  const validMax = max !== null && max > 0 ? max : null;
+  const rawMax = t3pFinite(ctx?.maxTokens);
+  const hasHostMax = rawMax !== null && rawMax > 0;
+  const inferredMax = !hasHostMax && used !== null && used > 0 ? t3pInferModelMaxTokens(opts?.model || ctx?.model) : null;
+  const validMax = hasHostMax ? rawMax : inferredMax;
+  const isEstimatedMax = Boolean(!hasHostMax && inferredMax !== null);
+
   const compactAtRaw = t3pFinite(ctx?.autoCompactThreshold);
   const compactAt = compactAtRaw !== null && compactAtRaw > 0 ? compactAtRaw : null;
   const inputRaw = t3pFinite(ctx?.inputTokens);
@@ -155,17 +559,23 @@ function t3pComputeContextMetrics(context, history, draftText) {
     cacheHitPct = Math.round(t3pClamp((cachedInputTokens / inputTokens) * 100, 0, 100));
   }
 
-  // Average positive turn growth only from real monotonic increments (>= 2 points & >= 1 delta).
+  // Average positive turn growth starting from the latest compaction marker (ignoring error points).
   let avgTurnDelta = null;
   let estTurnsLeft = null;
   if (Array.isArray(history) && history.length >= 2) {
-    const deltas = [];
-    for (let i = 1; i < history.length; i += 1) {
-      const prev = t3pFinite(history[i - 1]?.tokens);
-      const cur = t3pFinite(history[i]?.tokens);
-      if (prev !== null && cur !== null && cur > prev) {
-        deltas.push(cur - prev);
+    let startIdx = 0;
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      if (history[i] && history[i].compacted) {
+        startIdx = i;
+        break;
       }
+    }
+    const clean = history.slice(startIdx).filter((h) => h && !h.isError && t3pFinite(h.tokens) !== null);
+    const deltas = [];
+    for (let i = 1; i < clean.length; i += 1) {
+      const prev = clean[i - 1].tokens;
+      const cur = clean[i].tokens;
+      if (cur > prev) deltas.push(cur - prev);
     }
     if (deltas.length >= 1) {
       const sum = deltas.reduce((a, b) => a + b, 0);
@@ -189,7 +599,6 @@ function t3pComputeContextMetrics(context, history, draftText) {
     else tone = "cool";
   }
 
-  // Exact slice breakdown (tokens + %) for stratified 3-layer optical rendering & hover inspection.
   const denom = validMax !== null ? validMax : used !== null && used > 0 ? used : 1;
   let uncachedTokens = 0;
   let cachedSliceTokens = 0;
@@ -228,15 +637,23 @@ function t3pComputeContextMetrics(context, history, draftText) {
       ? t3pClamp((used + draft.draftEstTokens) / validMax, 0, 1)
       : null;
 
+  const pctExact = pct !== null ? t3pClamp(pct, 0, 100).toFixed(1) + "%" : "—";
+  const critical = Boolean(
+    hasData && pct !== null && (pct >= 85 || (compactPct !== null && pct >= compactPct - 2))
+  );
+
   return {
     hasData,
     usedTokens: used !== null ? Math.round(used) : null,
     maxTokens: validMax !== null ? Math.round(validMax) : null,
+    isEstimatedMax,
     pct,
     pctRounded: pct !== null ? Math.round(pct) : null,
+    pctExact,
     pctWithDraft,
     fill,
     draftFill,
+    critical,
     shouldGuard,
     compactAt: compactAt !== null ? Math.round(compactAt) : null,
     compactPct,
@@ -251,6 +668,7 @@ function t3pComputeContextMetrics(context, history, draftText) {
     draftChars: draft.draftChars,
     draftEstTokens: draft.draftEstTokens,
     tone,
+    ratios: [t3pClamp(uncachedPart, 0, 1), t3pClamp(cachedPart, 0, 1), t3pClamp(outputPart, 0, 1)],
     segments: {
       uncached: t3pClamp(uncachedPart, 0, 1),
       cached: t3pClamp(cachedPart, 0, 1),
@@ -261,6 +679,87 @@ function t3pComputeContextMetrics(context, history, draftText) {
       cached: { tokens: cachedSliceTokens, pct: Math.round(t3pClamp(cachedPart * 100, 0, 100)) },
       output: { tokens: outputSliceTokens, pct: Math.round(t3pClamp(outputPart * 100, 0, 100)) },
     },
+  };
+}
+
+function t3pPickAlternativeCarrier(carrierPulse, activeCarrier) {
+  if (!carrierPulse || typeof carrierPulse !== "object") return null;
+  const best = carrierPulse.bestAlternative;
+  if (best && best.id && best.id !== activeCarrier && t3pFinite(best.remPct) !== null && best.remPct >= 50) {
+    return best;
+  }
+  const carriers = carrierPulse.carriers && typeof carrierPulse.carriers === "object" ? carrierPulse.carriers : null;
+  if (!carriers) return null;
+  let picked = null;
+  for (const [id, info] of Object.entries(carriers)) {
+    if (id === activeCarrier || !info || t3pFinite(info.remPct) === null || info.remPct < 50) continue;
+    if (!picked || info.remPct > picked.remPct) picked = { id, label: String(info.label || id), remPct: info.remPct };
+  }
+  return picked;
+}
+
+function t3pAdviseContext(metrics, speed, routeInfo, carrierPulse, activeCarrier, tr) {
+  if (!metrics || !metrics.hasData) return null;
+  const say = typeof tr === "function" ? tr : (zh) => zh;
+  const activeInfo =
+    carrierPulse && carrierPulse.carriers && activeCarrier ? carrierPulse.carriers[activeCarrier] : null;
+  const alt = t3pPickAlternativeCarrier(carrierPulse, activeCarrier);
+
+  if (metrics.shouldGuard && activeInfo && t3pFinite(activeInfo.remPct) !== null && activeInfo.remPct < 20 && alt) {
+    return {
+      level: "danger",
+      dualRisk: true,
+      text: say(
+        `双风险：上下文将满且当前仅余 ${activeInfo.remPct}%，建议交接至 ${alt.label}（余 ${alt.remPct}%）`,
+        `Dual risk: context full & ${activeInfo.remPct}% left — hand off to ${alt.label} (${alt.remPct}%)`
+      ),
+    };
+  }
+  if (metrics.shouldGuard) {
+    return {
+      level: "danger",
+      text: metrics.tokensToCompact !== null && metrics.tokensToCompact > 0
+        ? say(`逼近压缩线（约剩 ${t3pFmtTok(metrics.tokensToCompact)}），建议先备份并压缩`, `Near compact (${t3pFmtTok(metrics.tokensToCompact)} left) — back up & compact`)
+        : say("已近上下文上限，建议压缩或生成交接卡", "Near context cap — compact or write a handoff card"),
+    };
+  }
+  if (speed && speed.latestBreak) {
+    const b = speed.latestBreak;
+    return {
+      level: "warn",
+      text: say(
+        `缓存断层 ${b.fromPct}%→${b.toPct}%（重算 +${t3pFmtTok(b.lostTokens)}）`,
+        `Cache break ${b.fromPct}%→${b.toPct}% (recompute +${t3pFmtTok(b.lostTokens)})`
+      ),
+    };
+  }
+  if (routeInfo && routeInfo.switched && routeInfo.lastSwitch) {
+    return {
+      level: "warn",
+      text: say(
+        `会话内已切换引擎：${routeInfo.lastSwitch.from} → ${routeInfo.lastSwitch.to}`,
+        `Engine switched mid-thread: ${routeInfo.lastSwitch.from} → ${routeInfo.lastSwitch.to}`
+      ),
+    };
+  }
+  if (metrics.estTurnsLeft !== null && metrics.estTurnsLeft <= 4) {
+    return {
+      level: "warn",
+      text: say(`按当前增速约还可聊 ${metrics.estTurnsLeft} 轮，建议精简输出`, `~${metrics.estTurnsLeft} turns left at current pace — keep replies tight`),
+    };
+  }
+  const hit = speed && t3pFinite(speed.latestCacheHitPct) !== null ? speed.latestCacheHitPct : metrics.cacheHitPct;
+  if (hit !== null && hit >= 75 && metrics.pct !== null && metrics.pct < 65) {
+    return {
+      level: "ok",
+      text: say(`缓存健康 ${hit}% · 余量充裕（${t3pFmtTok(metrics.remainingTokens)}）`, `Healthy cache ${hit}% · headroom ${t3pFmtTok(metrics.remainingTokens)}`),
+    };
+  }
+  return {
+    level: "info",
+    text: metrics.remainingTokens !== null
+      ? say(`运行平稳 · 剩余可用 ${t3pFmtTok(metrics.remainingTokens)} tokens`, `Steady · ${t3pFmtTok(metrics.remainingTokens)} tokens remaining`)
+      : say("运行平稳 · 等待上限上报", "Steady · waiting for max window"),
   };
 }
 
@@ -284,7 +783,6 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
   const lDeltas = new Float32Array(count);
   const rDeltas = new Float32Array(count);
 
-  // Tuned 120Hz shallow-water constants (stable under fixed sub-stepping).
   const waveTension = 42.0;
   const waveDamping = 2.65;
   const waveSpread = 16.0;
@@ -293,15 +791,17 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
 
   let level = 0;
   let targetLevel = 0;
-  let tiltAngle = 0; // radians, positive tilts right side downward
+  let tiltAngle = 0;
   let tiltVel = 0;
-  let wetLeft = 0; // 0..0.24 peak wet film above resting meniscus
+  let wetLeft = 0;
   let wetRight = 0;
-  let pendantProgress = 0; // 0..1 hanging teardrop under the glass cap
+  let pendantProgress = 0;
   let dropCooldown = 0.35;
   let squeeze = 0;
   let compactPhase = 0;
   let prevCompacting = false;
+  let rippleAge = 1.0;
+  let rippleX = 0;
   let quietTime = 0;
   let clock = 0;
   let backPhase = 0;
@@ -315,6 +815,12 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
     rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
     return rngState / 4294967296;
   };
+
+  function triggerRipple(normX) {
+    rippleAge = 0;
+    rippleX = t3pClamp((t3pClamp(Number(normX) || 0.5, 0.08, 0.92) - 0.5) * 1.8, -0.82, 0.82);
+    quietTime = 0;
+  }
 
   function splash(index, force) {
     const f = t3pClamp(Number(force) || 0, -4.5, 4.5);
@@ -375,7 +881,7 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
     }
     tiltVel += (nx - 0.5) * 1.4 * s;
     spawnBubbles(nx, 3, true);
-    quietTime = 0;
+    triggerRipple(nx);
   }
 
   function emitDroplet(normX) {
@@ -396,7 +902,10 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
     if (Math.abs(delta) >= 0.006) {
       const strength = t3pClamp(Math.abs(delta) * 2.6, 0.22, 1.25);
       slosh((rand() > 0.5 ? 1 : -1) * strength * 0.55);
-      if (delta > 0.012 && !opts?.reducedMotion) emitDroplet(0.35 + rand() * 0.3);
+      if (!opts?.reducedMotion) {
+        triggerRipple(0.38 + rand() * 0.24);
+        if (delta > 0.012) emitDroplet(0.35 + rand() * 0.3);
+      }
       quietTime = 0;
     }
   }
@@ -404,26 +913,23 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
   function subStep(dt, working, compacting, sens) {
     clock += dt;
     backPhase += dt * (working || compacting ? 2.8 : 1.1);
+    if (rippleAge < 1.0) rippleAge = Math.min(1.0, rippleAge + dt * 1.45);
 
-    // Smooth approach to target level & compacting squeeze.
     const levelDiff = targetLevel - level;
     level += levelDiff * Math.min(1, dt * 8.5);
     const targetSqueeze = compacting ? 1 : 0;
     squeeze += (targetSqueeze - squeeze) * Math.min(1, dt * 7.5);
     if (compacting) compactPhase += dt * 4.5;
 
-    // Pendulum tilt spring inertia.
     const tiltAcc = -tiltOmega * tiltOmega * tiltAngle - 2 * tiltZeta * tiltOmega * tiltVel;
     tiltVel += tiltAcc * dt;
     tiltAngle = t3pClamp(tiltAngle + tiltVel * dt, -0.22, 0.22);
 
-    // Gentle living swell while agent is working.
     if (working && targetLevel > 0.02) {
       const waveIdx = Math.floor(((Math.sin(clock * 2.1) + 1) * 0.5) * (count - 1));
       velocities[waveIdx] += Math.sin(clock * 3.7) * 0.65 * sens * dt * 8;
     }
 
-    // 1D shallow-water spring-damper integration.
     for (let i = 0; i < count; i += 1) {
       const acc = -waveTension * heights[i] - waveDamping * velocities[i];
       velocities[i] += acc * dt;
@@ -447,13 +953,11 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
       }
     }
 
-    // Wet-wall film trails peak at left/right glass wall excursion & slowly drain.
     const leftExc = Math.max(0, -heights[0] + Math.sin(tiltAngle) * 0.28);
     const rightExc = Math.max(0, -heights[count - 1] - Math.sin(tiltAngle) * 0.28);
     wetLeft = Math.max(Math.max(0, wetLeft - dt * 0.085), t3pClamp(leftExc, 0, 0.2));
     wetRight = Math.max(Math.max(0, wetRight - dt * 0.085), t3pClamp(rightExc, 0, 0.2));
 
-    // Hanging pendant ceiling teardrop detaches periodically while working/compacting.
     if ((working || compacting) && level < 0.84) {
       if (dropCooldown > 0) {
         dropCooldown -= dt;
@@ -469,7 +973,6 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
       pendantProgress = Math.max(0, pendantProgress - dt * 2.2);
     }
 
-    // Update falling droplets under gravity; splash & spawn 2 bubbles on impact.
     for (let i = droplets.length - 1; i >= 0; i -= 1) {
       const d = droplets[i];
       d.vy += 2.6 * dt;
@@ -478,11 +981,11 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
       if (d.y >= surfaceY) {
         splash(d.x * (count - 1), 1.35 * sens);
         spawnBubbles(d.x, 2, compacting);
+        triggerRipple(d.x);
         droplets.splice(i, 1);
       }
     }
 
-    // Rising micro-bubbles during working or compacting.
     if ((working || compacting) && level > 0.08 && bubbles.length < T3P_MAX_BUBBLES) {
       const rate = compacting ? 5.2 : 1.9;
       if (rand() < rate * dt) {
@@ -518,11 +1021,11 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
 
     if (compacting && !prevCompacting) {
       slosh(0.95 * sens);
-      quietTime = 0;
+      triggerRipple(0.5);
     } else if (!compacting && prevCompacting) {
       splash(count * 0.28, 1.9 * sens);
       splash(count * 0.72, 1.9 * sens);
-      quietTime = 0;
+      triggerRipple(0.5);
     }
     prevCompacting = compacting;
 
@@ -536,6 +1039,7 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
       tiltVel = 0;
       wetLeft = 0;
       wetRight = 0;
+      rippleAge = 1.0;
       level = targetLevel;
       squeeze = compacting ? 1 : 0;
       accumulator = 0;
@@ -559,7 +1063,8 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
       Math.abs(tiltVel) * 0.2 +
       wetLeft +
       wetRight +
-      pendantProgress;
+      pendantProgress +
+      (rippleAge < 0.99 ? 0.1 : 0);
     for (let i = 0; i < count; i += 1) {
       energy += Math.abs(heights[i]) + Math.abs(velocities[i]) * 0.1;
     }
@@ -587,6 +1092,8 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
       squeeze,
       compactPhase,
       backPhase,
+      rippleAge,
+      rippleX,
       heights,
       velocities,
       bubbles,
@@ -599,9 +1106,75 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
   return { splash, slosh, stir, poke, emitDroplet, spawnBubbles, setTargetLevel, step, isSettled, getState };
 }
 
+function t3pNormalizeVaultEntry(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const rawText = typeof entry.text === "string" ? entry.text : "";
+  const rawAt = Number(entry.at) || 0;
+  const rawVersions = Array.isArray(entry.versions) ? entry.versions : [];
+  const versions = [];
+  for (const v of rawVersions) {
+    if (v && typeof v.text === "string" && v.text.trim()) {
+      versions.push({ text: v.text.slice(0, 20000), at: Number(v.at) || rawAt });
+    }
+  }
+  if (!versions.length && rawText.trim()) {
+    versions.push({ text: rawText.slice(0, 20000), at: rawAt });
+  }
+  if (!versions.length) return null;
+  const deduped = [];
+  for (const v of versions) {
+    if (!deduped.length || deduped[deduped.length - 1].text !== v.text) deduped.push(v);
+    if (deduped.length >= 3) break;
+  }
+  return {
+    text: deduped[0].text,
+    model: String(entry.model || ""),
+    at: deduped[0].at || rawAt,
+    pinned: Boolean(entry.pinned),
+    versions: deduped,
+  };
+}
+
 function t3pTruncateVault(vault, maxEntries = 12) {
   if (!vault || typeof vault !== "object") return {};
-  const entries = Object.entries(vault).filter(([, v]) => v && typeof v.text === "string" && v.text.trim().length > 0);
-  entries.sort((a, b) => (Number(b[1].at) || 0) - (Number(a[1].at) || 0));
+  const entries = [];
+  for (const [key, raw] of Object.entries(vault)) {
+    const norm = t3pNormalizeVaultEntry(raw);
+    if (norm) entries.push([key, norm]);
+  }
+  entries.sort((a, b) => {
+    if (a[1].pinned !== b[1].pinned) return a[1].pinned ? -1 : 1;
+    return (Number(b[1].at) || 0) - (Number(a[1].at) || 0);
+  });
   return Object.fromEntries(entries.slice(0, maxEntries));
+}
+
+function t3pSaveVaultVersion(vault, key, text, model, maxEntries = 12) {
+  const cleaned = String(text || "").slice(0, 20000);
+  if (!cleaned.trim() || cleaned.trim() === "/compact") return { vault: t3pTruncateVault(vault, maxEntries), saved: false };
+  const targetKey = key || "__global__";
+  const prev = vault && vault[targetKey] ? t3pNormalizeVaultEntry(vault[targetKey]) : null;
+  if (prev && prev.versions[0] && prev.versions[0].text === cleaned) {
+    return { vault: t3pTruncateVault(vault, maxEntries), saved: false };
+  }
+  const now = Date.now();
+  const nextVersions = [{ text: cleaned, at: now }, ...(prev ? prev.versions : []).filter((v) => v.text !== cleaned)].slice(0, 3);
+  const nextEntry = {
+    text: cleaned,
+    model: String(model || (prev && prev.model) || ""),
+    at: now,
+    pinned: Boolean(prev && prev.pinned),
+    versions: nextVersions,
+  };
+  return {
+    vault: t3pTruncateVault({ ...(vault || {}), [targetKey]: nextEntry }, maxEntries),
+    saved: true,
+  };
+}
+
+function t3pToggleVaultPin(vault, key, maxEntries = 12) {
+  if (!vault || !vault[key]) return t3pTruncateVault(vault, maxEntries);
+  const prev = t3pNormalizeVaultEntry(vault[key]);
+  if (!prev) return t3pTruncateVault(vault, maxEntries);
+  return t3pTruncateVault({ ...vault, [key]: { ...prev, pinned: !prev.pinned } }, maxEntries);
 }

@@ -16,6 +16,8 @@ INCLUDE_FILES = [
     "VERSION",
     "plugin.json",
     "physics.js",
+    "shader.js",
+    "enhance.js",
     "vial.js",
     "toolbox.js",
     "web.js",

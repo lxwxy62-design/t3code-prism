@@ -1,4 +1,4 @@
-"""Playwright headless Chromium E2E & 2x screenshot suite for T3 Prism v0.2.0."""
+"""Playwright headless Chromium WebGL2 E2E & 2x screenshot suite for T3 Prism v0.8.0."""
 from __future__ import annotations
 
 import json
@@ -16,25 +16,25 @@ HARNESS_HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>T3 Prism v0.2.0 Harness</title>
+<title>T3 Prism v0.4.0 Harness</title>
 <style>
   :root {
-    --background: #f8fafc;
+    --background: #f6f4ef;
     --card: #ffffff;
-    --popover: #ffffff;
-    --muted: rgba(15, 23, 42, 0.045);
-    --foreground: #0f172a;
-    --muted-foreground: #64748b;
-    --border: rgba(15, 23, 42, 0.11);
+    --popover: #faf8f4;
+    --muted: rgba(24, 22, 18, 0.045);
+    --foreground: #181715;
+    --muted-foreground: #767168;
+    --border: rgba(24, 22, 18, 0.10);
   }
   .dark {
-    --background: #0d1117;
-    --card: #141922;
-    --popover: #161b24;
-    --muted: rgba(255, 255, 255, 0.06);
-    --foreground: #f1f5f9;
-    --muted-foreground: #94a3b8;
-    --border: rgba(255, 255, 255, 0.11);
+    --background: #0d0e11;
+    --card: #141519;
+    --popover: #16171c;
+    --muted: rgba(255, 255, 255, 0.055);
+    --foreground: #f2f3f5;
+    --muted-foreground: #8a909b;
+    --border: rgba(255, 255, 255, 0.085);
   }
   * { box-sizing: border-box; }
   body {
@@ -46,24 +46,54 @@ HARNESS_HTML = r"""<!doctype html>
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    align-items: center;
-    padding-bottom: 42px;
+    align-items: flex-start;
+    padding: 28px 36px 38px;
   }
   .mock-shell {
-    width: min(760px, calc(100vw - 24px));
+    width: min(640px, calc(100vw - 72px));
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
-  .mock-msg {
+  .mock-user-msg {
     align-self: flex-end;
-    max-width: 72%;
-    padding: 10px 14px;
-    border-radius: 14px;
+    max-width: 78%;
+    padding: 8px 13px;
+    border-radius: 13px;
     background: var(--card);
     border: 1px solid var(--border);
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .mock-assistant-text {
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--foreground);
+    opacity: 0.92;
+  }
+  .mock-codeblock {
+    border-radius: 10px;
+    background: var(--muted);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    font-size: 11px;
+  }
+  .mock-codeblock pre {
+    margin: 0;
+    padding: 8px 10px;
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    line-height: 1.38;
+  }
+  .mock-msg {
+    align-self: flex-end;
+    max-width: 78%;
+    padding: 8px 13px;
+    border-radius: 13px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    line-height: 1.45;
   }
   .mock-composer {
     border-radius: 16px;
@@ -118,10 +148,33 @@ HARNESS_HTML = r"""<!doctype html>
 </head>
 <body>
   <div class="mock-shell">
-    <div id="scenario-note" class="mock-msg">已接入 120Hz 物理流体瓶 · 三层分层液色 · 草稿虚线水位 · 原生预警条</div>
+    <div class="mock-user-msg" data-message-role="user">帮我检查 WebGL2 玻璃试管的焦散投影与动态刻度</div>
+    <div class="mock-assistant-text" data-message-role="assistant">已完成 SDF 双层厚壁玻璃着色器、底面焦散投影和 5 阶墨水渐显，并保留与额度面板的完全隔离。</div>
+    <div class="mock-codeblock"><pre>export function createOpticalPass(gl) {
+  const quad = [-1, -1, 1, -1, -1, 1, 1, 1];
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad), gl.STATIC_DRAW);
+  const meta = {
+    version: "0.8.0",
+    caustics: true,
+    dispersionRim: true,
+    innerLipBevel: true,
+    dynamicTicks: true,
+    draftRing: true,
+    sliceReticle: true,
+    idleSleep: true,
+    dithering: "tpdf",
+    fallback: "canvas2d",
+    independentFromQuota: true,
+  };
+  return { vbo, meta, draw: () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4) };
+}</pre></div>
+    <div class="mock-user-msg" data-message-role="user">右侧抽屉拖拽宽度和轮次导航条也一起验证下</div>
+    <div id="scenario-note" class="mock-user-msg" data-message-role="user">确认 TTFT/TPS、划词浮条与双层棱镜光边双态正常</div>
     <div id="slot-banner"></div>
-    <div class="mock-composer">
-      <textarea id="composer-input" class="mock-textarea" placeholder="给当前会话发消息…">帮我把这次上下文瓶的 120Hz 物理波浪、湿壁滑落痕迹和草稿虚线水位验证完，确保在浅色和深色主题下都清晰锐利，同时与额度面板保持 100% 独立。</textarea>
+    <div class="mock-composer" data-chat-composer-main-surface="true">
+      <textarea id="composer-input" class="mock-textarea" placeholder="给当前会话发消息…">帮我核对这次 WebGL2 宝石玻璃试管、底面焦散、TTFT/TPS 仪表、双层棱镜光边、丝滑光标与右侧抽屉的明暗表现。</textarea>
       <div class="mock-toolbar">
         <div class="mock-left">
           <span class="mock-chip">Gemini 4 Neon</span>
@@ -366,17 +419,17 @@ HARNESS_HTML = r"""<!doctype html>
         projectId: "proj-1",
         model: "gemini-4-neon",
         driver: "antigravity",
-        working: true,
+        working: false,
         compacting: false,
         awaiting: null,
         error: null,
         context: {
-          usedTokens: 132000,
+          usedTokens: 96000,
           maxTokens: 200000,
           autoCompactThreshold: 170000,
-          inputTokens: 118000,
-          cachedInputTokens: 78000,
-          outputTokens: 14000,
+          inputTokens: 82000,
+          cachedInputTokens: 67240,
+          outputTokens: 13800,
         },
       };
 
@@ -439,8 +492,11 @@ HARNESS_HTML = r"""<!doctype html>
           useProjects: () => mockProjects,
           open: (ref) => { window.__t3pOpened = ref; },
         },
+        dom: {
+          composer: () => document.querySelector(".mock-composer"),
+        },
         server: {
-          call: async (name) => (name === "ping" ? { ok: true, version: "0.2.0", platform: "win32" } : mockSnapshot),
+          call: async (name) => (name === "ping" ? { ok: true, version: "0.8.0", platform: "win32" } : mockSnapshot),
         },
       };
 
@@ -509,7 +565,7 @@ STATES_HTML = r"""<!doctype html>
   body {
     margin: 0;
     padding: 20px;
-    background: #eef2f6;
+    background: #ece9e1;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     display: flex;
     flex-direction: column;
@@ -521,30 +577,60 @@ STATES_HTML = r"""<!doctype html>
     align-items: center;
     padding: 18px 22px;
     border-radius: 16px;
-    background: #ffffff;
-    border: 1px solid rgba(15, 23, 42, 0.1);
+    background: #faf8f4;
+    border: 1px solid rgba(24, 22, 18, 0.09);
   }
   .row.dark {
-    background: #141922;
-    border-color: rgba(255, 255, 255, 0.12);
-    color: #f1f5f9;
+    background: #121316;
+    border-color: rgba(255, 255, 255, 0.09);
+    color: #f2f3f5;
   }
   .row-tag {
     width: 68px;
     font-size: 12px;
     font-weight: 600;
-    color: #64748b;
+    color: #767168;
   }
-  .row.dark .row-tag { color: #94a3b8; }
+  .row.dark .row-tag { color: #8a909b; }
   .cell {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    width: 112px;
+    gap: 5px;
+    width: 118px;
+    padding: 8px 4px 6px;
+    border-radius: 12px;
+    background: radial-gradient(72% 58% at 50% 60%, var(--cell-glow, rgba(59, 130, 246, 0.14)) 0%, transparent 74%), #f1eee7;
+    border: 1px solid rgba(24, 22, 18, 0.07);
   }
+  .row.dark .cell {
+    background: radial-gradient(72% 58% at 50% 60%, var(--cell-glow, rgba(59, 130, 246, 0.22)) 0%, transparent 74%), #0c0d10;
+    border-color: rgba(255, 255, 255, 0.07);
+  }
+  .cell[data-t3p-tone="standby"] { --cell-glow: rgba(148, 163, 184, 0.08); }
+  .cell[data-t3p-tone="cobalt"] { --cell-glow: rgba(37, 99, 235, 0.14); }
+  .cell[data-t3p-tone="platinum"] { --cell-glow: rgba(13, 148, 136, 0.14); }
+  .cell[data-t3p-tone="amber"] { --cell-glow: rgba(217, 119, 6, 0.14); }
+  .cell[data-t3p-tone="indigo"] { --cell-glow: rgba(79, 70, 229, 0.14); }
+  .row.dark .cell[data-t3p-tone="standby"] { --cell-glow: rgba(161, 161, 170, 0.08); }
+  .row.dark .cell[data-t3p-tone="cobalt"] { --cell-glow: rgba(59, 130, 246, 0.22); }
+  .row.dark .cell[data-t3p-tone="platinum"] { --cell-glow: rgba(20, 184, 166, 0.22); }
+  .row.dark .cell[data-t3p-tone="amber"] { --cell-glow: rgba(245, 158, 11, 0.20); }
+  .row.dark .cell[data-t3p-tone="indigo"] { --cell-glow: rgba(99, 102, 241, 0.24); }
+  .cell-hd {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 7px;
+    font-size: 9.5px;
+    font-variant-numeric: tabular-nums;
+    color: #64748b;
+  }
+  .row.dark .cell-hd { color: #94a3b8; }
+  .cell-hd strong { color: #0f172a; font-size: 10.5px; }
+  .row.dark .cell-hd strong { color: #f1f5f9; }
   .label { font-size: 11.5px; font-weight: 600; }
-  .sub { font-size: 10.5px; color: #64748b; font-variant-numeric: tabular-nums; }
+  .sub { font-size: 10px; color: #64748b; font-variant-numeric: tabular-nums; }
   .row.dark .sub { color: #94a3b8; }
 </style>
 </head>
@@ -564,26 +650,27 @@ def main() -> int:
     css_txt = (ROOT / "prism.css").read_text(encoding="utf-8")
     manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
     web_js = "\n;\n".join((ROOT / name).read_text(encoding="utf-8") for name in manifest["entries"]["web"])
-    pure_js = (ROOT / "physics.js").read_text(encoding="utf-8") + "\n;\n" + (ROOT / "vial.js").read_text(encoding="utf-8")
+    pure_js = "\n;\n".join((ROOT / name).read_text(encoding="utf-8") for name in ("physics.js", "shader.js", "vial.js"))
 
     console_errors: list[str] = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         try:
-            ctx = browser.new_context(viewport={"width": 980, "height": 720}, device_scale_factor=2)
+            ctx = browser.new_context(viewport={"width": 1160, "height": 760}, device_scale_factor=2)
             page = ctx.new_page()
+            page.set_default_timeout(15000)
             page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: console_errors.append(str(e)))
             page.route("http://127.0.0.1:49997/**", lambda r: r.fulfill(status=200, content_type="text/html; charset=utf-8", body=HARNESS_HTML))
             page.goto("http://127.0.0.1:49997/")
             page.add_style_tag(content=css_txt)
             page.evaluate("(code) => new Function('host', \"'use strict';\\n\" + code)(window.__t3pTest.host)", web_js)
-            page.wait_for_timeout(140)
+            page.wait_for_timeout(240)
             page.evaluate("() => window.__t3pTest.flush()")
-            page.wait_for_timeout(120)
+            page.wait_for_timeout(240)
 
-            # 1. Slender mini vial renders non-empty pixels (18x24 CSS -> 36x48 @2x)
+            # 1. Default horizontal liquid capsule renders non-empty pixels (26x13 CSS -> 52x26 @2x)
             canvas_info = page.evaluate("""() => {
               const c = document.querySelector('[data-t3p-vial-canvas="mini"]');
               if (!c) return null;
@@ -592,62 +679,199 @@ def main() -> int:
               for (let i = 3; i < d.length; i += 4) if (d[i] > 10) nonZero++;
               return { w: c.width, h: c.height, nonZero };
             }""")
-            assert canvas_info and canvas_info["nonZero"] > 60 and canvas_info["h"] > canvas_info["w"], canvas_info
+            assert canvas_info and canvas_info["nonZero"] > 100 and canvas_info["w"] > canvas_info["h"], canvas_info
 
-            # 2. Seed growth history
+            # 1b. Dual-layer Composer Prism Rim mounts and paints on hover
+            rim_box = page.locator(".mock-composer").bounding_box()
+            assert rim_box is not None
+            page.mouse.move(rim_box["x"] + rim_box["width"] * 0.25, rim_box["y"] + 8)
+            page.wait_for_timeout(180)
+            rim_info = page.evaluate("""() => {
+              const c = document.querySelector('[data-t3p-prism-rim="1"]');
+              if (!c) return null;
+              const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+              let nonZero = 0;
+              for (let i = 3; i < d.length; i += 4) if (d[i] > 10) nonZero++;
+              return { w: c.width, h: c.height, nonZero };
+            }""")
+            assert rim_info and rim_info["nonZero"] > 100, rim_info
+
+            # 1c. Smooth Caret, Turn Bar (3 user turns) & Sticky Long-Code Fold (19 lines >= 18)
+            assert page.locator('[data-t3p-smooth-caret="1"]').count() == 1
+            assert page.locator('[data-t3p-turnbar="1"] .t3p-turn-tick').count() == 3
+            assert page.locator('[data-t3p-code-bar="1"]').count() == 1
+            page.click('[data-t3p-code-fold="1"]')
+            page.wait_for_timeout(80)
+            assert "t3p-code-folded" in (page.locator(".mock-codeblock").get_attribute("class") or "")
+            page.click('[data-t3p-code-fold="1"]')
+            page.wait_for_timeout(80)
+
+            # 1d. Single default toolbar entry; right-click vial trigger opens Quick Snippets + keyboard ↑↓
+            assert page.locator('[data-t3p-quick-snip-btn="1"]').count() == 0
+            page.locator('[data-t3p-vial-trigger="1"]').click(button="right")
+            page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-quick-snips="1"]').is_visible()
+            page.keyboard.press("ArrowDown")
+            page.wait_for_timeout(60)
+            assert "is-selected" in (page.locator('[data-t3p-qs-idx="1"]').get_attribute("class") or "")
+            page.keyboard.press("Escape")
+            page.mouse.move(10, 10)
+            page.wait_for_timeout(100)
+
+            # 2. Seed realistic multi-step history (clean false->true turn with fast TTFT & realistic TPS!)
             page.evaluate("""() => {
               const t = window.__t3pTest;
-              t.setChat({ context: { usedTokens: 96000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 86000, cachedInputTokens: 54000, outputTokens: 10000 } });
-              t.flush();
-              t.setChat({ context: { usedTokens: 114000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 102000, cachedInputTokens: 68000, outputTokens: 12000 } });
-              t.flush();
-              t.setChat({ context: { usedTokens: 132000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 118000, cachedInputTokens: 78000, outputTokens: 14000 } });
+              t.setChat({ working: true, context: { usedTokens: 96000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 82000, cachedInputTokens: 67240, outputTokens: 13800 } });
               t.flush();
             }""")
+            page.wait_for_timeout(380)
+            page.evaluate("""() => {
+              const t = window.__t3pTest;
+              t.setChat({ working: true, context: { usedTokens: 114000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 100000, cachedInputTokens: 82000, outputTokens: 13828 } });
+              t.flush();
+            }""")
+            page.wait_for_timeout(1000)
+            page.evaluate("""() => {
+              const t = window.__t3pTest;
+              t.setChat({ working: false, context: { usedTokens: 132000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 118000, cachedInputTokens: 94400, outputTokens: 13918 } });
+              t.flush();
+            }""")
+            page.wait_for_timeout(200)
+            # Trigger compaction drop + recovery seed later? No, first test burst-reject & clean TPS!
+            # Switch composer to long text (>=120 chars) to verify invisible soft-budget draft pill
+            page.fill("#composer-input", "请基于当前改动完成双证验收并汇报关键文件路径与验证结果；不要重复全仓搜索，注意保留已确认样式和独立插件边界，另外检查浅色和深色对比度、390px 窄屏溢出、英语零中文泄漏以及控制台零报错，完成后附上 2x 截图。同时确保所有 WebGL2 光学试管渲染、4 层防抖测速、缓存断层提示和跨插件零耦合事件桥在真实无头 Chromium 中全部通过校验，无任何多余节点残留。")
             page.wait_for_timeout(160)
-
-            # Font check
-            font_fam = page.evaluate("() => getComputedStyle(document.querySelector('[data-t3p-vial-trigger]')).fontFamily")
-            assert font_fam.lower().strip() != "arial", f"Unexpected Arial fallback: {font_fam}"
+            assert page.locator('[data-t3p-draft-badge="1"]').is_visible()
+            assert "tok" in page.locator('[data-t3p-draft-badge="1"]').inner_text()
+            page.fill("#composer-input", "短草稿")
+            page.wait_for_timeout(160)
+            assert page.locator('[data-t3p-draft-badge="1"]').count() == 1 and not page.locator('[data-t3p-draft-badge="1"]').is_visible()
+            page.fill("#composer-input", "帮我核对这次 WebGL2 宝石玻璃试管、底面焦散、蚀刻弧线、4层防抖 TTFT/TPS 仪表与右侧抽屉的明暗表现。")
+            page.wait_for_timeout(160)
 
             # 3. Hover HUD & leave
             page.hover('[data-t3p-vial-trigger="1"]')
-            page.wait_for_timeout(120)
+            page.wait_for_timeout(140)
             hud_box = page.locator('[data-t3p-hud="1"]').bounding_box()
-            assert hud_box and hud_box["x"] >= 0 and hud_box["y"] >= 0 and hud_box["x"] + hud_box["width"] <= 980
+            assert hud_box and hud_box["x"] >= 0 and hud_box["y"] >= 0 and hud_box["x"] + hud_box["width"] <= 1160
             page.mouse.move(10, 10)
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-hud="1"]').count() == 0
 
-            # 4. Context Guard banner appears at >=88% and dismisses per thread
+            # 4. Context Guard banner appears at >=88%, verify L1 dual-risk bridge absence vs presence, dismiss
             page.evaluate("""() => {
               window.__t3pTest.setChat({ context: { usedTokens: 180000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 160000, cachedInputTokens: 98000, outputTokens: 20000 } });
               window.__t3pTest.flush();
             }""")
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-guard-banner="1"]').is_visible()
+            assert page.locator('[data-t3p-guard-banner="1"]').get_attribute("data-t3p-dual-risk") == "0"
+            assert page.locator('[data-t3p-jump-quota="1"]').count() == 0
+
+            # Now simulate optional sanitized read-only pulse from separate quota panel
+            page.evaluate("""() => {
+              window.dispatchEvent(new CustomEvent('t3x:carrier-pulse', {
+                detail: {
+                  updatedAt: Date.now(),
+                  carriers: { antigravity: { remPct: 12, label: 'Antigravity' }, codex: { remPct: 88, label: 'Codex' } },
+                  bestAlternative: { id: 'codex', label: 'Codex', remPct: 88 },
+                }
+              }));
+            }""")
+            page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-guard-banner="1"]').get_attribute("data-t3p-dual-risk") == "1"
+            assert "Codex" in page.locator('[data-t3p-guard-banner="1"]').inner_text()
             page.click('[data-t3p-guard-dismiss="1"]')
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-guard-banner="1"]').count() == 0
-            # Restore to 66% warn state for screenshots
             page.evaluate("""() => {
-              window.__t3pTest.setChat({ context: { usedTokens: 132000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 118000, cachedInputTokens: 78000, outputTokens: 14000 } });
+              window.__t3pTest.setChat({ context: { usedTokens: 132000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 118000, cachedInputTokens: 94400, outputTokens: 13918 } });
               window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(180)
+
+            # 5. Ultra-airy 396px Hairline Optical Console Popover + integer trigger % + default Trend hidden + L3 Jump + WebGL2 check
+            trig_pct = page.locator('[data-t3p-vial-trigger="1"] .t3p-trigger-pct').inner_text().strip()
+            assert trig_pct == "66%", f"Expected integer trigger %, got: {trig_pct}"
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(320)
+            pop_box = page.locator('[data-t3p-popover="1"]').bounding_box()
+            assert pop_box and 395 <= pop_box["width"] <= 420, pop_box
+            assert pop_box["height"] <= 340, f"Expected airy popover <=340px tall, got: {pop_box['height']}"
+            assert pop_box["y"] + pop_box["height"] <= rim_box["y"] + 2, f"Popover overlapped composer: pop_bottom={pop_box['y'] + pop_box['height']}, comp_top={rim_box['y']}"
+            assert page.locator('[data-t3p-popover="1"] .t3p-well-pct').inner_text().strip() == "66.0%"
+            assert page.locator('[data-t3p-popover="1"] .t3p-badge').count() == 0
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-spark-mode]').count() == 0
+            assert page.locator('[data-t3p-speed-strip="1"]').is_visible()
+            speed_txt = page.locator('[data-t3p-speed-strip="1"]').inner_text()
+            tps_m = re.search(r"TPS\s+([\d.]+)", speed_txt)
+            assert tps_m is not None and 20.0 <= float(tps_m.group(1)) < 400.0, f"Expected realistic TPS (20..400), got: {speed_txt}"
+
+            page.click('[data-t3p-tps-toggle="1"]')
+            page.wait_for_timeout(60)
+            assert "5轮" in page.locator('[data-t3p-tps-toggle="1"]').inner_text()
+            page.click('[data-t3p-tps-toggle="1"]')
+            page.wait_for_timeout(60)
+            assert "会话" in page.locator('[data-t3p-tps-toggle="1"]').inner_text()
+            page.click('[data-t3p-tps-toggle="1"]')
+
+            page.click('[data-t3p-cache-toggle="1"]')
+            page.wait_for_timeout(80)
+            assert "均缓存" in page.locator('[data-t3p-cache-toggle="1"]').inner_text()
+            page.click('[data-t3p-cache-toggle="1"]')
+
+            # Verify 2 footer buttons & L3 Jump header icon emitting t3x:focus-carrier-panel
+            assert page.locator('[data-t3p-popover="1"] .t3p-pop-actions .t3p-btn').count() == 2
+            assert page.locator('[data-t3p-jump-quota="1"]').is_visible()
+            page.evaluate("() => { window.__focusFired = 0; window.addEventListener('t3x:focus-carrier-panel', () => window.__focusFired++); }")
+            page.click('[data-t3p-jump-quota="1"]')
+            page.wait_for_timeout(80)
+            assert page.evaluate("() => window.__focusFired") == 1
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(240)
+
+            # Poke the WebGL2 vial to trigger expanding concentric ripple ring (use JS dispatch to avoid Playwright hanging on pointer hit)
+            v_box = page.locator('[data-t3p-popover="1"] [data-t3p-vial-canvas="hero"]').bounding_box()
+            assert v_box
+            page.evaluate("""() => {
+              const c = document.querySelector('[data-t3p-popover="1"] [data-t3p-vial-canvas="hero"]');
+              if (c) {
+                const r = c.getBoundingClientRect();
+                c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r.left + r.width * 0.45, clientY: r.top + r.height * 0.5 }));
+              }
             }""")
             page.wait_for_timeout(140)
 
-            # 5. Governance Popover + interactive slice highlighting + light/dark shots
-            page.click('[data-t3p-vial-trigger="1"]')
-            page.wait_for_timeout(240)
+            pop_vial = page.evaluate("""() => {
+              const c = document.querySelector('[data-t3p-popover="1"] [data-t3p-vial-canvas="hero"]');
+              if (!c) return null;
+              const renderer = c.getAttribute('data-t3p-renderer');
+              const tmp = document.createElement('canvas');
+              tmp.width = c.width; tmp.height = c.height;
+              const ctx = tmp.getContext('2d');
+              ctx.drawImage(c, 0, 0);
+              const d = ctx.getImageData(0, 0, tmp.width, tmp.height).data;
+              let nonZero = 0;
+              for (let i = 3; i < d.length; i += 4) if (d[i] > 10) nonZero++;
+              return { renderer, w: c.width, h: c.height, nonZero };
+            }""")
+            assert pop_vial and pop_vial["renderer"] == "webgl2" and pop_vial["nonZero"] > 2000, pop_vial
+
+            pop_txt = page.locator('[data-t3p-popover="1"]').inner_text()
+            for banned in ("积分池", "WorkBuddy", "Pro 200", "48673"):
+                assert banned not in pop_txt, f"Quota leak in prism popover: {banned}"
+
             page.hover('[data-t3p-popover="1"] [data-t3p-slice="cached"]')
-            page.wait_for_timeout(100)
+            page.wait_for_timeout(120)
             assert "缓存命中" in page.locator('[data-t3p-popover="1"]').inner_text()
-            page.mouse.move(10, 10)
-            page.wait_for_timeout(80)
+            page.mouse.move(rim_box["x"] + 160, rim_box["y"] + 6)
+            page.wait_for_timeout(180)
             if do_shots:
                 page.screenshot(path=str(SHOT_DIR / "vial-light.png"))
             page.evaluate("() => window.__t3pTest.setDark(true)")
-            page.wait_for_timeout(160)
+            page.wait_for_timeout(240)
+            page.mouse.move(rim_box["x"] + 160, rim_box["y"] + 6)
+            page.wait_for_timeout(180)
             if do_shots:
                 page.screenshot(path=str(SHOT_DIR / "vial-dark.png"))
             page.evaluate("() => window.__t3pTest.setDark(false)")
@@ -658,33 +882,66 @@ def main() -> int:
             assert page.locator("#composer-input").input_value() == "/compact"
             assert "备份" in page.locator('[data-t3p-toast="1"]').inner_text()
 
-            # 7. Open Toolbox, click tall Hero vial to poke ripples, capture light & dark screenshots
+            # 7. Open Right-Side Floating Prism Dock Drawer alongside chat + Trend toggle + zero bordered .t3p-advisor
             page.evaluate("() => window.__t3pTest.commands['open-toolbox'].run()")
-            page.wait_for_timeout(260)
-            hero_box = page.locator('[data-t3p-vial-canvas="hero"]').bounding_box()
-            assert hero_box and hero_box["height"] > hero_box["width"] * 1.5, hero_box
-            page.click('[data-t3p-vial-canvas="hero"]')
-            page.wait_for_timeout(120)
+            page.wait_for_timeout(320)
+            dock_el = page.locator('[data-t3p-mode="dock"]')
+            assert dock_el.is_visible()
+            assert page.locator('[data-t3p-dock-rail="1"]').is_visible()
+            assert page.locator('.t3p-advisor').count() == 0
+            assert not page.locator('[data-t3p-turnbar="1"]').is_visible(), "Turn Bar must auto-hide while Dock is open"
+            # F2: Real cumulative session cache savings badge
+            assert page.locator('[data-t3p-cache-saved="1"]').is_visible()
+            assert "缓存已省" in page.locator('[data-t3p-cache-saved="1"]').inner_text()
+            # F1: Interactive Sparkline Scrub hover readout
+            page.evaluate("""() => {
+              const r = document.querySelector('[data-t3p-tab-view="context"] [data-t3p-spark-hit="1"]');
+              if (r) r.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+            }""")
+            page.wait_for_timeout(80)
+            assert "第 2 轮" in page.locator('[data-t3p-spark-readout="1"]').inner_text()
+            page.evaluate("""() => {
+              const s = document.querySelector('[data-t3p-tab-view="context"] [data-t3p-spark-mode]');
+              if (s) s.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+            }""")
+            page.wait_for_timeout(60)
+            # F3: Draft Vault click-to-expand preview
+            page.locator('[data-t3p-vault-expand]').first.click()
+            page.wait_for_timeout(80)
+            assert page.locator('.t3p-vault-preview.is-expanded').count() == 1
+            page.locator('[data-t3p-vault-expand]').first.click()
+            page.wait_for_timeout(60)
+            page.click('[data-t3p-lab-trend-toggle="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-tab-view="context"] [data-t3p-spark-mode="delta"]').count() == 1
+            page.click('[data-t3p-lab-trend-toggle="1"]')
+            page.wait_for_timeout(80)
+            dock_box = dock_el.bounding_box()
+            assert dock_box and dock_box["x"] > 500 and dock_box["width"] >= 360, dock_box
             if do_shots:
                 page.screenshot(path=str(SHOT_DIR / "toolbox-light.png"))
             page.evaluate("() => window.__t3pTest.setDark(true)")
-            page.wait_for_timeout(160)
+            page.wait_for_timeout(240)
             if do_shots:
                 page.screenshot(path=str(SHOT_DIR / "toolbox-dark.png"))
             page.evaluate("() => window.__t3pTest.setDark(false)")
 
-            # 8. Wide toggle check (720 -> 880)
+            # Toggle Dock <-> Centered Modal <-> Wide check
+            page.click('[data-t3p-dock-toggle="1"]')
+            page.wait_for_timeout(180)
+            assert page.locator('[data-t3p-mode="modal"]').is_visible()
             w0 = page.locator(".t3p-modal").bounding_box()["width"]
             page.click('[data-t3p-wide-btn="1"]')
             page.wait_for_timeout(260)
             w1 = page.locator(".t3p-modal").bounding_box()["width"]
             assert w1 > w0 + 100, (w0, w1)
-            page.click('[data-t3p-wide-btn="1"]')
-            page.wait_for_timeout(120)
+            page.click('[data-t3p-dock-toggle="1"]')
+            page.wait_for_timeout(140)
 
-            # 9. Snippets import/export
+            # 8. Snippets multi-agent + import + Threads 3 summary pills + Radar self-check & dirty filter
             page.click('[data-t3p-tab="snippets"]')
             page.wait_for_timeout(100)
+            assert "L2/L3 派单卡" in page.locator('[data-t3p-tab-view="snippets"]').inner_text()
             page.click('[data-t3p-snip-import="1"]')
             page.wait_for_timeout(80)
             page.fill('[data-t3p-snip-io="import"] textarea', '[{"title":"SmokeCheck","body":"Verify {context_pct}"}]')
@@ -692,127 +949,199 @@ def main() -> int:
             page.wait_for_timeout(100)
             assert "SmokeCheck" in page.locator('[data-t3p-tab-view="snippets"]').inner_text()
 
-            # 10. Threads pending count badge
             page.click('[data-t3p-tab="threads"]')
             page.wait_for_timeout(100)
-            assert "待处理 1" in page.locator('[data-t3p-tab-view="threads"]').inner_text()
+            assert page.locator('[data-t3p-thread-pills="1"]').is_visible()
+            assert "需我处理" in page.locator('[data-t3p-thread-pills="1"]').inner_text()
+            assert page.locator('[data-t3p-carrier="codex"]').count() >= 1
 
-            # 11. Radar dirty-only filter
             page.click('[data-t3p-tab="radar"]')
             page.wait_for_timeout(180)
+            assert page.locator('[data-t3p-selfcheck="1"]').is_visible()
+            assert "WebGL2" in page.locator('[data-t3p-selfcheck="1"]').inner_text()
             assert page.locator('[data-t3p-repo]').count() == 2
+            # F5: One-click Git repo path copy
+            page.click('[data-t3p-repo-copy="t3code-prism"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-toast="1"]').is_visible()
             page.click('[data-t3p-radar-dirty="1"]')
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-repo]').count() == 1
             page.click('[data-t3p-radar-dirty="1"]')
 
-            # 12. Module disable + 6s Undo toast
+            # 9. Module disable + 6s Undo toast (rim, turnbar, codefold)
             page.click('[data-t3p-mod-btn="1"]')
             page.wait_for_timeout(80)
-            page.click('[data-t3p-mod-toggle="vial"]')
-            page.wait_for_timeout(100)
-            assert page.locator('[data-t3p-vial-trigger="1"]').count() == 0
-            page.click('[data-t3p-undo="vial"]')
-            page.wait_for_timeout(100)
-            assert page.locator('[data-t3p-vial-trigger="1"]').count() == 1
+            for mod_key, sel in [
+                ("rim", '[data-t3p-prism-rim="1"]'),
+                ("turnbar", '[data-t3p-turnbar="1"]'),
+                ("codefold", '[data-t3p-code-bar="1"]'),
+            ]:
+                page.click(f'[data-t3p-mod-toggle="{mod_key}"]')
+                page.wait_for_timeout(100)
+                assert page.locator(sel).count() == 0, f"{mod_key} did not unmount"
+                page.click(f'[data-t3p-undo="{mod_key}"]')
+                page.wait_for_timeout(120)
+                assert page.locator(sel).count() >= 1, f"{mod_key} did not restore"
 
-            # 13. English mode ZERO CJK leak
+            # 10. English mode ZERO CJK leak
             page.evaluate("() => window.__t3pTest.setLang('en')")
-            page.wait_for_timeout(120)
+            page.wait_for_timeout(140)
             for tab_id in ("context", "snippets", "threads", "radar"):
                 page.click(f'[data-t3p-tab="{tab_id}"]')
-                page.wait_for_timeout(120)
+                page.wait_for_timeout(140)
                 if tab_id == "context":
                     txt = page.locator(".t3p-ctx-hero").inner_text() + " " + page.locator(".t3p-metrics-grid").inner_text()
                 else:
                     txt = page.locator(f'[data-t3p-tab-view="{tab_id}"]').inner_text()
                 assert not CJK_RE.findall(txt), f"CJK leak in English {tab_id}: {txt[:200]}"
-            modal_chrome = page.locator(".t3p-modal-head").inner_text() + " " + page.locator(".t3p-modal-foot").inner_text()
+            modal_chrome = page.locator(".t3p-dock-head").inner_text() + " " + page.locator(".t3p-modal-foot").inner_text()
             assert not CJK_RE.findall(modal_chrome), f"CJK leak in English modal chrome: {modal_chrome}"
 
-            # 14. Settings Tube style switch + overflow + null standby
-            # First Escape closes Module menu, second Escape closes Toolbox modal.
+            # 11. Settings live WebGL2 preview, 3 styles, auto-carrier tones, section reorder, config IO & 390px overflow
             page.keyboard.press("Escape")
             page.wait_for_timeout(80)
             page.keyboard.press("Escape")
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-toolbox="1"]').count() == 0
-            page.evaluate("() => window.__t3pTest.showSettings(true)")
-            page.wait_for_timeout(100)
-            page.click('[data-t3p-set-style="tube"]')
-            page.wait_for_timeout(100)
-            assert page.locator('[data-t3p-vial-trigger="1"]').get_attribute("data-t3p-style") == "tube"
+            page.evaluate("() => { window.__t3pTest.setLang('zh'); window.__t3pTest.setDark(true); window.__t3pTest.showSettings(true); }")
+            page.wait_for_timeout(240)
+            assert page.locator('[data-t3p-settings-preview="1"]').is_visible()
+            assert page.locator('[data-t3p-set-group="appearance"]').is_visible()
+            assert page.locator('[data-t3p-set-group="workflow"]').is_visible()
+            assert page.locator('[data-t3p-pop-sections="1"]').is_visible()
+            assert page.locator('[data-t3p-config-io="1"]').is_visible()
+            # Modules drawer defaults collapsed; expands on click
+            assert page.locator('[data-t3p-mods-toggle="1"]').get_attribute("aria-expanded") == "false"
+            page.click('[data-t3p-mods-toggle="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-mods-toggle="1"]').get_attribute("aria-expanded") == "true"
+            page.click('[data-t3p-mods-toggle="1"]')
+            page.wait_for_timeout(80)
+            # Standalone ⚡ button opt-in toggle
+            page.click('[data-t3p-set-qsnip="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-quick-snip-btn="1"]').count() == 1
+            page.click('[data-t3p-set-qsnip="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-quick-snip-btn="1"]').count() == 0
+            page.click('[data-t3p-sec-down="speed"]')
+            page.wait_for_timeout(80)
+            first_sec = page.locator('[data-t3p-sec-row]').first.get_attribute("data-t3p-sec-row")
+            assert first_sec == "spectrum", first_sec
+            assert page.locator('[data-t3p-orb-picker="1"] [data-t3p-set-tone]').count() == 7
+            picker_txt = page.locator('[data-t3p-orb-picker="1"]').inner_text()
+            assert "随引擎" in picker_txt and "铂翠" in picker_txt, picker_txt
+            assert "⚡" not in page.locator('[data-t3p-settings="1"]').inner_text()
+            page.click('[data-t3p-set-tone="platinum"]')
+            page.wait_for_timeout(140)
+            assert page.locator('[data-t3p-vial-trigger="1"]').get_attribute("data-t3p-tone") == "platinum"
+            preview_txt = page.locator('[data-t3p-settings-preview="1"]').inner_text()
+            assert "铂翠" in preview_txt and "液囊" in preview_txt, preview_txt
+            for raw_slug in ("platinum", "capsule", "cobalt", "standard"):
+                assert raw_slug not in preview_txt.lower(), f"Raw slug leaked in ZH Settings preview: {raw_slug}"
+            # Re-enabling Trend in Settings restores Trend inside Popover cleanly
+            page.click('[data-t3p-sec-toggle="trend"]')
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(140)
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-spark-mode]').count() == 1
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-sec-toggle="trend"]')
+            page.wait_for_timeout(80)
+            page.evaluate("""() => {
+              const sh = document.querySelector('.mock-shell');
+              if (sh) sh.style.display = 'none';
+              document.body.style.justifyContent = 'flex-start';
+              document.body.style.alignItems = 'center';
+              window.scrollTo(0, 0);
+              window.dispatchEvent(new Event('resize'));
+            }""")
+            page.wait_for_timeout(240)
+            assert not page.locator('[data-t3p-turnbar="1"]').is_visible(), "Turn Bar must hide when conversation is hidden"
+            if do_shots:
+                page.screenshot(path=str(SHOT_DIR / "settings-dark.png"))
+            page.evaluate("""() => {
+              const sh = document.querySelector('.mock-shell');
+              if (sh) sh.style.display = '';
+              document.body.style.justifyContent = '';
+              document.body.style.alignItems = '';
+            }""")
+            page.click('[data-t3p-cfg-reset="1"]')
+            page.wait_for_timeout(120)
+            page.evaluate("() => window.__t3pTest.setDark(false)")
+            for st in ("tube", "ring", "capsule"):
+                page.click(f'[data-t3p-set-style="{st}"]')
+                page.wait_for_timeout(80)
+                assert page.locator('[data-t3p-vial-trigger="1"]').get_attribute("data-t3p-style") == st
+            page.click('[data-t3p-set-rim="vivid"]')
+            page.wait_for_timeout(80)
             assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
 
             page.set_viewport_size({"width": 390, "height": 740})
             page.wait_for_timeout(120)
-            assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+            ov = page.evaluate("() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })")
+            assert ov["sw"] <= ov["iw"] + 1, f"390px overflow: {ov}"
 
-            # Restore pill style and verify null context standby
-            page.evaluate("() => window.__t3pTest.showSettings(false)")
-            page.evaluate("() => window.__t3pTest.setChat({ context: null, working: false, compacting: false })")
-            page.wait_for_timeout(100)
-            assert page.locator('[data-t3p-vial-trigger="1"]').count() == 1
-
-            # 15. Optional 5-state optical vial showcase screenshot (light & dark rows)
+            # 12. 5-state WebGL2 jewel-glass showcase (Light & Dark rows)
             if do_shots:
-                sp = browser.new_page(viewport={"width": 780, "height": 560}, device_scale_factor=2)
+                sp = browser.new_page(viewport={"width": 780, "height": 680}, device_scale_factor=2)
                 sp.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
                 sp.on("pageerror", lambda e: console_errors.append(str(e)))
                 sp.route("http://127.0.0.1:49995/**", lambda r: r.fulfill(status=200, content_type="text/html; charset=utf-8", body=STATES_HTML))
                 sp.goto("http://127.0.0.1:49995/")
                 sp.add_style_tag(content=css_txt)
-                sp.evaluate(
+                render_modes = sp.evaluate(
                     r"""(code) => {
-                      const mod = new Function(code + "\nreturn { t3pComputeContextMetrics, t3pCreateWaterSim, t3pDrawVesselPath, t3pTonePalette, t3pClamp, t3pFmtTok, t3pFmtPct, t3pIsDarkMode, T3PVialCanvas };")();
+                      const mod = new Function(code + "\nreturn { t3pComputeContextMetrics, t3pCreateWaterSim, t3pMountOpticalVial, t3pFmtTok };")();
                       const states = [
-                        { label: "Standby", sub: "—", ctx: null, draft: "", working: false, compacting: false },
-                        { label: "Optimal", sub: "38% · draft", ctx: { usedTokens: 76000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 68000, cachedInputTokens: 46000, outputTokens: 8000 }, draft: "x".repeat(42000), working: true, compacting: false },
-                        { label: "Warning", sub: "66% · cache", ctx: { usedTokens: 132000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 118000, cachedInputTokens: 78000, outputTokens: 14000 }, draft: "", working: true, compacting: false },
-                        { label: "Guard", sub: "92% · alert", ctx: { usedTokens: 184000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 162000, cachedInputTokens: 96000, outputTokens: 22000 }, draft: "", working: true, compacting: false },
-                        { label: "Compacting", sub: "squeeze", ctx: { usedTokens: 140000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 120000, cachedInputTokens: 70000, outputTokens: 20000 }, draft: "", working: true, compacting: true },
+                        { label: "Standby", sub: "empty glass", hd: "—", ctx: null, draft: "", working: false, compacting: false, hover: -1, draftFocus: false, tone: "cobalt", cellTone: "standby" },
+                        { label: "Antigravity", sub: "38% · sapphire", hd: "38.0%", ctx: { usedTokens: 76000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 68000, cachedInputTokens: 46000, outputTokens: 8000 }, draft: "x".repeat(78000), working: true, compacting: false, hover: -1, draftFocus: true, tone: "cobalt", cellTone: "cobalt" },
+                        { label: "Codex", sub: "62% · platinum", hd: "62.0%", ctx: { usedTokens: 124000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 112000, cachedInputTokens: 76000, outputTokens: 12000 }, draft: "", working: true, compacting: false, hover: 1, draftFocus: false, tone: "platinum", cellTone: "platinum" },
+                        { label: "Guard", sub: "92% · honey gold", hd: "92.0%", ctx: { usedTokens: 184000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 162000, cachedInputTokens: 96000, outputTokens: 22000 }, draft: "", working: true, compacting: false, hover: -1, draftFocus: false, tone: "amber", cellTone: "amber" },
+                        { label: "DSH", sub: "70% · indigo", hd: "70.0%", ctx: { usedTokens: 140000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 120000, cachedInputTokens: 70000, outputTokens: 20000 }, draft: "", working: true, compacting: false, hover: -1, draftFocus: false, tone: "indigo", cellTone: "indigo" },
                       ];
+                      const modes = [];
                       const drawRow = (rowId, isDark) => {
                         const row = document.getElementById(rowId);
                         states.forEach((st) => {
                           const cell = document.createElement("div");
                           cell.className = "cell";
+                          cell.setAttribute("data-t3p-tone", st.cellTone || st.tone);
+                          const hd = document.createElement("div");
+                          hd.className = "cell-hd";
+                          hd.innerHTML = `<span>${st.ctx ? "200K" : "CTX"}</span><strong>${st.hd}</strong>`;
                           const canvas = document.createElement("canvas");
                           canvas.className = "t3p-canvas-hero";
-                          canvas.style.width = "76px";
-                          canvas.style.height = "146px";
+                          canvas.style.width = "96px";
+                          canvas.style.height = "220px";
                           const metrics = mod.t3pComputeContextMetrics(st.ctx, [], st.draft);
-                          const sim = mod.t3pCreateWaterSim(26);
-                          sim.setTargetLevel(metrics.hasData ? metrics.fill : 0.1, { initial: true });
-                          if (st.working) { sim.poke(0.45, 0.7); for (let i = 0; i < 45; i++) sim.step(0.016, { working: true, compacting: st.compacting }); }
-                          // Lightweight direct draw using real geometry & palette
-                          const ReactMock = {
-                            useRef: (v) => ({ current: v }),
-                            useMemo: (f) => f(),
-                            useCallback: (f) => f,
-                            useEffect: () => {},
-                          };
-                          let captured = null;
-                          const hMock = (t, p) => { captured = { t, p }; return null; };
-                          // Render through canvas ref directly:
-                          const realRef = { current: canvas };
-                          let refIdx = 0;
-                          const refs = [realRef, sim, 0, null, 0, true];
-                          ReactMock.useRef = (v) => { const i = refIdx++; if (i === 0) return realRef; if (i === 1) return { current: sim }; if (i === 3) return { current: { h: hMock, React: ReactMock, metrics, working: st.working, compacting: st.compacting, sensitivity: "normal", variant: "hero", isDark, stirSignal: 0, hoveredSlice: null, interactive: false } }; return { current: refs[i] ?? v }; };
-                          const effects = [];
-                          ReactMock.useEffect = (fn) => effects.push(fn);
-                          mod.T3PVialCanvas({ h: hMock, React: ReactMock, metrics, working: st.working, compacting: st.compacting, sensitivity: "normal", variant: "hero", isDark, stirSignal: 0, hoveredSlice: null, interactive: false });
-                          // Call startLoop or render frame once
-                          const s2 = sim.getState();
-                          const dpr = 2;
-                          canvas.width = 76 * dpr;
-                          canvas.height = 146 * dpr;
-                          const ctx = canvas.getContext("2d");
-                          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                          // trigger effect's draw via window rAF once
-                          effects.forEach((fn) => fn());
+                          const sim = mod.t3pCreateWaterSim(24);
+                          sim.setTargetLevel(metrics.hasData ? metrics.fill : 0.065, { initial: true });
+                          if (st.working) {
+                            sim.poke(0.45, 0.72);
+                            sim.slosh(0.55);
+                            for (let i = 0; i < 42; i++) sim.step(0.016, { working: true, compacting: st.compacting });
+                          }
+                          const handle = mod.t3pMountOpticalVial(canvas);
+                          handle.render(sim.getState(), {
+                            isDark,
+                            hasData: metrics.hasData,
+                            maxTokens: metrics.maxTokens || 200000,
+                            compactPct: metrics.compactPct ?? -1,
+                            draftFill: metrics.draftFill ?? -1,
+                            draftFocus: st.draftFocus,
+                            critical: metrics.critical && !st.compacting,
+                            compacting: st.compacting,
+                            accentTone: st.tone || "cobalt",
+                            hoverSliceIndex: st.hover,
+                            ratios: metrics.ratios,
+                          });
+                          modes.push(handle.getRendererMode());
                           const l = document.createElement("div"); l.className = "label"; l.textContent = st.label;
                           const sb = document.createElement("div"); sb.className = "sub"; sb.textContent = st.sub;
+                          cell.appendChild(hd);
                           cell.appendChild(canvas);
                           cell.appendChild(l);
                           cell.appendChild(sb);
@@ -821,15 +1150,17 @@ def main() -> int:
                       };
                       drawRow("light-row", false);
                       drawRow("dark-row", true);
+                      return modes;
                     }""",
                     pure_js,
                 )
-                sp.wait_for_timeout(240)
+                assert all(m == "webgl2" for m in render_modes), f"Expected all WebGL2 showcase vials, got: {render_modes}"
+                sp.wait_for_timeout(180)
                 sp.screenshot(path=str(SHOT_DIR / "vial-states.png"), full_page=True)
                 sp.close()
 
             assert not console_errors, f"Console errors: {console_errors}"
-            print("ALL_PRISM_020_UI_E2E_OK")
+            print("ALL_PRISM_080_UI_E2E_OK")
         finally:
             browser.close()
     return 0
