@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.12.0 (2026-12-30)
+
+- **Cross-Engine Telemetry Hydration & Cache-First Layout**:
+  - Added read-only on-demand `thread-telemetry` RPC in `server.mjs` (`readOnly: true` + `PRAGMA query_only = ON`) reading strictly numeric `turnTokenUsage` / `tokenUsage` fields, byte/char counts (zero message text or secrets), and tool counts from `statev2.sqlite`.
+  - Eliminated blank cache hit, spectrum, TPS, and TTFT readouts on Antigravity / DSH-ACP threads: hydrates idempotently via `lastHydratedOrdinal`, avoids multi-tool TPS inflation by estimating visible reply tokens when `tool_items > 2`, and avoids bogus DB TTFT on tool-loop turns (`tool_items > 0` or `>30s`).
+  - Added turn-derived `~` spectrum proportioning when hosts omit per-window breakdown (`spectrumEstimated: true`), clearly labeled `按本轮折算` / `Turn-derived`.
+  - Added live DOM `t3pCreateStreamMeter` in `enhance.js` (active only while `working` and tab visible; pauses on `document.hidden`) to measure live TTFT & TPS when hosts omit `outputTokens`.
+  - Persisted compact `historyCache` (20 threads × 40 points) and `speedCache` (20 threads) in `host.storage`, merging chronologically with DB `historyPoints` so session trends never reset to `1 pt` after reload.
+  - Prioritized **Cache Hit %** over **TTFT** in the default bottom bar (`["speed", "cache", "context"]`, one-time migration `barNoTtftDefaultV012`; `首字` stays opt-in in Settings) and replaced `首字` with interactive `缓存 / 均缓` inside the Dock Context Lab compact 3-cell KPI strip.
+
 ## v0.11.1 (2026-12-30)
 
 - **Proportion & Typography Polish**:

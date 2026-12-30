@@ -661,7 +661,9 @@ button.t3p-kpi-cell:hover { background: var(--t3p-surface-hover); }
 .t3p-kpi-cell[data-warn="1"] { background: rgba(245, 158, 11, 0.10); }
 .t3p-kpi-cell[data-warn="1"] .t3p-kpi-val { color: var(--t3p-warn); }
 
-.t3p-kpi-strip.is-compact .t3p-kpi-cell { padding: 6px 5px; }
+.t3p-kpi-strip.is-compact .t3p-kpi-cell { padding: 6px 5px; width: 100%; font-family: inherit; }
+.t3p-kpi-strip.is-compact button.t3p-kpi-cell:hover { background: var(--t3p-surface-hover); }
+.t3p-kpi-strip.is-compact button.t3p-kpi-cell:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--t3p-fg); }
 .t3p-kpi-strip.is-compact .t3p-kpi-val { font-size: 12px; gap: 2px; }
 .t3p-kpi-strip.is-compact .t3p-kpi-val small { font-size: 10px; }
 

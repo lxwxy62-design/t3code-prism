@@ -1,5 +1,5 @@
-// T3 Prism v0.11.1 — Unified dual-entry control center (15x21 frameless cup, Dock Settings,
-// multi-metric bar, speed card, silver rim, guard threshold & 28px crystal effort slider) (MIT).
+// T3 Prism v0.12.0 — Unified dual-entry control center (15x21 frameless cup, Dock Settings,
+// Cache-first bar, DB/stream telemetry hydration, persistent history & 28px crystal effort slider) (MIT).
 // 100% independent from quota panels: separate ID, storage, styles, and zero quota/billing code.
 
 (function initT3Prism(host) {
@@ -21,7 +21,8 @@
     effortSlider: true,
   };
 
-  const DEFAULT_METRICS = ["speed", "ttft", "cache", "context"];
+  const DEFAULT_METRICS = ["speed", "cache", "context"];
+  const OLD_DEFAULT_METRICS_V011 = ["speed", "ttft", "cache", "context"];
   const ALLOWED_METRICS = ["speed", "ttft", "cache", "tokens", "context"];
   const SCENE_PRESETS = {
     ultra: { rimIntensity: "vivid", rimMode: "prism", vialSensitivity: "normal", prismBorders: true, toolbarTelemetry: true },
@@ -79,6 +80,8 @@
     toolboxWide: "toolboxWide",
     customSnippets: "customSnippets",
     draftVault: "draftVault",
+    historyCache: "historyCache",
+    speedCache: "speedCache",
   };
 
   const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || "");
@@ -179,6 +182,13 @@
   };
 
   const speedTracker = typeof t3pCreateSpeedTracker === "function" ? t3pCreateSpeedTracker() : null;
+  if (speedTracker && typeof speedTracker.importCache === "function") {
+    speedTracker.importCache(safeGet(STORAGE_KEYS.speedCache, {}));
+  }
+  const initialHistoryCache =
+    typeof t3pTrimHistoryCache === "function"
+      ? t3pTrimHistoryCache(safeGet(STORAGE_KEYS.historyCache, {}), 20, 40)
+      : {};
   const listeners = new Set();
   const state = {
     active: null,
@@ -200,8 +210,10 @@
       latestSavedTokens: null,
       uncachedRecompute: null,
       rounds: 0,
+      telemetrySource: "none",
     },
-    historyByThread: {},
+    historyByThread: initialHistoryCache,
+    telemetryByThread: {},
     compactionsByThread: {},
     routeByThread: {},
     carrierPulse: typeof window !== "undefined" ? sanitizePulse(window.__t3xCarrierPulse) : null,
@@ -262,12 +274,98 @@
         safeSet(STORAGE_KEYS.dockWidth, 420);
       }
     }
+    if (!safeGet("barNoTtftDefaultV012", false)) {
+      safeSet("barNoTtftDefaultV012", true);
+      const savedMetrics = safeGet(STORAGE_KEYS.toolbarMetrics, null);
+      if (savedMetrics && sameList(normMetrics(savedMetrics), OLD_DEFAULT_METRICS_V011)) {
+        state.toolbarMetrics = [...DEFAULT_METRICS];
+        safeSet(STORAGE_KEYS.toolbarMetrics, state.toolbarMetrics);
+      }
+    }
   }
 
   let toastTimer = 0;
   let lastThreadKey = null;
   let lastDraftSeen = "";
   let wasCompactingByThread = {};
+  let historyPersistTimer = 0;
+  let speedPersistTimer = 0;
+  let telemetryRetryTimer = 0;
+  let telemetryInFlightKey = null;
+  let lastFetchedThreadKey = null;
+  let lastWorkingByThread = {};
+  let disposed = false;
+
+  const persistHistoryCache = () => {
+    if (disposed || historyPersistTimer) return;
+    historyPersistTimer = window.setTimeout(() => {
+      historyPersistTimer = 0;
+      if (disposed) return;
+      const trimmed =
+        typeof t3pTrimHistoryCache === "function"
+          ? t3pTrimHistoryCache(state.historyByThread, 20, 40)
+          : state.historyByThread;
+      safeSet(STORAGE_KEYS.historyCache, trimmed);
+    }, 600);
+  };
+
+  const persistSpeedCache = () => {
+    if (disposed || !speedTracker || typeof speedTracker.exportCache !== "function" || speedPersistTimer) return;
+    speedPersistTimer = window.setTimeout(() => {
+      speedPersistTimer = 0;
+      if (disposed) return;
+      safeSet(STORAGE_KEYS.speedCache, speedTracker.exportCache());
+    }, 600);
+  };
+
+  const fetchThreadTelemetry = (threadKey, threadId, retryIfStale = false) => {
+    if (disposed || !threadKey || !threadId || typeof host.server?.call !== "function") return;
+    const reqKey = `${threadKey}:${retryIfStale ? "r" : "i"}`;
+    if (telemetryInFlightKey === reqKey) return;
+    telemetryInFlightKey = reqKey;
+    const prevOrdinal = state.telemetryByThread[threadKey]?.latestOrdinal || 0;
+    Promise.resolve()
+      .then(() => host.server.call("thread-telemetry", { threadId }))
+      .then((res) => {
+        if (telemetryInFlightKey === reqKey) telemetryInFlightKey = null;
+        if (disposed || !res || !res.ok) return;
+        const summary = res.summary || null;
+        state.telemetryByThread = { ...state.telemetryByThread, [threadKey]: summary };
+        if (Array.isArray(res.historyPoints) && res.historyPoints.length > 0) {
+          const merged =
+            typeof t3pMergeHistoryPoints === "function"
+              ? t3pMergeHistoryPoints(state.historyByThread[threadKey], res.historyPoints, 40)
+              : res.historyPoints;
+          state.historyByThread = { ...state.historyByThread, [threadKey]: merged };
+          persistHistoryCache();
+        }
+        if (speedTracker && typeof speedTracker.hydrateFromTelemetry === "function") {
+          const hydrated = speedTracker.hydrateFromTelemetry(threadKey, res);
+          if (!state.active || state.active.threadKey === threadKey) {
+            state.speedStats = hydrated;
+          }
+          persistSpeedCache();
+        }
+        emit();
+        if (
+          retryIfStale &&
+          summary &&
+          summary.latestOrdinal === prevOrdinal &&
+          state.active?.threadKey === threadKey
+        ) {
+          if (telemetryRetryTimer) window.clearTimeout(telemetryRetryTimer);
+          telemetryRetryTimer = window.setTimeout(() => {
+            telemetryRetryTimer = 0;
+            if (!disposed && state.active?.threadKey === threadKey) {
+              fetchThreadTelemetry(threadKey, threadId, false);
+            }
+          }, 750);
+        }
+      })
+      .catch(() => {
+        if (telemetryInFlightKey === reqKey) telemetryInFlightKey = null;
+      });
+  };
 
   const emit = () => {
     for (const fn of listeners) {
@@ -686,6 +784,7 @@
         if (histRes.compacted) {
           state.compactionsByThread = { ...state.compactionsByThread, [nextKey]: histRes.compactions };
         }
+        persistHistoryCache();
       }
 
       const prevRoute = state.routeByThread[nextKey] || null;
@@ -696,11 +795,16 @@
       }
 
       const working = Boolean(chatProps?.working);
+      const threadSwitched = lastFetchedThreadKey !== nextKey;
+      const wasWorking = Boolean(lastWorkingByThread[nextKey]);
+      lastWorkingByThread[nextKey] = working;
+
       const prevSpeed = state.speedStats;
       const nextSpeed = speedTracker
         ? speedTracker.observe({ threadKey: nextKey, working, context: chatProps?.context || null, model: nextModel || nextDriver })
         : prevSpeed;
       const speedChanged =
+        threadSwitched ||
         nextSpeed.ttftSec !== prevSpeed.ttftSec ||
         nextSpeed.latestTps !== prevSpeed.latestTps ||
         nextSpeed.windowTps !== prevSpeed.windowTps ||
@@ -709,6 +813,10 @@
         nextSpeed.latestBreak !== prevSpeed.latestBreak ||
         nextSpeed.filteredCount !== prevSpeed.filteredCount ||
         nextSpeed.rounds !== prevSpeed.rounds;
+
+      if (speedChanged && (nextSpeed.rounds > prevSpeed.rounds || nextSpeed.latestCacheHitPct !== prevSpeed.latestCacheHitPct)) {
+        persistSpeedCache();
+      }
 
       const prev = state.active;
       const same =
@@ -740,6 +848,18 @@
           context: chatProps?.context || null,
         };
         emit();
+      }
+
+      const nextThreadId = chatProps?.threadId || null;
+      if (nextThreadId && (threadSwitched || (wasWorking && !working))) {
+        lastFetchedThreadKey = nextKey;
+        if (threadSwitched && telemetryRetryTimer) {
+          window.clearTimeout(telemetryRetryTimer);
+          telemetryRetryTimer = 0;
+        }
+        fetchThreadTelemetry(nextKey, nextThreadId, wasWorking && !working);
+      } else if (threadSwitched) {
+        lastFetchedThreadKey = nextKey;
       }
     });
     return null;
@@ -846,14 +966,17 @@
     const focusRef = React.useRef(null);
     const foldRef = React.useRef(null);
     const draftBadgeRef = React.useRef(null);
+    const streamMeterRef = React.useRef(null);
     const trRef = React.useRef(tr);
     trRef.current = tr;
 
     const active = snap.active;
     const modelLabel = active?.model || active?.driver || "";
+    const activeThreadKey = active?.threadKey || "__global__";
+    const activeTelemetry = (snap.telemetryByThread && snap.telemetryByThread[activeThreadKey]) || null;
     const metrics = React.useMemo(
-      () => t3pComputeContextMetrics(active?.context || null, [], "", { model: modelLabel }),
-      [active?.context, modelLabel]
+      () => t3pComputeContextMetrics(active?.context || null, [], "", { model: modelLabel, telemetry: activeTelemetry }),
+      [active?.context, modelLabel, activeTelemetry]
     );
     const resolvedTone = t3pResolveCarrierTone(snap.accentTone, active?.driver, active?.model);
     const activeCarrier = t3pCarrierKey(active?.driver, active?.model);
@@ -1026,6 +1149,34 @@
     }, [snap.draftBadge, active?.threadKey]);
 
     React.useEffect(() => {
+      if (typeof t3pCreateStreamMeter !== "function" || !speedTracker || typeof speedTracker.observeStream !== "function") {
+        streamMeterRef.current?.dispose();
+        streamMeterRef.current = null;
+        return;
+      }
+      if (!streamMeterRef.current) {
+        streamMeterRef.current = t3pCreateStreamMeter({
+          onTick: (info) => {
+            const nextStats = speedTracker.observeStream({ ...info, final: false });
+            if (!state.active || state.active.threadKey === info.threadKey) {
+              state.speedStats = nextStats;
+              emit();
+            }
+          },
+          onFinish: (info) => {
+            const nextStats = speedTracker.observeStream({ ...info, final: true });
+            if (!state.active || state.active.threadKey === info.threadKey) {
+              state.speedStats = nextStats;
+              emit();
+            }
+            persistSpeedCache();
+          },
+        });
+      }
+      streamMeterRef.current.updateState({ working: Boolean(active?.working), threadKey: activeThreadKey });
+    }, [active?.working, activeThreadKey]);
+
+    React.useEffect(() => {
       return () => {
         rimRef.current?.dispose();
         auraRef.current?.dispose();
@@ -1037,6 +1188,7 @@
         focusRef.current?.dispose();
         foldRef.current?.dispose();
         draftBadgeRef.current?.dispose();
+        streamMeterRef.current?.dispose();
       };
     }, []);
 
@@ -1955,6 +2107,10 @@
   if (typeof host.settings === "function") host.settings(SettingsView);
 
   return () => {
+    disposed = true;
+    if (historyPersistTimer) { window.clearTimeout(historyPersistTimer); historyPersistTimer = 0; }
+    if (speedPersistTimer) { window.clearTimeout(speedPersistTimer); speedPersistTimer = 0; }
+    if (telemetryRetryTimer) { window.clearTimeout(telemetryRetryTimer); telemetryRetryTimer = 0; }
     if (typeof window !== "undefined") window.removeEventListener("t3x:carrier-pulse", onCarrierPulse);
     if (effortDispose) { try { effortDispose(); } catch {} effortDispose = null; }
     clearToastTimer();

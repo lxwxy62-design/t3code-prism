@@ -1,4 +1,4 @@
-"""Playwright headless Chromium WebGL2 E2E & 2x screenshot suite for T3 Prism v0.11.1."""
+"""Playwright headless Chromium WebGL2 E2E & 2x screenshot suite for T3 Prism v0.12.0."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,7 @@ HARNESS_HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>T3 Prism v0.11.1 Harness</title>
+<title>T3 Prism v0.12.0 Harness</title>
 <style>
   :root {
     --background: #f6f4ef;
@@ -191,7 +191,7 @@ HARNESS_HTML = r"""<!doctype html>
 </head>
 <body>
   <header class="mock-header" data-testid="chat-header">
-    <span class="mock-header-title">T3 Prism v0.11.1 Session</span>
+    <span class="mock-header-title">T3 Prism v0.12.0 Session</span>
     <div id="slot-chat-header"></div>
   </header>
   <aside id="effort-pop" class="mock-effort-pop" aria-label="Effort popover">
@@ -207,7 +207,7 @@ HARNESS_HTML = r"""<!doctype html>
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad), gl.STATIC_DRAW);
   const meta = {
-    version: "0.11.1",
+    version: "0.12.0",
     caustics: true,
     dispersionRim: true,
     innerLipBevel: true,
@@ -514,6 +514,27 @@ HARNESS_HTML = r"""<!doctype html>
         ],
       };
 
+      const mockTelemetry = {
+        ok: true,
+        threadId: "th-ag",
+        turns: [
+          { ordinal: 1, model: "gemini-pro-orchestrator-neon", inputTokens: 906906, cachedInputTokens: 450972, cacheHitPct: 50, outTokens: 2287, genSec: 10.88, tps: 210.2, ttftSec: 2.1, toolItems: 0, windowUsedTokens: 210000, windowMaxTokens: 1048576, singleReplyOutTokens: 2287, completedAtMs: 1798619900000 },
+          { ordinal: 2, model: "gemini-flash-worker-agy", inputTokens: 8401451, cachedInputTokens: 8065392, cacheHitPct: 96, outTokens: 1850, genSec: 15.2, tps: 121.7, ttftSec: null, toolItems: 21, windowUsedTokens: 475000, windowMaxTokens: 1048576, singleReplyOutTokens: 1850, completedAtMs: 1798620600000 },
+        ],
+        historyPoints: [
+          { tokens: 165000, at: 1798619200000 },
+          { tokens: 210000, at: 1798619900000 },
+          { tokens: 475000, at: 1798620600000 },
+        ],
+        summary: {
+          latestOrdinal: 2,
+          latestCacheHitPct: 96,
+          latestSingleReplyOutTokens: 1850,
+          latestModel: "gemini-flash-worker-agy",
+          hasExactWindowUsage: false,
+        },
+      };
+
       const host = {
         id: "t3-prism",
         React,
@@ -563,7 +584,12 @@ HARNESS_HTML = r"""<!doctype html>
           composer: () => document.querySelector(".mock-composer"),
         },
         server: {
-          call: async (name) => (name === "ping" ? { ok: true, version: "0.11.1", platform: "win32" } : mockSnapshot),
+          call: async (name) =>
+            name === "ping"
+              ? { ok: true, version: "0.12.0", platform: "win32" }
+              : name === "thread-telemetry"
+              ? mockTelemetry
+              : mockSnapshot,
         },
       };
 
@@ -944,10 +970,10 @@ def main() -> int:
             }""")
             page.wait_for_timeout(180)
 
-            # 5. Obsidian inline telemetry strip + 3-tier Optical Console Popover (436px vial <-> 320px bar)
+            # 5. Obsidian Cache-first inline telemetry strip (TTFT hidden by default) + 3-tier Optical Console Popover
             assert page.locator('[data-t3p-bar="1"]').is_visible()
             assert page.locator('[data-t3p-bar-speed="1"]').is_visible()
-            assert page.locator('[data-t3p-bar-ttft="1"]').is_visible()
+            assert page.locator('[data-t3p-bar-ttft="1"]').count() == 0, "TTFT chip must default OFF in bottom bar"
             assert page.locator('[data-t3p-bar-cache="1"]').is_visible()
             cache_before = page.locator('[data-t3p-bar-cache="1"]').inner_text()
             page.click('[data-t3p-bar-cache="1"]')
@@ -1503,14 +1529,19 @@ def main() -> int:
             page.click('[data-t3p-metric-pill="tokens"]')
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-bar-tokens="1"]').count() == 0
-            for mid in ("speed", "ttft", "cache"):
+            for mid in ("speed", "cache"):
                 page.click(f'[data-t3p-metric-pill="{mid}"]')
             page.wait_for_timeout(60)
             page.click('[data-t3p-metric-pill="context"]')
             page.wait_for_timeout(80)
             assert "is-active" in (page.locator('[data-t3p-metric-pill="context"]').get_attribute("class") or ""), "Min-1 metric guard failed"
             assert "至少保留 1 项" in page.locator('[data-t3p-toast="1"]').inner_text()
-            for mid in ("speed", "ttft", "cache"):
+            # Toggling TTFT ON in Settings reveals bottom-bar TTFT chip, then restore OFF
+            page.click('[data-t3p-metric-pill="ttft"]')
+            page.wait_for_timeout(60)
+            assert page.locator('[data-t3p-bar-ttft="1"]').count() == 1, "Opt-in TTFT chip must appear when toggled on"
+            page.click('[data-t3p-metric-pill="ttft"]')
+            for mid in ("speed", "cache"):
                 page.click(f'[data-t3p-metric-pill="{mid}"]')
             page.wait_for_timeout(60)
             # Standalone speed card opt-in toggle
@@ -1736,7 +1767,95 @@ def main() -> int:
                 sp.close()
 
             assert not console_errors, f"Console errors: {console_errors}"
-            print("ALL_PRISM_0111_UI_E2E_OK")
+
+            # 13. v0.12.0 Antigravity telemetry hydration + turn-derived spectrum + live DOM stream + Dock Cache KPI
+            page.set_viewport_size({"width": 1160, "height": 760})
+            page.evaluate("""() => {
+              window.__t3pTest.showSettings(false);
+              window.__t3pTest.setDark(true);
+              window.__t3pTest.setChat({
+                threadKey: 'local:th-ag',
+                threadId: 'th-ag',
+                driver: 'antigravity',
+                model: 'gemini-pro-orchestrator-neon',
+                working: false,
+                context: { usedTokens: 475000, maxTokens: 1048576 },
+              });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(280)
+            assert "96%" in page.locator('[data-t3p-bar-cache="1"]').inner_text(), page.locator('[data-t3p-bar-cache="1"]').inner_text()
+            assert "tok/s" in page.locator('[data-t3p-bar-speed="1"]').inner_text(), page.locator('[data-t3p-bar-speed="1"]').inner_text()
+            assert page.locator('[data-t3p-bar-ttft="1"]').count() == 0
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(240)
+            spec_inline = page.locator('[data-t3p-spec-inline="1"]')
+            assert spec_inline.get_attribute("data-t3p-spectrum-est") == "1", "Antigravity spectrum must mark turn-derived"
+            assert "~" in spec_inline.inner_text(), spec_inline.inner_text()
+            assert "按本轮折算" in page.locator('[data-t3p-sec-card="spectrum"]').inner_text()
+            assert "3 采样" in page.locator('[data-t3p-pop-trend-fold="1"]').inner_text(), page.locator('[data-t3p-pop-trend-fold="1"]').inner_text()
+            if do_shots:
+                page.screenshot(path=str(SHOT_DIR / "antigravity-telemetry-dark.png"))
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(120)
+
+            # Live DOM stream meter updates TPS/TTFT without host outputTokens
+            page.evaluate("""() => {
+              window.__t3pTest.setChat({
+                threadKey: 'local:th-live',
+                threadId: '',
+                driver: 'antigravity',
+                model: 'gemini-4-neon',
+                working: true,
+                context: { usedTokens: 80000, maxTokens: 1048576 },
+              });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(120)
+            for chunk in range(5):
+                page.evaluate("""(i) => {
+                  const el = document.querySelector('.mock-assistant-text');
+                  if (el) el.textContent += ' 流式增量吐字测试样本内容正在持续输出 ' + i + ' abcdefghijklmnopqrstuvwxyz';
+                }""", chunk)
+                page.wait_for_timeout(180)
+            page.evaluate("""() => {
+              window.__t3pTest.setChat({ working: false });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(180)
+            assert page.locator('[data-t3p-bar-speed="1"]').count() == 1, "Live stream meter must populate speed chip when host omits outputTokens"
+
+            # Dock Context Tab replaces TTFT with interactive Cache / Avg Cache KPI
+            page.evaluate("""() => {
+              window.__t3pTest.setChat({
+                threadKey: 'local:th-ag',
+                threadId: 'th-ag',
+                driver: 'antigravity',
+                model: 'gemini-pro-orchestrator-neon',
+                working: false,
+                context: { usedTokens: 475000, maxTokens: 1048576 },
+              });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(200)
+            page.click('[data-t3p-header-trigger="1"]')
+            page.wait_for_timeout(180)
+            page.click('[data-t3p-tab="context"]')
+            page.wait_for_timeout(200)
+            lab_cache_btn = page.locator('[data-t3p-lab-cache="1"]')
+            assert lab_cache_btn.is_visible(), "Dock Context Lab must show interactive Cache KPI"
+            kpi_txt = page.locator('[data-t3p-tab-view="context"] .t3p-kpi-strip.is-compact').inner_text()
+            assert "首字" not in kpi_txt and "缓存" in kpi_txt and "速率" in kpi_txt, kpi_txt
+            lab_cache_btn.click()
+            page.wait_for_timeout(80)
+            assert "均缓" in lab_cache_btn.inner_text(), lab_cache_btn.inner_text()
+            if do_shots:
+                page.screenshot(path=str(SHOT_DIR / "dock-cache-kpi-dark.png"))
+            page.click('[data-t3p-dock-close="1"]')
+            page.wait_for_timeout(80)
+
+            assert not console_errors, f"Console errors: {console_errors}"
+            print("ALL_PRISM_0120_UI_E2E_OK")
         finally:
             browser.close()
     return 0

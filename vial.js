@@ -1,5 +1,5 @@
-// T3 Prism v0.11.1 — Obsidian Prism unified dual-entry flow, 15x21 frameless crystal cup,
-// multi-metric bar, standalone speed card, 280ms drag-reorder big card & opt-in quota row (MIT).
+// T3 Prism v0.12.0 — Obsidian Prism unified dual-entry flow, 15x21 frameless crystal cup,
+// Cache-first bar, DB/stream telemetry hydration, turn-derived spectrum & 280ms big card (MIT).
 
 function T3PIcon({ h, name, size = 14, color = "currentColor" }) {
   const strokeProps = {
@@ -601,6 +601,7 @@ function T3PVialToolbarWidget({
 
   const state = snap.active;
   const threadKey = state?.threadKey || "__global__";
+  const threadTelemetry = (snap.telemetryByThread && snap.telemetryByThread[threadKey]) || null;
   const history = snap.historyByThread[threadKey] || [];
   const compactions = (snap.compactionsByThread && snap.compactionsByThread[threadKey]) || [];
   const routeInfo = (snap.routeByThread && snap.routeByThread[threadKey]) || null;
@@ -623,8 +624,8 @@ function T3PVialToolbarWidget({
   };
 
   const metrics = React.useMemo(
-    () => t3pComputeContextMetrics(state?.context || null, history, draftText, { model: modelLabel, guardThreshold }),
-    [state?.context, history, draftText, modelLabel, guardThreshold]
+    () => t3pComputeContextMetrics(state?.context || null, history, draftText, { model: modelLabel, guardThreshold, telemetry: threadTelemetry }),
+    [state?.context, history, draftText, modelLabel, guardThreshold, threadTelemetry]
   );
 
   const advisor = React.useMemo(
@@ -1023,6 +1024,13 @@ function T3PVialToolbarWidget({
     }
     if (sec.id === "spectrum") {
       if (!sec.visible) return null;
+      const specEst = Boolean(metrics.spectrumEstimated);
+      const specPrefix = specEst ? "~" : "";
+      const specRightText = metrics.compactAt
+        ? tr(`压缩线 ${t3pFmtTok(metrics.compactAt)}${specEst ? " · 折算" : ""}`, `cmp ${t3pFmtTok(metrics.compactAt)}${specEst ? " · est" : ""}`)
+        : specEst
+        ? tr("按本轮折算", "Turn-derived")
+        : tr("光学试管", "Optical");
       return h(
         "div",
         { key: "sec-spectrum", className: "t3p-pop-sec" },
@@ -1030,7 +1038,16 @@ function T3PVialToolbarWidget({
           "div",
           { className: "t3p-spec-head", style: { marginBottom: "5px" } },
           h("span", null, tr("电离光谱", "Spectrum")),
-          h("span", { className: "t3p-mono t3p-num" }, metrics.compactAt ? tr(`压缩线 ${t3pFmtTok(metrics.compactAt)}`, `cmp ${t3pFmtTok(metrics.compactAt)}`) : tr("光学试管", "Optical"))
+          h(
+            "span",
+            {
+              className: "t3p-mono t3p-num",
+              title: specEst
+                ? tr("当前引擎仅上报窗口总量，按最近已完成轮次真实缓存率与输出量折算", "Window total only; proportioned from latest turn cache hit & output")
+                : undefined,
+            },
+            specRightText
+          )
         ),
         h(T3PSegBar, { h, metrics, compacting, hoveredSlice, onHoverSlice: setHoveredSlice }),
         h(
@@ -1038,6 +1055,7 @@ function T3PVialToolbarWidget({
           {
             className: "t3p-spec-inline" + (compacting ? " is-comp" : metrics.critical ? " is-crit" : ""),
             "data-t3p-spec-inline": "1",
+            "data-t3p-spectrum-est": specEst ? "1" : "0",
             onMouseLeave: () => { setHoveredSlice(null); setDraftFocus(false); },
           },
           sliceReadout
@@ -1045,12 +1063,12 @@ function T3PVialToolbarWidget({
                 "div",
                 { className: "t3p-spec-focus t3p-mono t3p-num", "data-t3p-slice-focus": hoveredSlice },
                 h("span", { className: "t3p-swatch is-" + hoveredSlice }),
-                h("span", null, `${sliceNames[hoveredSlice]} · ${t3pFmtTok(sliceReadout.tokens)} (${sliceReadout.pct}%)`)
+                h("span", null, `${sliceNames[hoveredSlice]} · ${specPrefix}${t3pFmtTok(sliceReadout.tokens)} (${sliceReadout.pct}%)`)
               )
             : [
-                ["uncached", tr("未缓存", "Uncached"), t3pFmtTok(metrics.slices.uncached.tokens)],
-                ["cached", tr("缓存", "Cached"), t3pFmtTok(metrics.slices.cached.tokens)],
-                ["output", tr("输出", "Output"), t3pFmtTok(metrics.slices.output.tokens)],
+                ["uncached", tr("未缓存", "Uncached"), specPrefix + t3pFmtTok(metrics.slices.uncached.tokens)],
+                ["cached", tr("缓存", "Cached"), specPrefix + t3pFmtTok(metrics.slices.cached.tokens)],
+                ["output", tr("输出", "Output"), specPrefix + t3pFmtTok(metrics.slices.output.tokens)],
               ].map(([key, label, tokStr]) =>
                 h(
                   "button",
@@ -1171,7 +1189,7 @@ function T3PVialToolbarWidget({
   const metricsSet = new Set(
     Array.isArray(toolbarMetrics) && toolbarMetrics.length
       ? toolbarMetrics
-      : ["speed", "ttft", "cache", "context"]
+      : ["speed", "cache", "context"]
   );
   const hasJump = Boolean(carrierPulse);
   const guardBannerVisible = Boolean(
@@ -1561,7 +1579,8 @@ function T3PContextGuardBanner({ host, modules, snap, guardThreshold = "85", car
   if (dismissedGuards && dismissedGuards[threadKey]) return null;
 
   const modelLabel = state.model || state.driver || tr("当前会话", "Active thread");
-  const metrics = t3pComputeContextMetrics(state.context || null, snap.historyByThread[threadKey] || [], "", { model: modelLabel, guardThreshold });
+  const threadTelemetry = (snap.telemetryByThread && snap.telemetryByThread[threadKey]) || null;
+  const metrics = t3pComputeContextMetrics(state.context || null, snap.historyByThread[threadKey] || [], "", { model: modelLabel, guardThreshold, telemetry: threadTelemetry });
   if (!metrics.shouldGuard) return null;
 
   const activeInfo = carrierPulse && carrierPulse.carriers && activeCarrier ? carrierPulse.carriers[activeCarrier] : null;

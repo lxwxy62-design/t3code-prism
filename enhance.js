@@ -1,6 +1,6 @@
-// T3 Prism v0.11.0 — Clean-room MIT micro-enhancements (zero global theme hijacking).
+// T3 Prism v0.12.0 — Clean-room MIT micro-enhancements (zero global theme hijacking).
 // Interactive optical prism border engine, smooth caret, 5-step CSS.highlights ink feathering,
-// smart Turn Bar, selection mini-bar, streaming focus guard, sticky long-code folding & inside-composer soft-budget pill.
+// live stream TTFT/TPS meter, smart Turn Bar, selection mini-bar, focus guard & sticky code folding.
 
 const T3P_EDITOR_SEL = '[data-testid="composer-editor"], .composer-tiptap, .mock-textarea, [data-chat-composer-main-surface="true"] [contenteditable="true"]';
 const T3P_CONV_SEL = '[data-workspace-area="conversation"], .messages-timeline-scroll, .mock-shell';
@@ -1027,6 +1027,190 @@ function t3pCreateStreamAura(options) {
       window.removeEventListener("scroll", sync, { capture: true });
       document.removeEventListener("visibilitychange", sync);
       el.remove();
+    },
+  };
+}
+
+// ---------- V9: Live DOM Stream TTFT & TPS Meter (active ONLY while working & visible) ----------
+const T3P_STREAM_TEXT_SEL = '.chat-markdown, .mock-assistant-text, [data-message-role="assistant"], [data-turn-item-type="reasoning"]';
+
+function t3pCreateStreamMeter(options) {
+  const onTick = options && typeof options.onTick === "function" ? options.onTick : null;
+  const onFinish = options && typeof options.onFinish === "function" ? options.onFinish : null;
+
+  let mo = null;
+  let raf = 0;
+  let disposed = false;
+  let working = false;
+  let threadKey = "__global__";
+  let lastLen = 0;
+  let turnStartMs = 0;
+  let firstChunkMs = null;
+  let ttftSec = null;
+  let activeStreamSec = 0;
+  let lastDeltaMs = 0;
+  let estTokens = 0;
+  let lastEmitMs = 0;
+  let pendingTailText = "";
+
+  const measureTotalLen = () => {
+    const scope = document.querySelector(T3P_CONV_SEL) || document;
+    const nodes = scope.querySelectorAll(T3P_STREAM_TEXT_SEL);
+    let total = 0;
+    for (const el of nodes) {
+      if (!el || (el.closest && el.closest(".t3p-dock, .t3p-modal, .t3p-popover"))) continue;
+      // Avoid double-counting nested role="assistant" wrapping .chat-markdown
+      if (el.parentElement && el.parentElement.closest && el.parentElement.closest(T3P_STREAM_TEXT_SEL)) continue;
+      total += (el.textContent || "").length;
+    }
+    return total;
+  };
+
+  const detach = () => {
+    if (raf) {
+      window.cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    if (mo) {
+      mo.disconnect();
+      mo = null;
+    }
+  };
+
+  const estimateDelta = (deltaChars, sampleText) => {
+    if (deltaChars <= 0) return 0;
+    if (sampleText && typeof t3pEstimateDraftTokens === "function") {
+      const s = sampleText.slice(-Math.min(400, sampleText.length));
+      const est = t3pEstimateDraftTokens(s);
+      if (est.draftChars > 0) {
+        return Math.max(1, Math.round((est.draftEstTokens / est.draftChars) * deltaChars));
+      }
+    }
+    return Math.max(1, Math.ceil(deltaChars * 0.52));
+  };
+
+  const processChanges = () => {
+    raf = 0;
+    if (disposed || !working || document.hidden) {
+      pendingTailText = "";
+      return;
+    }
+    const now = Date.now();
+    const curLen = measureTotalLen();
+    if (curLen > lastLen) {
+      const deltaChars = curLen - lastLen;
+      lastLen = curLen;
+      const deltaTok = estimateDelta(deltaChars, pendingTailText);
+      pendingTailText = "";
+      if (firstChunkMs === null && turnStartMs > 0) {
+        firstChunkMs = now;
+        const diff = (firstChunkMs - turnStartMs) / 1000;
+        if (diff >= 0.05 && diff <= 60) ttftSec = Number(diff.toFixed(2));
+      }
+      if (lastDeltaMs > 0) {
+        const gapSec = (now - lastDeltaMs) / 1000;
+        activeStreamSec += gapSec <= 1.5 ? Math.max(0.02, gapSec) : 0.15;
+      } else {
+        activeStreamSec += 0.15;
+      }
+      lastDeltaMs = now;
+      estTokens += deltaTok;
+      if (onTick && now - lastEmitMs >= 250) {
+        lastEmitMs = now;
+        onTick({ threadKey, ttftSec, estTokens, activeStreamSec, nowMs: now });
+      }
+    } else {
+      pendingTailText = "";
+      if (curLen < lastLen) lastLen = curLen;
+    }
+  };
+
+  const scheduleCheck = () => {
+    if (disposed || !working || document.hidden || raf) return;
+    raf = window.requestAnimationFrame(processChanges);
+  };
+
+  const attach = () => {
+    detach();
+    if (typeof MutationObserver !== "function" || document.hidden) return;
+    const scope = document.querySelector(T3P_CONV_SEL) || document.body;
+    mo = new MutationObserver((recs) => {
+      if (!working || disposed || document.hidden) return;
+      let hit = false;
+      for (const rec of recs) {
+        if (rec.type === "characterData") {
+          const par = rec.target && rec.target.parentElement;
+          if (par && par.closest && par.closest(T3P_STREAM_TEXT_SEL)) {
+            pendingTailText = String(rec.target.nodeValue || "").slice(-240);
+            hit = true;
+          }
+        } else if (rec.type === "childList" && rec.addedNodes) {
+          for (const n of rec.addedNodes) {
+            if (n.nodeType === 3 && n.parentElement?.closest?.(T3P_STREAM_TEXT_SEL)) {
+              pendingTailText = String(n.nodeValue || "").slice(-240);
+              hit = true;
+            } else if (n.nodeType === 1 && (n.matches?.(T3P_STREAM_TEXT_SEL) || n.closest?.(T3P_STREAM_TEXT_SEL) || n.querySelector?.(T3P_STREAM_TEXT_SEL))) {
+              pendingTailText = String(n.textContent || "").slice(-240);
+              hit = true;
+            }
+          }
+        }
+      }
+      if (hit) scheduleCheck();
+    });
+    mo.observe(scope, { childList: true, characterData: true, subtree: true });
+  };
+
+  const resetTurn = (nextKey) => {
+    threadKey = nextKey || "__global__";
+    lastLen = measureTotalLen();
+    turnStartMs = Date.now();
+    firstChunkMs = null;
+    ttftSec = null;
+    activeStreamSec = 0;
+    lastDeltaMs = 0;
+    estTokens = 0;
+    lastEmitMs = 0;
+    pendingTailText = "";
+  };
+
+  const onVis = () => {
+    if (document.hidden) {
+      detach();
+      lastDeltaMs = 0;
+    } else if (working && !disposed) {
+      lastLen = measureTotalLen();
+      attach();
+    }
+  };
+  document.addEventListener("visibilitychange", onVis);
+
+  return {
+    updateState(next) {
+      const nextWork = Boolean(next && next.working);
+      const nextKey = (next && next.threadKey) || "__global__";
+      if (nextWork && (!working || nextKey !== threadKey)) {
+        working = true;
+        resetTurn(nextKey);
+        attach();
+        return;
+      }
+      if (!nextWork && working) {
+        if (!document.hidden) processChanges();
+        working = false;
+        detach();
+        if (onFinish && (estTokens > 0 || firstChunkMs !== null)) {
+          onFinish({ threadKey, ttftSec, estTokens, activeStreamSec, nowMs: Date.now() });
+        }
+        return;
+      }
+      threadKey = nextKey;
+    },
+    dispose() {
+      disposed = true;
+      working = false;
+      detach();
+      document.removeEventListener("visibilitychange", onVis);
     },
   };
 }

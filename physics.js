@@ -1,5 +1,5 @@
-// T3 Prism v0.11.0 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
-// configurable guard threshold, compaction/route calibration, multi-agent snippets & Draft Vault v2.
+// T3 Prism v0.12.0 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
+// DB/stream telemetry hydration, persistent history/speed caches, configurable guard threshold & Draft Vault v2.
 // Clean-room MIT implementation. Loaded before shader.js, enhance.js, vial.js, toolbox.js, and web.js in strict mode.
 // Zero browser globals required so Node unit tests can evaluate this file directly via node:vm.
 
@@ -311,17 +311,16 @@ function t3pCreateSpeedTracker() {
         uncachedRecompute: null,
         rounds: 0,
         lastModel: "",
+        lastHydratedOrdinal: 0,
+        streamActiveTurn: false,
+        liveTurnRecorded: false,
+        telemetrySource: "none",
       });
     }
     return byThread.get(key);
   }
 
-  function observe({ threadKey, working, context, model, nowMs }) {
-    const key = threadKey || "__global__";
-    const s = getOrInit(key);
-    const now = t3pFinite(nowMs) !== null ? nowMs : Date.now();
-    const isWork = Boolean(working);
-    const modelStr = typeof model === "string" ? model.trim() : "";
+  function applyCacheSample(s, inTok, cachedTok, modelStr, now) {
     if (modelStr) {
       if (s.lastModel && s.lastModel !== modelStr) {
         s.latestBreak = null;
@@ -330,54 +329,64 @@ function t3pCreateSpeedTracker() {
       }
       s.lastModel = modelStr;
     }
+    if (inTok === null || inTok <= 0 || cachedTok === null || cachedTok < 0) return false;
+    const clampedCached = Math.min(cachedTok, inTok);
+    const isDistinct =
+      !s.prevCache || s.prevCache.input !== Math.round(inTok) || s.prevCache.cached !== Math.round(clampedCached);
+    if (!isDistinct) return false;
+    const hit = Math.round(t3pClamp((clampedCached / inTok) * 100, 0, 100));
+    if (s.prevCache) {
+      const bigDrop =
+        s.prevCache.hitPct >= 50 &&
+        hit <= s.prevCache.hitPct - 25 &&
+        clampedCached < s.prevCache.cached * 0.9;
+      const coldWipe = s.prevCache.cached >= 20000 && clampedCached === 0;
+      if (bigDrop || coldWipe) {
+        s.breakCount += 1;
+        s.healthyCacheStreak = 0;
+        s.latestBreak = {
+          fromPct: s.prevCache.hitPct,
+          toPct: hit,
+          lostTokens: Math.max(0, Math.round(s.prevCache.cached - clampedCached)),
+          severity: hit < 45 ? 2 : 1,
+          at: now,
+        };
+      } else if (hit >= 75) {
+        s.healthyCacheStreak += 1;
+        s.latestBreak = null;
+      } else if (hit >= 65) {
+        s.healthyCacheStreak += 1;
+        if (s.healthyCacheStreak >= 2) s.latestBreak = null;
+      } else {
+        s.healthyCacheStreak = 0;
+      }
+    } else if (hit >= 75) {
+      s.latestBreak = null;
+    }
+    s.prevCache = { input: Math.round(inTok), cached: Math.round(clampedCached), hitPct: hit };
+    s.latestCacheHitPct = hit;
+    s.savedTokens += Math.round(clampedCached);
+    s.latestSavedTokens = Math.round(clampedCached);
+    s.uncachedRecompute = Math.max(0, Math.round(inTok - clampedCached));
+    s.cacheSamples.push(hit);
+    if (s.cacheSamples.length > 24) s.cacheSamples.shift();
+    return true;
+  }
+
+  function observe({ threadKey, working, context, model, nowMs }) {
+    const key = threadKey || "__global__";
+    const s = getOrInit(key);
+    const now = t3pFinite(nowMs) !== null ? nowMs : Date.now();
+    const isWork = Boolean(working);
+    const modelStr = typeof model === "string" ? model.trim() : "";
     const outTok = t3pFinite(context?.outputTokens);
     const usedTok = t3pFinite(context?.usedTokens);
     const inTok = t3pFinite(context?.inputTokens);
     const cachedTok = t3pFinite(context?.cachedInputTokens);
 
     // Cache hit tracking & Cache Break detection on distinct input/cached updates.
-    if (inTok !== null && inTok > 0 && cachedTok !== null && cachedTok >= 0) {
-      const clampedCached = Math.min(cachedTok, inTok);
-      const isDistinct =
-        !s.prevCache || s.prevCache.input !== Math.round(inTok) || s.prevCache.cached !== Math.round(clampedCached);
-      if (isDistinct) {
-        const hit = Math.round(t3pClamp((clampedCached / inTok) * 100, 0, 100));
-        if (s.prevCache) {
-          const bigDrop =
-            s.prevCache.hitPct >= 50 &&
-            hit <= s.prevCache.hitPct - 25 &&
-            clampedCached < s.prevCache.cached * 0.9;
-          const coldWipe = s.prevCache.cached >= 20000 && clampedCached === 0;
-          if (bigDrop || coldWipe) {
-            s.breakCount += 1;
-            s.healthyCacheStreak = 0;
-            s.latestBreak = {
-              fromPct: s.prevCache.hitPct,
-              toPct: hit,
-              lostTokens: Math.max(0, Math.round(s.prevCache.cached - clampedCached)),
-              severity: hit < 45 ? 2 : 1,
-              at: now,
-            };
-          } else if (hit >= 75) {
-            s.healthyCacheStreak += 1;
-            s.latestBreak = null;
-          } else if (hit >= 65) {
-            s.healthyCacheStreak += 1;
-            if (s.healthyCacheStreak >= 2) s.latestBreak = null;
-          } else {
-            s.healthyCacheStreak = 0;
-          }
-        } else if (hit >= 75) {
-          s.latestBreak = null;
-        }
-        s.prevCache = { input: Math.round(inTok), cached: Math.round(clampedCached), hitPct: hit };
-        s.latestCacheHitPct = hit;
-        s.savedTokens += Math.round(clampedCached);
-        s.latestSavedTokens = Math.round(clampedCached);
-        s.uncachedRecompute = Math.max(0, Math.round(inTok - clampedCached));
-        s.cacheSamples.push(hit);
-        if (s.cacheSamples.length > 24) s.cacheSamples.shift();
-      }
+    if (applyCacheSample(s, inTok, cachedTok, modelStr, now) && s.telemetrySource === "none") {
+      s.telemetrySource = "host";
     }
 
     if (isWork && !s.wasWorking) {
@@ -388,6 +397,8 @@ function t3pCreateSpeedTracker() {
       s.lastUsed = s.startUsed;
       s.ttftSec = null;
       s.rateWarning = null;
+      s.streamActiveTurn = true;
+      s.liveTurnRecorded = false;
     }
 
     if (isWork && s.turnStartMs > 0) {
@@ -407,6 +418,7 @@ function t3pCreateSpeedTracker() {
         if (cls === "ok") {
           s.latestTps = Number(rate.toFixed(1));
           s.rateWarning = null;
+          s.telemetrySource = "host";
         } else {
           s.rateWarning = cls;
         }
@@ -429,7 +441,9 @@ function t3pCreateSpeedTracker() {
             const rounded = Number(finalRate.toFixed(1));
             s.latestTps = rounded;
             s.rateWarning = null;
-            s.validTurns.push({ tps: rounded, outTokens: Math.round(dOut), genSec, ttftSec: s.ttftSec, at: now });
+            s.liveTurnRecorded = true;
+            s.telemetrySource = "host";
+            s.validTurns.push({ tps: rounded, outTokens: Math.round(dOut), genSec, ttftSec: s.ttftSec, at: now, source: "host" });
             if (s.validTurns.length > 20) s.validTurns.shift();
           } else {
             s.rateWarning = cls;
@@ -439,10 +453,164 @@ function t3pCreateSpeedTracker() {
         s.rounds += 1;
       }
       s.turnStartMs = 0;
+      s.streamActiveTurn = false;
     }
 
     s.wasWorking = isWork;
     return getStats(key);
+  }
+
+  function observeStream({ threadKey, ttftSec, estTokens, activeStreamSec, final, nowMs }) {
+    const key = threadKey || "__global__";
+    const s = getOrInit(key);
+    // Only fill in when live host outputTokens did not already report a delta on this turn.
+    if (s.lastOut > s.startOut) return getStats(key);
+    const now = t3pFinite(nowMs) !== null ? nowMs : Date.now();
+    const ttft = t3pFinite(ttftSec);
+    if (ttft !== null && ttft >= 0.05 && ttft <= 60 && s.ttftSec === null) {
+      s.ttftSec = Number(ttft.toFixed(2));
+    }
+    const toks = t3pFinite(estTokens);
+    const genSec = t3pFinite(activeStreamSec);
+    if (toks !== null && toks >= 15 && genSec !== null && genSec >= 0.4) {
+      const rate = toks / genSec;
+      const cls = t3pClassifyRate(rate, genSec, s.ttftSec, s.validTurns.map((t) => t.tps));
+      if (cls === "ok") {
+        const rounded = Number(rate.toFixed(1));
+        s.latestTps = rounded;
+        s.rateWarning = null;
+        if (s.telemetrySource === "none") s.telemetrySource = "stream";
+        if (final) {
+          s.validTurns.push({
+            tps: rounded,
+            outTokens: Math.round(toks),
+            genSec: Number(genSec.toFixed(2)),
+            ttftSec: s.ttftSec,
+            at: now,
+            source: "stream",
+          });
+          if (s.validTurns.length > 20) s.validTurns.shift();
+          if (!s.liveTurnRecorded && !s.wasWorking) s.rounds += 1;
+          s.liveTurnRecorded = true;
+          s.telemetrySource = "stream";
+        }
+      } else {
+        s.rateWarning = cls;
+        if (final) s.filteredCount += 1;
+      }
+    }
+    return getStats(key);
+  }
+
+  function hydrateFromTelemetry(threadKey, telemetry) {
+    const key = threadKey || "__global__";
+    const s = getOrInit(key);
+    if (!telemetry || !telemetry.ok || !Array.isArray(telemetry.turns)) return getStats(key);
+    const ordered = [...telemetry.turns]
+      .filter((t) => t && t3pFinite(t.ordinal) !== null && t.ordinal > s.lastHydratedOrdinal)
+      .sort((a, b) => a.ordinal - b.ordinal);
+    let maxOrd = s.lastHydratedOrdinal;
+    let validDbTurns = 0;
+
+    for (const t of ordered) {
+      if (t.ordinal > maxOrd) maxOrd = t.ordinal;
+      const ts = t3pFinite(t.completedAtMs) !== null ? t.completedAtMs : Date.now();
+      const modelStr = typeof t.model === "string" ? t.model.trim() : "";
+      if (t3pFinite(t.inputTokens) !== null && t.inputTokens > 0 && t3pFinite(t.cachedInputTokens) !== null) {
+        if (applyCacheSample(s, t.inputTokens, t.cachedInputTokens, modelStr, ts) && s.telemetrySource === "none") {
+          s.telemetrySource = "db";
+        }
+      }
+      const dbTps = t3pFinite(t.tps);
+      const dbOut = t3pFinite(t.outTokens);
+      const dbGen = t3pFinite(t.genSec);
+      const dbTtft = t3pFinite(t.ttftSec);
+      if (s.ttftSec === null && dbTtft !== null && dbTtft >= 0.05 && dbTtft <= 30) {
+        s.ttftSec = Number(dbTtft.toFixed(2));
+      }
+      if (dbTps !== null && dbTps > 0 && dbOut !== null && dbOut > 0 && dbGen !== null && dbGen >= 0.4) {
+        const cls = t3pClassifyRate(dbTps, dbGen, dbTtft, s.validTurns.map((v) => v.tps));
+        if (cls === "ok") {
+          const dupLive = s.validTurns.some(
+            (v) => v && v.source !== "db" && t3pFinite(v.at) !== null && Math.abs(v.at - ts) < 15000
+          );
+          if (!dupLive) {
+            const rounded = Number(dbTps.toFixed(1));
+            const prevTailAt = s.validTurns.length ? s.validTurns[s.validTurns.length - 1]?.at || 0 : 0;
+            s.validTurns.push({
+              tps: rounded,
+              outTokens: Math.round(dbOut),
+              genSec: Number(dbGen.toFixed(2)),
+              ttftSec: dbTtft,
+              at: ts,
+              source: "db",
+            });
+            if (s.validTurns.length > 20) s.validTurns.shift();
+            if (s.latestTps === null || ts >= prevTailAt) {
+              s.latestTps = rounded;
+            }
+            if (s.telemetrySource === "none") s.telemetrySource = "db";
+          }
+          validDbTurns += 1;
+        }
+      }
+    }
+    s.lastHydratedOrdinal = maxOrd;
+    if (validDbTurns > s.rounds) s.rounds = validDbTurns;
+    return getStats(key);
+  }
+
+  function exportCache() {
+    const out = {};
+    for (const [k, s] of byThread.entries()) {
+      const updatedAt = s.validTurns.length
+        ? s.validTurns[s.validTurns.length - 1].at || Date.now()
+        : s.latestBreak?.at || 0;
+      if (
+        s.latestTps === null &&
+        s.ttftSec === null &&
+        s.latestCacheHitPct === null &&
+        s.savedTokens <= 0 &&
+        s.lastHydratedOrdinal <= 0
+      ) {
+        continue;
+      }
+      out[k] = {
+        ttftSec: s.ttftSec,
+        latestTps: s.latestTps,
+        validTurns: s.validTurns.slice(-8),
+        cacheSamples: s.cacheSamples.slice(-16),
+        latestCacheHitPct: s.latestCacheHitPct,
+        savedTokens: Math.round(s.savedTokens || 0),
+        rounds: Math.round(s.rounds || 0),
+        lastHydratedOrdinal: Math.round(s.lastHydratedOrdinal || 0),
+        telemetrySource: s.telemetrySource || "none",
+        updatedAt: updatedAt || Date.now(),
+      };
+    }
+    return t3pTrimSpeedCache(out, 20);
+  }
+
+  function importCache(savedCache) {
+    const clean = t3pTrimSpeedCache(savedCache, 20);
+    for (const [k, row] of Object.entries(clean)) {
+      const s = getOrInit(k);
+      if (s.ttftSec === null && t3pFinite(row.ttftSec) !== null) s.ttftSec = row.ttftSec;
+      if (s.latestTps === null && t3pFinite(row.latestTps) !== null) s.latestTps = row.latestTps;
+      if (!s.validTurns.length && Array.isArray(row.validTurns)) s.validTurns = row.validTurns.slice(-8);
+      if (!s.cacheSamples.length && Array.isArray(row.cacheSamples)) s.cacheSamples = row.cacheSamples.slice(-16);
+      if (s.latestCacheHitPct === null && t3pFinite(row.latestCacheHitPct) !== null) {
+        s.latestCacheHitPct = row.latestCacheHitPct;
+      }
+      if (s.savedTokens === 0 && t3pFinite(row.savedTokens) !== null) s.savedTokens = row.savedTokens;
+      if (s.rounds === 0 && t3pFinite(row.rounds) !== null) s.rounds = row.rounds;
+      if (s.lastHydratedOrdinal === 0 && t3pFinite(row.lastHydratedOrdinal) !== null) {
+        s.lastHydratedOrdinal = row.lastHydratedOrdinal;
+      }
+      if (s.telemetrySource === "none" && typeof row.telemetrySource === "string") {
+        s.telemetrySource = row.telemetrySource;
+      }
+    }
   }
 
   function getStats(threadKey) {
@@ -466,6 +634,7 @@ function t3pCreateSpeedTracker() {
         latestSavedTokens: null,
         uncachedRecompute: null,
         rounds: 0,
+        telemetrySource: "none",
       };
     }
     const windowTps = t3pWeightedTps(s.validTurns.slice(-5)) ?? s.latestTps;
@@ -493,10 +662,104 @@ function t3pCreateSpeedTracker() {
       latestSavedTokens: s.latestSavedTokens,
       uncachedRecompute: s.uncachedRecompute,
       rounds: s.rounds,
+      telemetrySource: s.telemetrySource || "none",
     };
   }
 
-  return { observe, getStats };
+  return { observe, observeStream, hydrateFromTelemetry, exportCache, importCache, getStats };
+}
+
+function t3pTrimHistoryCache(cache, maxThreads = 20, maxPoints = 40) {
+  if (!cache || typeof cache !== "object" || Array.isArray(cache)) return {};
+  const entries = [];
+  for (const [k, rawList] of Object.entries(cache)) {
+    if (!k || !Array.isArray(rawList)) continue;
+    const clean = [];
+    for (const pt of rawList) {
+      const tok = t3pFinite(pt?.tokens);
+      if (tok === null || tok < 0) continue;
+      const at = t3pFinite(pt?.at) !== null ? Math.round(pt.at) : 0;
+      const item = { tokens: Math.round(tok), at };
+      if (pt?.compacted) item.compacted = true;
+      if (pt?.isError) item.isError = true;
+      clean.push(item);
+    }
+    if (!clean.length) continue;
+    const sliced = clean.slice(-maxPoints);
+    const newestAt = sliced[sliced.length - 1].at || 0;
+    entries.push([k, sliced, newestAt]);
+  }
+  entries.sort((a, b) => b[2] - a[2]);
+  return Object.fromEntries(entries.slice(0, maxThreads).map(([k, list]) => [k, list]));
+}
+
+function t3pMergeHistoryPoints(existing, incoming, maxPoints = 40) {
+  const combined = [];
+  for (const list of [existing, incoming]) {
+    if (!Array.isArray(list)) continue;
+    for (const pt of list) {
+      const tok = t3pFinite(pt?.tokens);
+      if (tok === null || tok < 0) continue;
+      const item = { tokens: Math.round(tok), at: t3pFinite(pt?.at) !== null ? Math.round(pt.at) : 0 };
+      if (pt?.compacted) item.compacted = true;
+      if (pt?.isError) item.isError = true;
+      combined.push(item);
+    }
+  }
+  combined.sort((a, b) => a.at - b.at);
+  const out = [];
+  for (const pt of combined) {
+    const tail = out.length ? out[out.length - 1] : null;
+    if (tail && Math.abs(tail.tokens - pt.tokens) < 1) {
+      if (pt.compacted) tail.compacted = true;
+      if (pt.at > tail.at) tail.at = pt.at;
+      continue;
+    }
+    if (tail && tail.at > 0 && pt.at > 0 && Math.abs(pt.at - tail.at) < 1000 && Math.abs(tail.tokens - pt.tokens) < 8) {
+      continue;
+    }
+    out.push(pt);
+  }
+  return out.slice(-maxPoints);
+}
+
+function t3pTrimSpeedCache(cache, maxThreads = 20) {
+  if (!cache || typeof cache !== "object" || Array.isArray(cache)) return {};
+  const entries = [];
+  for (const [k, row] of Object.entries(cache)) {
+    if (!k || !row || typeof row !== "object") continue;
+    const validTurns = Array.isArray(row.validTurns)
+      ? row.validTurns
+          .filter((t) => t && t3pFinite(t.tps) !== null && t.tps > 0 && t3pFinite(t.outTokens) !== null && t.outTokens > 0 && t3pFinite(t.genSec) !== null && t.genSec > 0)
+          .slice(-8)
+          .map((t) => ({
+            tps: Number(t.tps.toFixed(1)),
+            outTokens: Math.round(t.outTokens),
+            genSec: Number(t.genSec.toFixed(2)),
+            ttftSec: t3pFinite(t.ttftSec) !== null ? Number(t.ttftSec.toFixed(2)) : null,
+            at: t3pFinite(t.at) !== null ? Math.round(t.at) : 0,
+            source: typeof t.source === "string" ? t.source.slice(0, 12) : "db",
+          }))
+      : [];
+    const cacheSamples = Array.isArray(row.cacheSamples)
+      ? row.cacheSamples.filter((n) => t3pFinite(n) !== null).map((n) => Math.round(t3pClamp(n, 0, 100))).slice(-16)
+      : [];
+    const cleaned = {
+      ttftSec: t3pFinite(row.ttftSec) !== null ? Number(row.ttftSec.toFixed(2)) : null,
+      latestTps: t3pFinite(row.latestTps) !== null && row.latestTps > 0 ? Number(row.latestTps.toFixed(1)) : null,
+      validTurns,
+      cacheSamples,
+      latestCacheHitPct: t3pFinite(row.latestCacheHitPct) !== null ? Math.round(t3pClamp(row.latestCacheHitPct, 0, 100)) : null,
+      savedTokens: t3pFinite(row.savedTokens) !== null && row.savedTokens >= 0 ? Math.round(row.savedTokens) : 0,
+      rounds: t3pFinite(row.rounds) !== null && row.rounds >= 0 ? Math.round(row.rounds) : 0,
+      lastHydratedOrdinal: t3pFinite(row.lastHydratedOrdinal) !== null && row.lastHydratedOrdinal >= 0 ? Math.round(row.lastHydratedOrdinal) : 0,
+      telemetrySource: typeof row.telemetrySource === "string" ? row.telemetrySource.slice(0, 12) : "none",
+      updatedAt: t3pFinite(row.updatedAt) !== null ? Math.round(row.updatedAt) : 0,
+    };
+    entries.push([k, cleaned, cleaned.updatedAt]);
+  }
+  entries.sort((a, b) => b[2] - a[2]);
+  return Object.fromEntries(entries.slice(0, maxThreads).map(([k, val]) => [k, val]));
 }
 
 function t3pRecordHistoryPoint(prevHistory, prevCompactions, opts) {
@@ -631,6 +894,8 @@ function t3pComputeContextMetrics(context, history, draftText, opts) {
   let uncachedPart = 0;
   let cachedPart = 0;
   let outputPart = 0;
+  let spectrumEstimated = false;
+  const tel = opts && opts.telemetry && typeof opts.telemetry === "object" ? opts.telemetry : null;
   if (hasData && used !== null) {
     if (inputTokens !== null || outputTokens !== null) {
       const c = Math.min(cachedInputTokens ?? 0, inputTokens ?? 0);
@@ -649,6 +914,23 @@ function t3pComputeContextMetrics(context, history, draftText, opts) {
         uncachedTokens = Math.round(used);
         uncachedPart = used / denom;
       }
+    } else if (tel && t3pFinite(tel.latestCacheHitPct) !== null) {
+      const hitClamped = t3pClamp(tel.latestCacheHitPct, 0, 100);
+      const estOut = Math.min(
+        Math.round(used * 0.25),
+        Math.max(0, Math.round(Number(tel.latestSingleReplyOutTokens) || 0))
+      );
+      const inBudget = Math.max(0, used - estOut);
+      const estCached = Math.round(inBudget * (hitClamped / 100));
+      const estUncached = Math.max(0, inBudget - estCached);
+      uncachedTokens = estUncached;
+      cachedSliceTokens = estCached;
+      outputSliceTokens = estOut;
+      uncachedPart = estUncached / denom;
+      cachedPart = estCached / denom;
+      outputPart = estOut / denom;
+      if (cacheHitPct === null) cacheHitPct = Math.round(hitClamped);
+      spectrumEstimated = true;
     } else {
       uncachedTokens = Math.round(used);
       uncachedPart = used / denom;
@@ -693,6 +975,7 @@ function t3pComputeContextMetrics(context, history, draftText, opts) {
     estTurnsLeft,
     draftChars: draft.draftChars,
     draftEstTokens: draft.draftEstTokens,
+    spectrumEstimated,
     tone,
     ratios: [t3pClamp(uncachedPart, 0, 1), t3pClamp(cachedPart, 0, 1), t3pClamp(outputPart, 0, 1)],
     segments: {

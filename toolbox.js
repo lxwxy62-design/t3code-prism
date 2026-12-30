@@ -1,5 +1,5 @@
-// T3 Prism v0.11.1 — Unified Prism Dock control center (5 tabs incl. searchable Settings),
-// titlebar-safe inset, hold-to-peek transparency, signed sparkline scrub & Vault v2 (MIT).
+// T3 Prism v0.12.0 — Unified Prism Dock control center (5 tabs incl. searchable Settings),
+// Cache-first Context Lab KPI strip, titlebar-safe inset, hold-to-peek & Vault v2 (MIT).
 
 function t3pFmtTime(ts, tr) {
   const num = Number(ts);
@@ -70,6 +70,7 @@ function T3PContextLabTab({
   const isDark = t3pUseDarkMode(React);
   const state = snap.active;
   const threadKey = state?.threadKey || "__global__";
+  const threadTelemetry = (snap.telemetryByThread && snap.telemetryByThread[threadKey]) || null;
   const history = snap.historyByThread[threadKey] || [];
   const compactions = (snap.compactionsByThread && snap.compactionsByThread[threadKey]) || [];
   const routeInfo = (snap.routeByThread && snap.routeByThread[threadKey]) || null;
@@ -81,6 +82,7 @@ function T3PContextLabTab({
   const [hoveredSlice, setHoveredSlice] = React.useState(null);
   const [draftFocus, setDraftFocus] = React.useState(false);
   const [trendMode, setTrendMode] = React.useState("cumulative");
+  const [labCacheMode, setLabCacheMode] = React.useState("latest");
   const [verSel, setVerSel] = React.useState({});
   const [scrubIdx, setScrubIdx] = React.useState(null);
   const [expandedVaultKey, setExpandedVaultKey] = React.useState(null);
@@ -95,11 +97,17 @@ function T3PContextLabTab({
   }, [host, threadKey]);
 
   const metrics = React.useMemo(
-    () => t3pComputeContextMetrics(state?.context || null, history, draftText, { model: modelLabel }),
-    [state?.context, history, draftText, modelLabel]
+    () => t3pComputeContextMetrics(state?.context || null, history, draftText, { model: modelLabel, telemetry: threadTelemetry }),
+    [state?.context, history, draftText, modelLabel, threadTelemetry]
   );
 
   const speed = snap.speedStats || {};
+  const latestCache = speed.latestCacheHitPct ?? metrics.cacheHitPct;
+  const avgCache = speed.avgCacheHitPct ?? latestCache;
+  const shownCachePct = labCacheMode === "avg" ? avgCache : latestCache;
+  const shownTpsVal = speed.windowTps ?? speed.latestTps;
+  const specEst = Boolean(metrics.spectrumEstimated);
+  const specPrefix = specEst ? "~" : "";
   const advisor = React.useMemo(
     () => t3pAdviseContext(metrics, speed, routeInfo, carrierPulse, activeCarrier, tr),
     [metrics, speed, routeInfo, carrierPulse, activeCarrier, tr]
@@ -218,18 +226,25 @@ function T3PContextLabTab({
           h(
             "div",
             { className: "t3p-kpi-cell" },
-            h("span", { className: "t3p-kpi-lbl" }, tr("首字", "TTFT")),
-            h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, speed.ttftSec !== null ? t3pFmtSec(speed.ttftSec).replace(/s$/, "") : "—", speed.ttftSec !== null ? h("small", null, "s") : null)
+            h("span", { className: "t3p-kpi-lbl" }, tr("速率", "TPS")),
+            h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, shownTpsVal ? t3pFmtRate(shownTpsVal, true) : "—", shownTpsVal ? h("small", null, "t/s") : null)
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "t3p-kpi-cell",
+              "data-t3p-lab-cache": "1",
+              "data-warn": speed.latestBreak ? "1" : "0",
+              onClick: () => setLabCacheMode((m) => (m === "latest" ? "avg" : "latest")),
+              title: tr("点击切换本轮 / 会话平均缓存命中率", "Toggle latest vs average cache hit"),
+            },
+            h("span", { className: "t3p-kpi-lbl" }, labCacheMode === "avg" ? tr("均缓", "Avg Cache") : tr("缓存", "Cache")),
+            h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, shownCachePct !== null ? shownCachePct + "%" : "—")
           ),
           h(
             "div",
             { className: "t3p-kpi-cell" },
-            h("span", { className: "t3p-kpi-lbl" }, tr("速率", "TPS")),
-            h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, speed.latestTps ? t3pFmtRate(speed.latestTps, true) : "—", speed.latestTps ? h("small", null, "t/s") : null)
-          ),
-          h(
-            "div",
-            { className: "t3p-kpi-cell", "data-warn": speed.latestBreak ? "1" : "0" },
             h("span", { className: "t3p-kpi-lbl" }, tr("已用", "Used")),
             h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, metrics.hasData ? t3pFmtTok(metrics.usedTokens) : "—")
           )
@@ -237,11 +252,11 @@ function T3PContextLabTab({
         h(T3PSegBar, { h, metrics, compacting, hoveredSlice, onHoverSlice: setHoveredSlice }),
         h(
           "div",
-          { className: "t3p-spec-list" + (compacting ? " is-comp" : metrics.critical ? " is-crit" : ""), style: { marginTop: "8px" }, onMouseLeave: () => { setHoveredSlice(null); setDraftFocus(false); } },
+          { className: "t3p-spec-list" + (compacting ? " is-comp" : metrics.critical ? " is-crit" : ""), style: { marginTop: "8px" }, "data-t3p-spectrum-est": specEst ? "1" : "0", onMouseLeave: () => { setHoveredSlice(null); setDraftFocus(false); } },
           [
-            ["uncached", tr("未缓存输入", "Uncached"), t3pFmtTok(metrics.slices.uncached.tokens), metrics.slices.uncached.pct + "%"],
-            ["cached", tr(`缓存${metrics.cacheHitPct !== null ? ` (${metrics.cacheHitPct}% 命中)` : ""}`, `Cached${metrics.cacheHitPct !== null ? ` (${metrics.cacheHitPct}% hit)` : ""}`), t3pFmtTok(metrics.slices.cached.tokens), metrics.slices.cached.pct + "%"],
-            ["output", tr("输出 Token", "Output"), t3pFmtTok(metrics.slices.output.tokens), metrics.slices.output.pct + "%"],
+            ["uncached", tr("未缓存输入", "Uncached"), specPrefix + t3pFmtTok(metrics.slices.uncached.tokens), metrics.slices.uncached.pct + "%"],
+            ["cached", tr(`缓存${latestCache !== null ? ` (${latestCache}% 命中)` : ""}`, `Cached${latestCache !== null ? ` (${latestCache}% hit)` : ""}`), specPrefix + t3pFmtTok(metrics.slices.cached.tokens), metrics.slices.cached.pct + "%"],
+            ["output", tr("输出 Token", "Output"), specPrefix + t3pFmtTok(metrics.slices.output.tokens), metrics.slices.output.pct + "%"],
           ].map(([key, label, tokStr, pctStr]) =>
             h(
               "div",

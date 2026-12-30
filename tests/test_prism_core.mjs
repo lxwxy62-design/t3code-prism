@@ -12,6 +12,7 @@ import {
   listWorkflows,
   parseGitPorcelain,
   readMcpSummary,
+  readThreadTelemetry,
 } from "../server.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,7 +26,8 @@ async function loadPhysics() {
       t3pClassifyRate, t3pInferModelMaxTokens, t3pCarrierKey, t3pResolveCarrierTone, t3pTrackRoute,
       t3pCreateSpeedTracker, t3pRecordHistoryPoint, t3pAdviseContext, t3pPickAlternativeCarrier,
       t3pEstimateDraftTokens, t3pComputeContextMetrics, t3pInterpolateSnippet, t3pCreateWaterSim,
-      t3pNormalizeVaultEntry, t3pTruncateVault, t3pSaveVaultVersion, t3pToggleVaultPin
+      t3pNormalizeVaultEntry, t3pTruncateVault, t3pSaveVaultVersion, t3pToggleVaultPin,
+      t3pTrimHistoryCache, t3pMergeHistoryPoints, t3pTrimSpeedCache
     };`,
     ctx
   );
@@ -324,17 +326,189 @@ test("server.mjs parseGitPorcelain & readMcpSummary never leak secrets/env/args/
     await activate({ handle: (name, fn) => handlers.set(name, fn) });
     const ping = await handlers.get("ping")();
     assert.equal(ping.ok, true);
-    assert.equal(ping.version, "0.11.1");
+    assert.equal(ping.version, "0.12.0");
+    assert.ok(handlers.has("thread-telemetry"));
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
+});
+
+test("readThreadTelemetry reads numeric turn stats without leaking message text or inflating multi-tool TPS", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "t3p-tel-"));
+  try {
+    const dbPath = path.join(tmp, "statev2.sqlite");
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      CREATE TABLE orchestration_v2_projection_provider_turns (
+        provider_turn_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+        status TEXT NOT NULL, started_at TEXT, completed_at TEXT, payload_json TEXT NOT NULL
+      );
+      CREATE TABLE orchestration_v2_projection_messages (
+        message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL
+      );
+      CREATE TABLE orchestration_v2_projection_turn_items (
+        turn_item_id TEXT PRIMARY KEY, provider_turn_id TEXT, type TEXT NOT NULL
+      );
+    `);
+
+    const secretMarker = "PRIVATE_USER_ASSISTANT_TEXT_MUST_NOT_LEAK_XYZ";
+    const cjkBody = (secretMarker + " 你好世界测速样本数据验证").repeat(12); // ~312+ chars
+    const insTurn = db.prepare("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?, ?, ?, ?, ?, ?, ?)");
+    const insMsg = db.prepare("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?, ?, ?, ?, ?)");
+    const insItem = db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?, ?, ?)");
+
+    // Turn 1: zero-tool Antigravity turn -> real TTFT (2.0s) & exact non-reasoning output TPS
+    insTurn.run(
+      "pt-1", "th-ag", 1, "completed",
+      "2026-12-30T08:00:00.000Z", "2026-12-30T08:00:12.000Z",
+      JSON.stringify({
+        model: "gemini-pro-orchestrator-neon",
+        turnTokenUsage: { inputTokens: 100000, cachedInputTokens: 82000, outputTokens: 1200, reasoningTokens: 200 },
+      })
+    );
+    insMsg.run("m-1", "th-ag", "assistant", "2026-12-30T08:00:02.000Z", "2026-12-30T08:00:12.000Z", JSON.stringify({ text: cjkBody }));
+
+    // Turn 2: 25-tool Antigravity turn -> TTFT must be null, TPS uses visible text estimate (NOT 50000/10s!)
+    insTurn.run(
+      "pt-2", "th-ag", 2, "completed",
+      "2026-12-30T08:01:00.000Z", "2026-12-30T08:05:00.000Z",
+      JSON.stringify({
+        model: "gemini-flash-worker-agy",
+        turnTokenUsage: { inputTokens: 8000000, cachedInputTokens: 7680000, outputTokens: 50000, reasoningTokens: 12000 },
+      })
+    );
+    insMsg.run("m-2", "th-ag", "assistant", "2026-12-30T08:04:50.000Z", "2026-12-30T08:05:00.000Z", JSON.stringify({ text: cjkBody }));
+    for (let i = 0; i < 25; i += 1) {
+      insItem.run(`ti-${i}`, "pt-2", "command_execution");
+    }
+
+    // Codex thread with exact tokenUsage window points
+    insTurn.run(
+      "pt-cx-1", "th-cx", 1, "completed",
+      "2026-12-30T08:10:00.000Z", "2026-12-30T08:10:15.000Z",
+      JSON.stringify({
+        model: "gpt-6.3-astra",
+        tokenUsage: { usedTokens: 52000, maxTokens: 490200, inputTokens: 51000, cachedInputTokens: 40800, outputTokens: 1000 },
+        turnTokenUsage: { inputTokens: 51000, cachedInputTokens: 40800, outputTokens: 1000 },
+      })
+    );
+    insMsg.run("m-cx-1", "th-cx", "assistant", "2026-12-30T08:10:03.000Z", "2026-12-30T08:10:15.000Z", JSON.stringify({ text: cjkBody }));
+    db.close();
+
+    const agRes = await readThreadTelemetry(dbPath, "th-ag");
+    assert.equal(agRes.ok, true);
+    assert.equal(agRes.turns.length, 2);
+    assert.ok(!JSON.stringify(agRes).includes(secretMarker), "Message text MUST NEVER leak");
+    assert.equal(agRes.turns[0].cacheHitPct, 82);
+    assert.equal(agRes.turns[0].ttftSec, 2);
+    assert.equal(agRes.turns[0].tps, 100); // (1200-200) / 10s
+    assert.equal(agRes.turns[1].cacheHitPct, 96);
+    assert.equal(agRes.turns[1].ttftSec, null, "Multi-tool turn must NOT emit bogus tool-wait TTFT");
+    assert.ok(agRes.turns[1].tps !== null && agRes.turns[1].tps < 500, `Multi-tool TPS inflated: ${agRes.turns[1].tps}`);
+    assert.equal(agRes.summary.latestOrdinal, 2);
+    assert.equal(agRes.summary.latestCacheHitPct, 96);
+    assert.equal(agRes.summary.hasExactWindowUsage, false);
+
+    const cxRes = await readThreadTelemetry(dbPath, "th-cx");
+    assert.equal(cxRes.ok, true);
+    assert.equal(cxRes.historyPoints.length, 1);
+    assert.equal(cxRes.historyPoints[0].tokens, 52000);
+    assert.equal(cxRes.summary.hasExactWindowUsage, true);
+    assert.equal(cxRes.turns[0].cacheHitPct, 80);
+
+    const badRes = await readThreadTelemetry(dbPath, "");
+    assert.equal(badRes.ok, false);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("speedTracker hydration is idempotent, observeStream & caches work, and turn-derived spectrum marks estimated", async () => {
+  const {
+    t3pCreateSpeedTracker,
+    t3pComputeContextMetrics,
+    t3pTrimHistoryCache,
+    t3pMergeHistoryPoints,
+    t3pTrimSpeedCache,
+  } = await loadPhysics();
+
+  const trk = t3pCreateSpeedTracker();
+  const tel = {
+    ok: true,
+    turns: [
+      { ordinal: 1, model: "gemini-4-neon", inputTokens: 100000, cachedInputTokens: 80000, outTokens: 1000, genSec: 10, tps: 100, ttftSec: 1.5, completedAtMs: 10000 },
+      { ordinal: 2, model: "gemini-4-neon", inputTokens: 200000, cachedInputTokens: 192000, outTokens: 1200, genSec: 10, tps: 120, ttftSec: null, completedAtMs: 30000 },
+    ],
+  };
+  const h1 = trk.hydrateFromTelemetry("th-1", tel);
+  assert.equal(h1.latestCacheHitPct, 96);
+  assert.equal(h1.avgCacheHitPct, 88);
+  assert.equal(h1.savedTokens, 272000);
+  assert.equal(h1.latestTps, 120);
+  assert.equal(h1.ttftSec, 1.5);
+
+  // Calling hydrateFromTelemetry again with identical payload must NOT double-count savedTokens
+  const h2 = trk.hydrateFromTelemetry("th-1", tel);
+  assert.equal(h2.savedTokens, 272000);
+  assert.equal(h2.avgCacheHitPct, 88);
+
+  // Export & import cache preserves telemetry across restarts
+  const exported = t3pTrimSpeedCache(trk.exportCache(), 20);
+  const trk2 = t3pCreateSpeedTracker();
+  trk2.importCache(exported);
+  const rest = trk2.getStats("th-1");
+  assert.equal(rest.latestCacheHitPct, 96);
+  assert.equal(rest.savedTokens, 272000);
+  assert.equal(rest.latestTps, 120);
+
+  // Live DOM stream observer fills TTFT & TPS when host omits outputTokens
+  const trk3 = t3pCreateSpeedTracker();
+  trk3.observe({ threadKey: "th-s", working: true, context: { usedTokens: 100000, maxTokens: 1000000 }, nowMs: 1000 });
+  const stLive = trk3.observeStream({ threadKey: "th-s", ttftSec: 0.85, estTokens: 240, activeStreamSec: 2.0, final: true, nowMs: 3850 });
+  assert.equal(stLive.ttftSec, 0.85);
+  assert.equal(stLive.latestTps, 120);
+
+  // Turn-derived spectrum sets spectrumEstimated = true; exact host usage keeps it false
+  const est = t3pComputeContextMetrics(
+    { usedTokens: 475000, maxTokens: 1048576 },
+    [],
+    "",
+    { telemetry: { latestCacheHitPct: 96, latestSingleReplyOutTokens: 5000 } }
+  );
+  assert.equal(est.spectrumEstimated, true);
+  assert.equal(est.cacheHitPct, 96);
+  assert.equal(est.slices.output.tokens, 5000);
+  assert.equal(est.slices.cached.tokens, Math.round(470000 * 0.96));
+  assert.equal(est.slices.uncached.tokens, 470000 - Math.round(470000 * 0.96));
+
+  const exact = t3pComputeContextMetrics(
+    { usedTokens: 100000, maxTokens: 200000, inputTokens: 90000, cachedInputTokens: 72000, outputTokens: 10000 },
+    [],
+    "",
+    { telemetry: { latestCacheHitPct: 96, latestSingleReplyOutTokens: 5000 } }
+  );
+  assert.equal(exact.spectrumEstimated, false);
+  assert.equal(exact.cacheHitPct, 80);
+
+  // History cache trimming & merging
+  const merged = t3pMergeHistoryPoints(
+    [{ tokens: 50000, at: 1000 }, { tokens: 90000, at: 5000 }],
+    [{ tokens: 50000, at: 1000 }, { tokens: 120000, at: 9000 }],
+    40
+  );
+  assert.equal(merged.length, 3);
+  const trimmed = t3pTrimHistoryCache({ a: merged, b: [{ tokens: 100, at: 1 }], c: [{ tokens: 200, at: 99999 }] }, 2, 2);
+  assert.deepEqual(Object.keys(trimmed), ["c", "a"]);
+  assert.equal(trimmed.a.length, 2);
 });
 
 test("t3-prism stays strictly independent from quota panel and passes manifest checks", async () => {
   const manifest = JSON.parse(await fs.readFile(path.join(ROOT, "plugin.json"), "utf8"));
   assert.equal(manifest.id, "t3-prism");
   assert.equal(manifest.apiVersion, 11);
-  assert.equal(manifest.version, "0.11.1");
+  assert.equal(manifest.version, "0.12.0");
   assert.deepEqual(manifest.entries.web, ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "web.js"]);
   assert.ok(manifest.description.length <= 300);
   assert.ok(manifest.locales.en.description.length <= 300);
