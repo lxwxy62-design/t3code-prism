@@ -1,4 +1,4 @@
-"""Playwright headless Chromium WebGL2 E2E & 2x screenshot suite for T3 Prism v0.8.0."""
+"""Playwright headless Chromium WebGL2 E2E & 2x screenshot suite for T3 Prism v0.11.1."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,7 @@ HARNESS_HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>T3 Prism v0.4.0 Harness</title>
+<title>T3 Prism v0.11.1 Harness</title>
 <style>
   :root {
     --background: #f6f4ef;
@@ -47,7 +47,31 @@ HARNESS_HTML = r"""<!doctype html>
     flex-direction: column;
     justify-content: flex-end;
     align-items: flex-start;
-    padding: 28px 36px 38px;
+    padding: 56px 36px 38px;
+  }
+  .mock-header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 40px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    z-index: 50;
+  }
+  .mock-header-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  #slot-chat-header {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .mock-shell {
     width: min(640px, calc(100vw - 72px));
@@ -144,9 +168,36 @@ HARNESS_HTML = r"""<!doctype html>
     cursor: pointer;
   }
   #slot-banner:empty { display: none; }
+  .mock-effort-pop {
+    position: fixed;
+    left: 36px;
+    top: 76px;
+    z-index: 40;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+    display: none;
+  }
+  .mock-effort-pop.is-open { display: block; }
+  .mock-effort-hd {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    margin-bottom: 6px;
+  }
 </style>
 </head>
 <body>
+  <header class="mock-header" data-testid="chat-header">
+    <span class="mock-header-title">T3 Prism v0.11.1 Session</span>
+    <div id="slot-chat-header"></div>
+  </header>
+  <aside id="effort-pop" class="mock-effort-pop" aria-label="Effort popover">
+    <div class="mock-effort-hd">Reasoning Effort</div>
+    <div id="slot-effort"></div>
+  </aside>
   <div class="mock-shell">
     <div class="mock-user-msg" data-message-role="user">帮我检查 WebGL2 玻璃试管的焦散投影与动态刻度</div>
     <div class="mock-assistant-text" data-message-role="assistant">已完成 SDF 双层厚壁玻璃着色器、底面焦散投影和 5 阶墨水渐显，并保留与额度面板的完全隔离。</div>
@@ -156,7 +207,7 @@ HARNESS_HTML = r"""<!doctype html>
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad), gl.STATIC_DRAW);
   const meta = {
-    version: "0.8.0",
+    version: "0.11.1",
     caustics: true,
     dispersionRim: true,
     innerLipBevel: true,
@@ -198,7 +249,7 @@ HARNESS_HTML = r"""<!doctype html>
       const rootStates = new Map();
       let visitedCompKeys = new Set();
 
-      const SVG_TAGS = new Set(["svg", "polygon", "line", "path", "circle", "rect", "g", "text"]);
+      const SVG_TAGS = new Set(["svg", "polygon", "polyline", "line", "path", "circle", "rect", "g", "text"]);
       const ATTR_MAP = {
         strokeWidth: "stroke-width",
         strokeLinecap: "stroke-linecap",
@@ -405,7 +456,16 @@ HARNESS_HTML = r"""<!doctype html>
         },
       };
 
-      const slots = { "chat.overlay": [], "composer.toolbar": [], "composer.banner": [], app: [] };
+      const slots = { "chat.overlay": [], "chat.header": [], "composer.toolbar": [], "composer.banner": [], "composer.effort": [], app: [] };
+      let effortVisible = false;
+      let effortIdx = 1;
+      const effortSteps = [
+        { id: "low", label: "低", description: "快速响应" },
+        { id: "medium", label: "中", isDefault: true, description: "平衡推理" },
+        { id: "high", label: "高", description: "深度思考" },
+        { id: "xhigh", label: "极高", description: "最大算力" },
+      ];
+      window.__t3pEffortIdx = effortIdx;
       let settingsComp = null;
       const commands = {};
       const store = new Map();
@@ -473,6 +533,13 @@ HARNESS_HTML = r"""<!doctype html>
           if (!slots[slot]) slots[slot] = [];
           slots[slot].push(Comp);
           scheduleRender();
+          return () => {
+            const idx = slots[slot].indexOf(Comp);
+            if (idx >= 0) {
+              slots[slot].splice(idx, 1);
+              scheduleRender();
+            }
+          };
         },
         commands: { register(cmd) { commands[cmd.id] = cmd; } },
         settings(Comp) { settingsComp = Comp; },
@@ -496,7 +563,7 @@ HARNESS_HTML = r"""<!doctype html>
           composer: () => document.querySelector(".mock-composer"),
         },
         server: {
-          call: async (name) => (name === "ping" ? { ok: true, version: "0.8.0", platform: "win32" } : mockSnapshot),
+          call: async (name) => (name === "ping" ? { ok: true, version: "0.11.1", platform: "win32" } : mockSnapshot),
         },
       };
 
@@ -513,8 +580,16 @@ HARNESS_HTML = r"""<!doctype html>
         pendingEffects.length = 0;
         visitedCompKeys = new Set();
         mountSlot("slot-overlay", slots["chat.overlay"], activeChat);
+        mountSlot("slot-chat-header", slots["chat.header"], {});
         mountSlot("slot-toolbar", slots["composer.toolbar"], {});
         mountSlot("slot-banner", slots["composer.banner"], {});
+        mountSlot("slot-effort", effortVisible ? slots["composer.effort"] : [], {
+          label: "推理强度",
+          steps: effortSteps,
+          activeIndex: effortIdx,
+          disabled: false,
+          select: (i) => { effortIdx = i; window.__t3pEffortIdx = i; scheduleRender(); },
+        });
         mountSlot("slot-app", slots.app, {});
         if (settingsComp && document.getElementById("slot-settings").style.display !== "none") {
           mountSlot("slot-settings", [settingsComp], {});
@@ -547,6 +622,11 @@ HARNESS_HTML = r"""<!doctype html>
         setChat(patch) { activeChat = { ...activeChat, ...patch }; scheduleRender(); },
         setDark(on) { document.documentElement.classList.toggle("dark", Boolean(on)); scheduleRender(); },
         showSettings(on) { document.getElementById("slot-settings").style.display = on ? "block" : "none"; scheduleRender(); },
+        showEffort(on) {
+          effortVisible = Boolean(on);
+          document.getElementById("effort-pop").classList.toggle("is-open", effortVisible);
+          scheduleRender();
+        },
         flush: flushRender,
       };
     })();
@@ -670,7 +750,7 @@ def main() -> int:
             page.evaluate("() => window.__t3pTest.flush()")
             page.wait_for_timeout(240)
 
-            # 1. Default horizontal liquid capsule renders non-empty pixels (26x13 CSS -> 52x26 @2x)
+            # 1. Default vertical crystal water cup ("tube", 15x21 CSS -> 30x42 @2x) renders non-empty pixels
             canvas_info = page.evaluate("""() => {
               const c = document.querySelector('[data-t3p-vial-canvas="mini"]');
               if (!c) return null;
@@ -679,7 +759,8 @@ def main() -> int:
               for (let i = 3; i < d.length; i += 4) if (d[i] > 10) nonZero++;
               return { w: c.width, h: c.height, nonZero };
             }""")
-            assert canvas_info and canvas_info["nonZero"] > 100 and canvas_info["w"] > canvas_info["h"], canvas_info
+            assert canvas_info and canvas_info["w"] == 30 and canvas_info["h"] == 42 and canvas_info["nonZero"] > 80, canvas_info
+            assert page.locator('[data-t3p-vial-trigger="1"] .t3p-trigger-pct').is_visible()
 
             # 1b. Dual-layer Composer Prism Rim mounts and paints on hover
             rim_box = page.locator(".mock-composer").bounding_box()
@@ -696,27 +777,74 @@ def main() -> int:
             }""")
             assert rim_info and rim_info["nonZero"] > 100, rim_info
 
-            # 1c. Smooth Caret, Turn Bar (3 user turns) & Sticky Long-Code Fold (19 lines >= 18)
+            def assert_no_arial(label: str) -> None:
+                bad = page.evaluate("""() => {
+                  const sels = '.t3p-popover, .t3p-quick-snips, .t3p-speed-card, .t3p-effort, .t3p-dock, .t3p-modal, .t3p-settings, .t3p-banner, .t3p-header-trigger';
+                  const hits = [];
+                  for (const root of document.querySelectorAll(sels)) {
+                    if (!root.offsetParent && getComputedStyle(root).position !== 'fixed') continue;
+                    const nodes = [root, ...root.querySelectorAll('button, input, textarea, select, span, div')];
+                    for (const el of nodes) {
+                      if (!el.offsetParent && getComputedStyle(el).position !== 'fixed') continue;
+                      const txt = (el.childNodes && [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) ? el.textContent.trim() : '';
+                      if (!txt) continue;
+                      const ff = getComputedStyle(el).fontFamily || '';
+                      if (/^"?Arial"?(,|$)/i.test(ff.trim())) hits.push({ tag: el.tagName, cls: el.className, ff, txt: txt.slice(0, 24) });
+                      if (hits.length >= 6) return hits;
+                    }
+                  }
+                  return hits;
+                }""")
+                assert not bad, f"Arial fallback in {label}: {bad}"
+
+            # 1c. Smooth Caret, Turn Bar OFF by default & Sticky Long-Code Fold (light fade check)
             assert page.locator('[data-t3p-smooth-caret="1"]').count() == 1
-            assert page.locator('[data-t3p-turnbar="1"] .t3p-turn-tick').count() == 3
+            assert page.locator('[data-t3p-turnbar="1"]').count() == 0, "Turn Bar must be disabled by default in v0.10.0"
             assert page.locator('[data-t3p-code-bar="1"]').count() == 1
             page.click('[data-t3p-code-fold="1"]')
             page.wait_for_timeout(80)
             assert "t3p-code-folded" in (page.locator(".mock-codeblock").get_attribute("class") or "")
+            fold_bg = page.evaluate("() => getComputedStyle(document.querySelector('.mock-codeblock'), '::after').backgroundImage")
+            assert "15, 18, 25" not in (fold_bg or ""), f"Light code-fold still has dark smudge: {fold_bg}"
             page.click('[data-t3p-code-fold="1"]')
             page.wait_for_timeout(80)
 
-            # 1d. Single default toolbar entry; right-click vial trigger opens Quick Snippets + keyboard ↑↓
+            # 1d. Single default toolbar entry; right-click vial trigger opens Quick Snippets + keyboard ↑↓ + zero Arial
             assert page.locator('[data-t3p-quick-snip-btn="1"]').count() == 0
             page.locator('[data-t3p-vial-trigger="1"]').click(button="right")
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-quick-snips="1"]').is_visible()
+            assert "交接" not in page.locator('[data-t3p-quick-snips="1"]').inner_text()
+            assert_no_arial("quick-snips")
             page.keyboard.press("ArrowDown")
             page.wait_for_timeout(60)
             assert "is-selected" in (page.locator('[data-t3p-qs-idx="1"]').get_attribute("class") or "")
             page.keyboard.press("Escape")
             page.mouse.move(10, 10)
             page.wait_for_timeout(100)
+
+            # 1e. Frameless water cup (ZERO outer prism border) + global optical prism border reacts on header △ trigger
+            trig_box = page.locator('[data-t3p-vial-trigger="1"]').bounding_box()
+            assert trig_box is not None
+            page.mouse.move(trig_box["x"] + trig_box["width"] * 0.5, trig_box["y"] + trig_box["height"] * 0.5)
+            page.wait_for_timeout(90)
+            assert page.locator('[data-t3p-vial-trigger="1"][data-t3p-prism-lit="1"]').count() == 0, "Bottom-right water cup must stay frameless"
+            hdr_box = page.locator('[data-t3p-header-trigger="1"]').bounding_box()
+            assert hdr_box is not None
+            page.mouse.move(hdr_box["x"] + hdr_box["width"] * 0.5, hdr_box["y"] + hdr_box["height"] * 0.5)
+            page.wait_for_timeout(90)
+            lit_state = page.evaluate("""() => {
+              const el = document.querySelector('[data-t3p-header-trigger="1"]');
+              return {
+                lit: el.getAttribute('data-t3p-prism-lit'),
+                mx: el.style.getPropertyValue('--t3p-mx'),
+                prox: el.style.getPropertyValue('--t3p-prox'),
+              };
+            }""")
+            assert lit_state["lit"] == "1" and lit_state["mx"] and float(lit_state["prox"] or 0) > 0.5, lit_state
+            page.mouse.move(10, 400)
+            page.wait_for_timeout(110)
+            assert page.locator('[data-t3p-prism-lit="1"]').count() == 0, "Prism border glow did not clear on leave"
 
             # 2. Seed realistic multi-step history (clean false->true turn with fast TTFT & realistic TPS!)
             page.evaluate("""() => {
@@ -743,28 +871,31 @@ def main() -> int:
             page.wait_for_timeout(160)
             assert page.locator('[data-t3p-draft-badge="1"]').is_visible()
             assert "tok" in page.locator('[data-t3p-draft-badge="1"]').inner_text()
+            pill_box = page.locator('[data-t3p-draft-badge="1"]').bounding_box()
+            assert pill_box and pill_box["y"] >= rim_box["y"] - 14 and pill_box["y"] + pill_box["height"] <= rim_box["y"] + 12 and pill_box["x"] + pill_box["width"] <= rim_box["x"] + rim_box["width"] + 1, (pill_box, rim_box)
             page.fill("#composer-input", "短草稿")
             page.wait_for_timeout(160)
             assert page.locator('[data-t3p-draft-badge="1"]').count() == 1 and not page.locator('[data-t3p-draft-badge="1"]').is_visible()
             page.fill("#composer-input", "帮我核对这次 WebGL2 宝石玻璃试管、底面焦散、蚀刻弧线、4层防抖 TTFT/TPS 仪表与右侧抽屉的明暗表现。")
             page.wait_for_timeout(160)
 
-            # 3. Hover HUD & leave
+            # 3. Zero intermediate hover HUD tooltip on water cup (1:1 Obsidian Prism flow)
             page.hover('[data-t3p-vial-trigger="1"]')
-            page.wait_for_timeout(140)
-            hud_box = page.locator('[data-t3p-hud="1"]').bounding_box()
-            assert hud_box and hud_box["x"] >= 0 and hud_box["y"] >= 0 and hud_box["x"] + hud_box["width"] <= 1160
+            page.wait_for_timeout(160)
+            assert page.locator('[data-t3p-hud="1"]').count() == 0, "Hover HUD intermediate tooltip must be completely removed"
             page.mouse.move(10, 10)
-            page.wait_for_timeout(120)
-            assert page.locator('[data-t3p-hud="1"]').count() == 0
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-header-trigger="1"]').is_visible(), "Dedicated top-right header △ trigger must be visible"
 
-            # 4. Context Guard banner appears at >=88%, verify L1 dual-risk bridge absence vs presence, dismiss
+            # 4. Context Guard banner appears at >=88%, verify L1 dual-risk bridge, NO 交接, and Popover anchors cleanly above banner
             page.evaluate("""() => {
               window.__t3pTest.setChat({ context: { usedTokens: 180000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 160000, cachedInputTokens: 98000, outputTokens: 20000 } });
               window.__t3pTest.flush();
             }""")
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-guard-banner="1"]').is_visible()
+            assert "交接" not in page.locator('[data-t3p-guard-banner="1"]').inner_text()
+            assert page.locator('[data-t3p-guard-banner="1"] [data-t3p-guard-action="handoff"]').count() == 0
             assert page.locator('[data-t3p-guard-banner="1"]').get_attribute("data-t3p-dual-risk") == "0"
             assert page.locator('[data-t3p-jump-quota="1"]').count() == 0
 
@@ -780,7 +911,30 @@ def main() -> int:
             }""")
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-guard-banner="1"]').get_attribute("data-t3p-dual-risk") == "1"
-            assert "Codex" in page.locator('[data-t3p-guard-banner="1"]').inner_text()
+            banner_txt = page.locator('[data-t3p-guard-banner="1"]').inner_text()
+            assert "Codex" in banner_txt and "交接" not in banner_txt
+            # Select assistant text to verify selbar hides cleanly when Popover opens above Guard Banner
+            page.evaluate("""() => {
+              const el = document.querySelector('.mock-assistant-text');
+              const r = document.createRange();
+              r.selectNodeContents(el);
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(r);
+              document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+            }""")
+            page.wait_for_timeout(160)
+            banner_box = page.locator('[data-t3p-guard-banner="1"]').bounding_box()
+            assert banner_box is not None
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(200)
+            pop_above = page.locator('[data-t3p-popover="1"]').bounding_box()
+            assert pop_above and pop_above["y"] + pop_above["height"] <= banner_box["y"] + 2, (pop_above, banner_box)
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-advisor="1"]').count() == 0, "Popover must hide duplicate advisor while Guard Banner is visible"
+            assert not page.locator('[data-t3p-selbar="1"]').is_visible(), "Selection bar must hide when Popover is open"
+            page.evaluate("() => window.getSelection().removeAllRanges()")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(100)
             page.click('[data-t3p-guard-dismiss="1"]')
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-guard-banner="1"]').count() == 0
@@ -790,43 +944,111 @@ def main() -> int:
             }""")
             page.wait_for_timeout(180)
 
-            # 5. Ultra-airy 396px Hairline Optical Console Popover + integer trigger % + default Trend hidden + L3 Jump + WebGL2 check
+            # 5. Obsidian inline telemetry strip + 3-tier Optical Console Popover (436px vial <-> 320px bar)
+            assert page.locator('[data-t3p-bar="1"]').is_visible()
+            assert page.locator('[data-t3p-bar-speed="1"]').is_visible()
+            assert page.locator('[data-t3p-bar-ttft="1"]').is_visible()
+            assert page.locator('[data-t3p-bar-cache="1"]').is_visible()
+            cache_before = page.locator('[data-t3p-bar-cache="1"]').inner_text()
+            page.click('[data-t3p-bar-cache="1"]')
+            page.wait_for_timeout(60)
+            cache_after = page.locator('[data-t3p-bar-cache="1"]').inner_text()
+            assert cache_after != cache_before or "80%" in cache_after, (cache_before, cache_after)
+            page.click('[data-t3p-bar-cache="1"]')
+            page.wait_for_timeout(60)
             trig_pct = page.locator('[data-t3p-vial-trigger="1"] .t3p-trigger-pct').inner_text().strip()
             assert trig_pct == "66%", f"Expected integer trigger %, got: {trig_pct}"
+            # Inline chips stay frameless on hover
+            spd_box = page.locator('[data-t3p-bar-speed="1"]').bounding_box()
+            assert spd_box is not None
+            page.mouse.move(spd_box["x"] + spd_box["width"] * 0.5, spd_box["y"] + spd_box["height"] * 0.5)
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-bar-speed="1"][data-t3p-prism-lit="1"]').count() == 0, "Inline bar chips must stay frameless"
             page.click('[data-t3p-vial-trigger="1"]')
             page.wait_for_timeout(320)
+            trig_style = page.evaluate("""() => {
+              const el = document.querySelector('[data-t3p-vial-trigger="1"]');
+              const cs = getComputedStyle(el);
+              return { br: cs.borderTopLeftRadius, ol: cs.outlineStyle };
+            }""")
+            assert trig_style["br"] == "6px" and trig_style["ol"] == "none", trig_style
             pop_box = page.locator('[data-t3p-popover="1"]').bounding_box()
-            assert pop_box and 395 <= pop_box["width"] <= 420, pop_box
-            assert pop_box["height"] <= 340, f"Expected airy popover <=340px tall, got: {pop_box['height']}"
+            assert pop_box and 432 <= pop_box["width"] <= 458, pop_box
+            assert pop_box["height"] <= 385, f"Expected compact popover <=385px tall, got: {pop_box['height']}"
             assert pop_box["y"] + pop_box["height"] <= rim_box["y"] + 2, f"Popover overlapped composer: pop_bottom={pop_box['y'] + pop_box['height']}, comp_top={rim_box['y']}"
-            assert page.locator('[data-t3p-popover="1"] .t3p-well-pct').inner_text().strip() == "66.0%"
+            assert page.locator('[data-t3p-popover="1"]').get_attribute("data-t3p-card-mode") == "vial"
+            assert "上下文窗口" in page.locator('[data-t3p-popover="1"] .t3p-pop-topbar').inner_text()
+            assert page.locator('[data-t3p-pop-gear="1"]').is_visible()
+            assert "实体试管" in page.locator('[data-t3p-vial-mode-toggle="1"]').inner_text()
+            assert page.locator('[data-t3p-pop-quota="1"]').count() == 0, "Optional quota row must default OFF"
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-pop-pct="1"]').inner_text().strip() == "66.0%"
             assert page.locator('[data-t3p-popover="1"] .t3p-badge').count() == 0
             assert page.locator('[data-t3p-popover="1"] [data-t3p-spark-mode]').count() == 0
+            assert "交接" not in page.locator('[data-t3p-popover="1"]').inner_text()
+            assert_no_arial("popover-vial")
             assert page.locator('[data-t3p-speed-strip="1"]').is_visible()
-            speed_txt = page.locator('[data-t3p-speed-strip="1"]').inner_text()
-            tps_m = re.search(r"TPS\s+([\d.]+)", speed_txt)
-            assert tps_m is not None and 20.0 <= float(tps_m.group(1)) < 400.0, f"Expected realistic TPS (20..400), got: {speed_txt}"
+            tps_txt = page.locator('[data-t3p-tps-toggle="1"]').inner_text()
+            tps_m = re.search(r"([\d.]+)\s*tok/s", tps_txt)
+            assert tps_m is not None and 20.0 <= float(tps_m.group(1)) < 400.0, f"Expected realistic TPS (20..400), got: {tps_txt}"
 
             page.click('[data-t3p-tps-toggle="1"]')
             page.wait_for_timeout(60)
             assert "5轮" in page.locator('[data-t3p-tps-toggle="1"]').inner_text()
             page.click('[data-t3p-tps-toggle="1"]')
             page.wait_for_timeout(60)
-            assert "会话" in page.locator('[data-t3p-tps-toggle="1"]').inner_text()
+            assert "均值" in page.locator('[data-t3p-tps-toggle="1"]').inner_text()
             page.click('[data-t3p-tps-toggle="1"]')
 
             page.click('[data-t3p-cache-toggle="1"]')
             page.wait_for_timeout(80)
-            assert "均缓存" in page.locator('[data-t3p-cache-toggle="1"]').inner_text()
+            assert "缓存 · 均值" in page.locator('[data-t3p-cache-toggle="1"]').inner_text()
             page.click('[data-t3p-cache-toggle="1"]')
+            page.wait_for_timeout(60)
+            assert "缓存 · 本轮" in page.locator('[data-t3p-cache-toggle="1"]').inner_text()
 
-            # Verify 2 footer buttons & L3 Jump header icon emitting t3x:focus-carrier-panel
-            assert page.locator('[data-t3p-popover="1"] .t3p-pop-actions .t3p-btn').count() == 2
+            # Switch vial <-> bar mode and inline expand/collapse trend card
+            page.click('[data-t3p-vial-mode-toggle="1"]')
+            page.wait_for_timeout(160)
+            bar_box = page.locator('[data-t3p-popover="1"]').bounding_box()
+            assert page.locator('[data-t3p-popover="1"]').get_attribute("data-t3p-card-mode") == "bar"
+            assert "极简长条" in page.locator('[data-t3p-vial-mode-toggle="1"]').inner_text()
+            assert bar_box and 320 <= bar_box["width"] <= 346 and bar_box["height"] <= 410, bar_box
+            page.click('[data-t3p-pop-trend-fold="1"]')
+            page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-spark-mode]').count() == 1
+            page.evaluate("""() => {
+              const r = document.querySelector('[data-t3p-popover="1"] [data-t3p-spark-hit="1"]');
+              if (r) r.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+            }""")
+            page.wait_for_timeout(60)
+            assert page.locator('[data-t3p-pop-scrub="1"]').is_visible()
+            # Verify bar mode & trend fold state persist across close/reopen
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(140)
+            assert page.locator('[data-t3p-popover="1"]').get_attribute("data-t3p-card-mode") == "bar", "popCardMode did not persist"
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-spark-mode]').count() == 1, "popTrendOpen did not persist"
+            page.click('[data-t3p-pop-trend-fold="1"]')
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-spark-mode]').count() == 0
+            page.click('[data-t3p-vial-mode-toggle="1"]')
+            page.wait_for_timeout(180)
+
+            # Verify 1 footer button (压缩 only, no 交接), visible × close button & L3 Jump header icon emitting t3x:focus-carrier-panel
+            assert page.locator('[data-t3p-popover="1"] .t3p-pop-actions .t3p-btn').count() == 1
+            assert page.locator('[data-t3p-popover="1"] .t3p-pop-actions .t3p-btn').inner_text().strip() == "压缩"
+            assert page.locator('[data-t3p-pop-close="1"]').is_visible(), "Popover must include a visible × close button"
             assert page.locator('[data-t3p-jump-quota="1"]').is_visible()
             page.evaluate("() => { window.__focusFired = 0; window.addEventListener('t3x:focus-carrier-panel', () => window.__focusFired++); }")
             page.click('[data-t3p-jump-quota="1"]')
             page.wait_for_timeout(80)
             assert page.evaluate("() => window.__focusFired") == 1
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(160)
+            page.click('[data-t3p-pop-close="1"]')
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-popover="1"]').count() == 0, "Popover × button did not close popover"
             page.click('[data-t3p-vial-trigger="1"]')
             page.wait_for_timeout(240)
 
@@ -866,15 +1088,80 @@ def main() -> int:
             assert "缓存命中" in page.locator('[data-t3p-popover="1"]').inner_text()
             page.mouse.move(rim_box["x"] + 160, rim_box["y"] + 6)
             page.wait_for_timeout(180)
+            def sample_hero_sig():
+                return page.evaluate("""() => {
+                  const c = document.querySelector('[data-t3p-popover="1"] [data-t3p-vial-canvas="hero"]');
+                  const tmp = document.createElement('canvas');
+                  tmp.width = 48; tmp.height = 96;
+                  const ctx = tmp.getContext('2d');
+                  ctx.drawImage(c, 0, 0, 48, 96);
+                  const d = ctx.getImageData(0, 0, 48, 96).data;
+                  let sum = 0;
+                  for (let i = 0; i < d.length; i += 16) sum += d[i] + d[i + 1] + d[i + 2];
+                  return sum;
+                }""")
+
+            sig_light = sample_hero_sig()
             if do_shots:
                 page.screenshot(path=str(SHOT_DIR / "vial-light.png"))
             page.evaluate("() => window.__t3pTest.setDark(true)")
-            page.wait_for_timeout(240)
+            page.wait_for_timeout(260)
+            sig_dark = sample_hero_sig()
+            assert abs(sig_dark - sig_light) > 500, f"Theme toggle did not live-redraw hero vial: light={sig_light}, dark={sig_dark}"
             page.mouse.move(rim_box["x"] + 160, rim_box["y"] + 6)
             page.wait_for_timeout(180)
             if do_shots:
                 page.screenshot(path=str(SHOT_DIR / "vial-dark.png"))
             page.evaluate("() => window.__t3pTest.setDark(false)")
+
+            # 5b. 280ms long-press drag reorder inside Big Card + Escape cancel + Shift+Click gear reset
+            spd_handle_box = page.locator('[data-t3p-sec-card="speed"] div.t3p-kpi-cell').bounding_box()
+            spec_sec_box = page.locator('[data-t3p-sec-card="spectrum"]').bounding_box()
+            assert spd_handle_box and spec_sec_box
+            sx = spd_handle_box["x"] + spd_handle_box["width"] * 0.5
+            sy = spd_handle_box["y"] + spd_handle_box["height"] * 0.5
+            # First test Escape cancels active drag without reordering
+            page.evaluate("""({x, y}) => {
+              const target = document.querySelector('[data-t3p-sec-card="speed"] div.t3p-kpi-cell');
+              target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 11, button: 0, clientX: x, clientY: y }));
+            }""", {"x": sx, "y": sy})
+            page.wait_for_timeout(330)
+            assert page.locator('[data-t3p-sec-card="speed"]').get_attribute("data-t3p-dragging") == "1"
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-popover="1"]').is_visible(), "Escape during drag must cancel drag, not close popover"
+            assert page.locator('[data-t3p-sec-card]').first.get_attribute("data-t3p-sec-card") == "speed"
+            # Now drag speed past spectrum and release to reorder
+            ty = spec_sec_box["y"] + spec_sec_box["height"] + 12
+            page.evaluate("""({x, y}) => {
+              const target = document.querySelector('[data-t3p-sec-card="speed"] div.t3p-kpi-cell');
+              target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 12, button: 0, clientX: x, clientY: y }));
+            }""", {"x": sx, "y": sy})
+            page.wait_for_timeout(330)
+            assert page.locator('[data-t3p-sec-card="speed"]').get_attribute("data-t3p-dragging") == "1"
+            page.evaluate("""({x, y}) => {
+              window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 12, clientX: x, clientY: y }));
+              window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 12, clientX: x, clientY: y }));
+            }""", {"x": sx, "y": ty})
+            page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-sec-card]').first.get_attribute("data-t3p-sec-card") == "spectrum", "280ms drag did not reorder sections"
+            # Shift+Click gear resets section order back to speed first
+            page.locator('[data-t3p-pop-gear="1"]').click(modifiers=["Shift"])
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-sec-card]').first.get_attribute("data-t3p-sec-card") == "speed", "Shift+Click gear did not reset order"
+
+            # 5c. Gear icon opens Dock directly to the 5th Settings tab
+            page.click('[data-t3p-pop-gear="1"]')
+            page.wait_for_timeout(200)
+            assert page.locator('[data-t3p-popover="1"]').count() == 0
+            assert page.locator('[data-t3p-mode="dock"]').is_visible()
+            assert "active" in (page.locator('[data-t3p-tab="settings"]').get_attribute("class") or "")
+            assert page.locator('[data-t3p-mode="dock"] [data-t3p-settings="1"]').is_visible()
+            assert_no_arial("dock-settings")
+            page.click('[data-t3p-dock-close="1"]')
+            page.wait_for_timeout(120)
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(140)
 
             # 6. Draft-safe /compact backup
             page.click('[data-t3p-action="compact"]')
@@ -882,12 +1169,47 @@ def main() -> int:
             assert page.locator("#composer-input").input_value() == "/compact"
             assert "备份" in page.locator('[data-t3p-toast="1"]').inner_text()
 
-            # 7. Open Right-Side Floating Prism Dock Drawer alongside chat + Trend toggle + zero bordered .t3p-advisor
-            page.evaluate("() => window.__t3pTest.commands['open-toolbox'].run()")
+            # 7. Dedicated top-right △ header trigger opens Dock directly (auto-closing any open popover) with titlebar-safe clearance
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(140)
+            assert page.locator('[data-t3p-popover="1"]').is_visible()
+            page.click('[data-t3p-header-trigger="1"]')
             page.wait_for_timeout(320)
+            assert page.locator('[data-t3p-popover="1"]').count() == 0, "Header trigger must auto-close open popover"
+            dock_el = page.locator('[data-t3p-mode="dock"]')
+            assert dock_el.is_visible()
+            assert page.locator('[data-t3p-dock-close="1"]').is_visible(), "Dock must include a visible × close button"
+            dock_clear_box = dock_el.bounding_box()
+            assert dock_clear_box and dock_clear_box["y"] >= 44, f"Dock must clear 40px header: {dock_clear_box}"
+            page.click('[data-t3p-dock-close="1"]')
+            page.wait_for_timeout(140)
+            assert page.locator('[data-t3p-toolbox="1"]').count() == 0, "Dock × button did not close Dock"
+            page.click('[data-t3p-header-trigger="1"]')
+            page.wait_for_timeout(280)
             dock_el = page.locator('[data-t3p-mode="dock"]')
             assert dock_el.is_visible()
             assert page.locator('[data-t3p-dock-rail="1"]').is_visible()
+            assert page.locator('[data-t3p-dock-rail="1"] [data-t3p-tab]').count() == 5, "Dock rail must have 5 tabs incl. Settings"
+            # Test hold-to-peek transparency button (👁)
+            page.evaluate("""() => {
+              const btn = document.querySelector('[data-t3p-dock-peek="1"]');
+              btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 21 }));
+            }""")
+            page.wait_for_timeout(220)
+            peek_info = page.evaluate("""() => {
+              const d = document.querySelector('[data-t3p-mode="dock"]');
+              return { cls: d.className, op: parseFloat(getComputedStyle(d).opacity) };
+            }""")
+            assert "is-peeking" in peek_info["cls"] and peek_info["op"] < 0.3, peek_info
+            page.evaluate("""() => {
+              const btn = document.querySelector('[data-t3p-dock-peek="1"]');
+              btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 21 }));
+            }""")
+            page.wait_for_timeout(180)
+            assert "is-peeking" not in (dock_el.get_attribute("class") or "")
+            page.click('[data-t3p-tab="context"]')
+            page.wait_for_timeout(140)
+            assert page.locator('[data-t3p-tab-view="context"] .t3p-metrics-grid .t3p-stat-card').count() == 4
             assert page.locator('.t3p-advisor').count() == 0
             assert not page.locator('[data-t3p-turnbar="1"]').is_visible(), "Turn Bar must auto-hide while Dock is open"
             # F2: Real cumulative session cache savings badge
@@ -914,10 +1236,28 @@ def main() -> int:
             page.click('[data-t3p-lab-trend-toggle="1"]')
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-tab-view="context"] [data-t3p-spark-mode="delta"]').count() == 1
+            # Verify negative delta scrub never displays "(—)"
+            page.evaluate("""() => {
+              window.__t3pTest.setChat({ context: { usedTokens: 92000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 80000, cachedInputTokens: 64000, outputTokens: 12000 } });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(100)
+            page.evaluate("""() => {
+              const hits = document.querySelectorAll('[data-t3p-tab-view="context"] [data-t3p-spark-hit]');
+              if (hits.length) hits[hits.length - 1].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+            }""")
+            page.wait_for_timeout(60)
+            neg_txt = page.locator('[data-t3p-spark-readout="1"]').inner_text()
+            assert "(-" in neg_txt and "(—)" not in neg_txt, f"Negative delta scrub broken: {neg_txt}"
+            page.evaluate("""() => {
+              const s = document.querySelector('[data-t3p-tab-view="context"] [data-t3p-spark-mode]');
+              if (s) s.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+            }""")
             page.click('[data-t3p-lab-trend-toggle="1"]')
             page.wait_for_timeout(80)
+            assert_no_arial("dock-context")
             dock_box = dock_el.bounding_box()
-            assert dock_box and dock_box["x"] > 500 and dock_box["width"] >= 360, dock_box
+            assert dock_box and dock_box["x"] > 500 and 405 <= dock_box["width"] <= 435, dock_box
             if do_shots:
                 page.screenshot(path=str(SHOT_DIR / "toolbox-light.png"))
             page.evaluate("() => window.__t3pTest.setDark(true)")
@@ -926,10 +1266,11 @@ def main() -> int:
                 page.screenshot(path=str(SHOT_DIR / "toolbox-dark.png"))
             page.evaluate("() => window.__t3pTest.setDark(false)")
 
-            # Toggle Dock <-> Centered Modal <-> Wide check
+            # Toggle Dock <-> Centered Modal <-> Wide check + visible modal × close button
             page.click('[data-t3p-dock-toggle="1"]')
             page.wait_for_timeout(180)
             assert page.locator('[data-t3p-mode="modal"]').is_visible()
+            assert page.locator('[data-t3p-modal-close="1"]').is_visible(), "Modal must include a visible × close button"
             w0 = page.locator(".t3p-modal").bounding_box()["width"]
             page.click('[data-t3p-wide-btn="1"]')
             page.wait_for_timeout(260)
@@ -942,6 +1283,9 @@ def main() -> int:
             page.click('[data-t3p-tab="snippets"]')
             page.wait_for_timeout(100)
             assert "L2/L3 派单卡" in page.locator('[data-t3p-tab-view="snippets"]').inner_text()
+            assert "交接" not in page.locator('[data-t3p-tab-view="snippets"]').inner_text()
+            assert page.locator('[data-t3p-snip-cats="1"] .t3p-chip').count() == 6
+            assert_no_arial("dock-snippets")
             page.click('[data-t3p-snip-import="1"]')
             page.wait_for_timeout(80)
             page.fill('[data-t3p-snip-io="import"] textarea', '[{"title":"SmokeCheck","body":"Verify {context_pct}"}]')
@@ -952,14 +1296,25 @@ def main() -> int:
             page.click('[data-t3p-tab="threads"]')
             page.wait_for_timeout(100)
             assert page.locator('[data-t3p-thread-pills="1"]').is_visible()
+            assert page.locator('[data-t3p-tab-view="threads"] .t3p-chips').count() == 0, "Duplicate chips row must not exist in Threads tab"
             assert "需我处理" in page.locator('[data-t3p-thread-pills="1"]').inner_text()
             assert page.locator('[data-t3p-carrier="codex"]').count() >= 1
+            assert_no_arial("dock-threads")
 
             page.click('[data-t3p-tab="radar"]')
             page.wait_for_timeout(180)
             assert page.locator('[data-t3p-selfcheck="1"]').is_visible()
             assert "WebGL2" in page.locator('[data-t3p-selfcheck="1"]').inner_text()
+            assert "/13" in page.locator('[data-t3p-selfcheck="1"]').inner_text(), "Radar self-check should show X/13 modules"
             assert page.locator('[data-t3p-repo]').count() == 2
+            radar_cards = page.evaluate("""() => [...document.querySelectorAll('[data-t3p-tab-view="radar"] .t3p-stat-card')].map(el => ({
+              bw: getComputedStyle(el).borderTopWidth,
+              br: getComputedStyle(el).borderTopLeftRadius,
+            }))""")
+            assert len(radar_cards) == 4 and all(c["bw"] == "1px" and c["br"] == "10px" for c in radar_cards), radar_cards
+            assert page.locator('[data-t3p-radar-dirty="1"]').inner_text().strip() == "仅脏"
+            assert page.locator('[data-t3p-radar-copy="1"]').inner_text().strip() == "复制"
+            assert_no_arial("dock-radar")
             # F5: One-click Git repo path copy
             page.click('[data-t3p-repo-copy="t3code-prism"]')
             page.wait_for_timeout(80)
@@ -969,12 +1324,11 @@ def main() -> int:
             assert page.locator('[data-t3p-repo]').count() == 1
             page.click('[data-t3p-radar-dirty="1"]')
 
-            # 9. Module disable + 6s Undo toast (rim, turnbar, codefold)
+            # 9. Module disable + 6s Undo toast (rim, codefold) + opt-in turnbar overlap check & clean disable
             page.click('[data-t3p-mod-btn="1"]')
             page.wait_for_timeout(80)
             for mod_key, sel in [
                 ("rim", '[data-t3p-prism-rim="1"]'),
-                ("turnbar", '[data-t3p-turnbar="1"]'),
                 ("codefold", '[data-t3p-code-bar="1"]'),
             ]:
                 page.click(f'[data-t3p-mod-toggle="{mod_key}"]')
@@ -983,19 +1337,59 @@ def main() -> int:
                 page.click(f'[data-t3p-undo="{mod_key}"]')
                 page.wait_for_timeout(120)
                 assert page.locator(sel).count() >= 1, f"{mod_key} did not restore"
+            # Opt-in Turn Bar mounts cleanly, hides while Dock is open, and clears right details card when Dock closes
+            assert page.locator('[data-t3p-turnbar="1"]').count() == 0
+            page.click('[data-t3p-mod-toggle="turnbar"]')
+            page.wait_for_timeout(140)
+            assert page.locator('[data-t3p-turnbar="1"]').count() == 1
+            assert not page.locator('[data-t3p-turnbar="1"]').is_visible(), "Turn Bar must stay hidden while Dock is open"
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(100)
+            if page.locator('[data-t3p-toolbox="1"]').count() > 0:
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(140)
+            assert page.locator('[data-t3p-toolbox="1"]').count() == 0, "Dock should be closed before Turn Bar overlap check"
+            overlap_res = page.evaluate("""async () => {
+              const card = document.createElement('div');
+              card.setAttribute('data-thread-details-card', 'mock');
+              card.style.cssText = 'position:fixed;right:0;top:40px;width:280px;height:520px;z-index:20;';
+              document.body.appendChild(card);
+              window.dispatchEvent(new Event('resize'));
+              await new Promise((r) => setTimeout(r, 260));
+              const bar = document.querySelector('[data-t3p-turnbar="1"]');
+              const tickCount = bar ? bar.querySelectorAll('.t3p-turn-tick').length : 0;
+              const visible = !!bar && !bar.hidden && getComputedStyle(bar).display !== 'none';
+              const br = bar ? bar.getBoundingClientRect() : null;
+              const cr = card.getBoundingClientRect();
+              card.remove();
+              window.dispatchEvent(new Event('resize'));
+              await new Promise((r) => setTimeout(r, 260));
+              return { visible, tickCount, barRight: br ? Math.round(br.right) : -1, cardLeft: Math.round(cr.left) };
+            }""")
+            assert overlap_res["visible"] and overlap_res["tickCount"] == 3 and overlap_res["barRight"] <= overlap_res["cardLeft"], f"Turn Bar opt-in/overlap failed: {overlap_res}"
+            page.evaluate("() => window.__t3pTest.commands['open-toolbox'].run()")
+            page.wait_for_timeout(200)
+            page.click('[data-t3p-mod-btn="1"]')
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-mod-toggle="turnbar"]')
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-turnbar="1"]').count() == 0
 
-            # 10. English mode ZERO CJK leak
+            # 10. English mode ZERO CJK leak (incl. 5th Dock Settings tab)
             page.evaluate("() => window.__t3pTest.setLang('en')")
             page.wait_for_timeout(140)
-            for tab_id in ("context", "snippets", "threads", "radar"):
+            for tab_id in ("context", "snippets", "threads", "radar", "settings"):
                 page.click(f'[data-t3p-tab="{tab_id}"]')
                 page.wait_for_timeout(140)
                 if tab_id == "context":
                     txt = page.locator(".t3p-ctx-hero").inner_text() + " " + page.locator(".t3p-metrics-grid").inner_text()
+                elif tab_id == "settings":
+                    txt = page.locator('[data-t3p-settings="1"]').inner_text()
                 else:
                     txt = page.locator(f'[data-t3p-tab-view="{tab_id}"]').inner_text()
                 assert not CJK_RE.findall(txt), f"CJK leak in English {tab_id}: {txt[:200]}"
-            modal_chrome = page.locator(".t3p-dock-head").inner_text() + " " + page.locator(".t3p-modal-foot").inner_text()
+            assert page.locator(".t3p-modal-foot").count() == 0
+            modal_chrome = page.locator(".t3p-dock-head").inner_text() + " " + page.locator(".t3p-dock-rail").inner_text()
             assert not CJK_RE.findall(modal_chrome), f"CJK leak in English modal chrome: {modal_chrome}"
 
             # 11. Settings live WebGL2 preview, 3 styles, auto-carrier tones, section reorder, config IO & 390px overflow
@@ -1011,6 +1405,29 @@ def main() -> int:
             assert page.locator('[data-t3p-set-group="workflow"]').is_visible()
             assert page.locator('[data-t3p-pop-sections="1"]').is_visible()
             assert page.locator('[data-t3p-config-io="1"]').is_visible()
+            set_txt = page.locator('[data-t3p-settings="1"]').inner_text()
+            for heading in ("01 /", "02 /", "03 /", "04 /", "05 /"):
+                assert heading in set_txt, f"Missing Swiss heading {heading} in Settings"
+            assert_no_arial("settings")
+            # Native resolution stage vial (72x165 CSS -> 144x330 @2x, no CSS scale transform)
+            stage_vial = page.evaluate("""() => {
+              const c = document.querySelector('[data-t3p-settings-preview="1"] [data-t3p-vial-canvas="hero"]');
+              const wrap = c ? c.closest('.t3p-stage-well') : null;
+              return c ? { w: c.width, h: c.height, tf: getComputedStyle(c).transform, wtf: wrap ? getComputedStyle(wrap).transform : 'none' } : null;
+            }""")
+            assert stage_vial and stage_vial["w"] >= 140 and stage_vial["h"] >= 320 and stage_vial["tf"] == "none" and stage_vial["wtf"] == "none", stage_vial
+            # Toggle global interactive prism borders off & verify zero lit elements on hover
+            pb_btn = page.locator('[data-t3p-set-prism-borders="1"]')
+            assert pb_btn.is_visible()
+            pb_btn.click()
+            page.wait_for_timeout(80)
+            pb_box = pb_btn.bounding_box()
+            assert pb_box
+            page.mouse.move(pb_box["x"] + pb_box["width"] * 0.5, pb_box["y"] + pb_box["height"] * 0.5)
+            page.wait_for_timeout(90)
+            assert page.locator('[data-t3p-prism-lit="1"]').count() == 0, "Prism borders should stay off when disabled"
+            pb_btn.click()
+            page.wait_for_timeout(80)
             # Modules drawer defaults collapsed; expands on click
             assert page.locator('[data-t3p-mods-toggle="1"]').get_attribute("aria-expanded") == "false"
             page.click('[data-t3p-mods-toggle="1"]')
@@ -1037,9 +1454,17 @@ def main() -> int:
             page.wait_for_timeout(140)
             assert page.locator('[data-t3p-vial-trigger="1"]').get_attribute("data-t3p-tone") == "platinum"
             preview_txt = page.locator('[data-t3p-settings-preview="1"]').inner_text()
-            assert "铂翠" in preview_txt and "液囊" in preview_txt, preview_txt
+            assert "铂翠" in preview_txt and "水杯" in preview_txt, preview_txt
             for raw_slug in ("platinum", "capsule", "cobalt", "standard"):
                 assert raw_slug not in preview_txt.lower(), f"Raw slug leaked in ZH Settings preview: {raw_slug}"
+            # Toggle inline toolbar telemetry strip off & back on
+            assert page.locator('[data-t3p-bar-speed="1"]').count() == 1
+            page.click('[data-t3p-set-toolbar-telem="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-bar-speed="1"]').count() == 0
+            page.click('[data-t3p-set-toolbar-telem="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-bar-speed="1"]').count() == 1
             # Re-enabling Trend in Settings restores Trend inside Popover cleanly
             page.click('[data-t3p-sec-toggle="trend"]')
             page.wait_for_timeout(80)
@@ -1050,6 +1475,107 @@ def main() -> int:
             page.wait_for_timeout(80)
             page.click('[data-t3p-sec-toggle="trend"]')
             page.wait_for_timeout(80)
+            # v0.11.0 Settings search, modified filter pill & per-setting reset dot
+            assert "已改 1" in page.locator('[data-t3p-set-modified="1"]').inner_text() or "已改" in page.locator('[data-t3p-set-modified="1"]').inner_text()
+            page.fill('[data-t3p-set-search="1"]', "银玻")
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-set-row="rimMode"]').is_visible()
+            assert page.locator('[data-t3p-set-row="vialStyle"]').count() == 0
+            page.fill('[data-t3p-set-search="1"]', "")
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-set-rim-mode="silver"]')
+            page.wait_for_timeout(80)
+            assert page.locator('.t3p-stage-composer').get_attribute("data-rim-mode") == "silver"
+            page.click('[data-t3p-set-modified="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-set-row="rimMode"]').is_visible()
+            assert page.locator('[data-t3p-set-row="vialStyle"]').count() == 0
+            page.click('[data-t3p-reset-key="rimMode"]')
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-set-modified="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('.t3p-stage-composer').get_attribute("data-rim-mode") == "prism"
+            # Multi-select toolbar metrics + min-1 guard
+            assert page.locator('[data-t3p-bar-tokens="1"]').count() == 0
+            page.click('[data-t3p-metric-pill="tokens"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-bar-tokens="1"]').count() == 1
+            page.click('[data-t3p-metric-pill="tokens"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-bar-tokens="1"]').count() == 0
+            for mid in ("speed", "ttft", "cache"):
+                page.click(f'[data-t3p-metric-pill="{mid}"]')
+            page.wait_for_timeout(60)
+            page.click('[data-t3p-metric-pill="context"]')
+            page.wait_for_timeout(80)
+            assert "is-active" in (page.locator('[data-t3p-metric-pill="context"]').get_attribute("class") or ""), "Min-1 metric guard failed"
+            assert "至少保留 1 项" in page.locator('[data-t3p-toast="1"]').inner_text()
+            for mid in ("speed", "ttft", "cache"):
+                page.click(f'[data-t3p-metric-pill="{mid}"]')
+            page.wait_for_timeout(60)
+            # Standalone speed card opt-in toggle
+            page.click('[data-t3p-set-speed-card="1"]')
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-bar-speed="1"]')
+            page.wait_for_timeout(140)
+            assert page.locator('[data-t3p-speed-card="1"]').is_visible()
+            assert_no_arial("speed-card")
+            page.click('[data-t3p-speed-close="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-speed-card="1"]').count() == 0
+            page.click('[data-t3p-set-speed-card="1"]')
+            page.wait_for_timeout(60)
+            # Optional read-only quota summary row (A4, default OFF)
+            page.click('[data-t3p-set-quota-row="1"]')
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(140)
+            quota_row = page.locator('[data-t3p-pop-quota="1"]')
+            assert quota_row.is_visible()
+            qt = quota_row.inner_text()
+            assert "Antigravity" in qt and "12%" in qt, qt
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-set-quota-row="1"]')
+            page.wait_for_timeout(60)
+            # Scene presets (Focus / Eco / Ultra)
+            page.click('[data-t3p-preset="focus"]')
+            page.wait_for_timeout(80)
+            assert page.locator('.t3p-stage-composer').get_attribute("data-rim-mode") == "silver"
+            page.click('[data-t3p-preset="eco"]')
+            page.wait_for_timeout(80)
+            assert page.locator('.t3p-stage-composer').get_attribute("data-rim-mode") == "off"
+            page.click('[data-t3p-preset="ultra"]')
+            page.wait_for_timeout(80)
+            assert page.locator('.t3p-stage-composer').get_attribute("data-rim-mode") == "prism"
+            # Configurable guard threshold (fresh threadKey so Step 4 dismiss does not mask it)
+            page.evaluate("""() => {
+              window.__t3pTest.setChat({ threadKey: 'local:th-guard', context: { usedTokens: 152000, maxTokens: 200000, autoCompactThreshold: 190000, inputTokens: 140000, cachedInputTokens: 90000, outputTokens: 12000 } });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-guard-banner="1"]').count() == 0
+            page.click('[data-t3p-set-guard-th="75"]')
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-guard-banner="1"]').is_visible(), "Guard banner must appear at 76% when threshold is 75"
+            page.click('[data-t3p-set-guard-th="90"]')
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-guard-banner="1"]').count() == 0
+            page.evaluate("""() => {
+              window.__t3pTest.setChat({ threadKey: 'local:th-guard', context: { usedTokens: 192000, maxTokens: 200000, autoCompactThreshold: 195000, inputTokens: 170000, cachedInputTokens: 90000, outputTokens: 22000 } });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-guard-banner="1"]').is_visible()
+            page.click('[data-t3p-set-guard-th="off"]')
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-guard-banner="1"]').count() == 0, "Guard banner must hide when threshold is off"
+            page.click('[data-t3p-set-guard-th="85"]')
+            page.evaluate("""() => {
+              window.__t3pTest.setChat({ threadKey: 'local:th-1', context: { usedTokens: 132000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 118000, cachedInputTokens: 94400, outputTokens: 13918 } });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(120)
             page.evaluate("""() => {
               const sh = document.querySelector('.mock-shell');
               if (sh) sh.style.display = 'none';
@@ -1070,8 +1596,47 @@ def main() -> int:
             }""")
             page.click('[data-t3p-cfg-reset="1"]')
             page.wait_for_timeout(120)
+            # Cut-Crystal Effort Slider (28px host-aligned track) + compact Dock Settings stage (120x276 @2x)
+            page.evaluate("""() => {
+              window.__t3pTest.showSettings(false);
+              window.__t3pTest.setDark(true);
+              window.__t3pTest.showEffort(true);
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(180)
+            assert page.locator('[data-t3p-effort-slider="1"]').is_visible()
+            assert page.locator('[data-t3p-effort-slider="1"] .t3p-effort-label').count() == 4
+            eff_track_box = page.locator('.t3p-effort-track').bounding_box()
+            assert eff_track_box and abs(eff_track_box["width"] - 28) <= 0.5, f"Expected 28px effort track, got: {eff_track_box}"
+            page.click('[data-t3p-effort-step="high"]')
+            page.wait_for_timeout(120)
+            assert page.evaluate("() => window.__t3pEffortIdx") == 2
+            assert_no_arial("effort-slider")
+            page.click('[data-t3p-header-trigger="1"]')
+            page.wait_for_timeout(180)
+            page.click('[data-t3p-tab="settings"]')
+            page.wait_for_timeout(260)
+            dock_stage = page.evaluate("""() => {
+              const c = document.querySelector('[data-t3p-mode="dock"] [data-t3p-settings-preview="1"] [data-t3p-vial-canvas="hero"]');
+              return c ? { w: c.width, h: c.height } : null;
+            }""")
+            assert dock_stage and dock_stage["w"] == 120 and dock_stage["h"] == 276, f"Expected compact Dock stage 120x276 @2x, got: {dock_stage}"
+            if do_shots:
+                page.screenshot(path=str(SHOT_DIR / "effort-dock-settings.png"))
+            # Disabling effortSlider cleanly unregisters composer.effort slot; re-enabling restores it
+            page.click('[data-t3p-mods-toggle="1"]')
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-set-mod="effortSlider"]')
+            page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-effort-slider="1"]').count() == 0, "effortSlider did not unregister composer.effort"
+            page.click('[data-t3p-set-mod="effortSlider"]')
+            page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-effort-slider="1"]').count() == 1, "effortSlider did not re-register composer.effort"
+            page.click('[data-t3p-dock-close="1"]')
+            page.evaluate("() => { window.__t3pTest.showEffort(false); window.__t3pTest.showSettings(true); window.__t3pTest.flush(); }")
+            page.wait_for_timeout(120)
             page.evaluate("() => window.__t3pTest.setDark(false)")
-            for st in ("tube", "ring", "capsule"):
+            for st in ("capsule", "ring", "tube"):
                 page.click(f'[data-t3p-set-style="{st}"]')
                 page.wait_for_timeout(80)
                 assert page.locator('[data-t3p-vial-trigger="1"]').get_attribute("data-t3p-style") == st
@@ -1081,8 +1646,19 @@ def main() -> int:
 
             page.set_viewport_size({"width": 390, "height": 740})
             page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-bar-speed="1"]').count() == 0 and page.locator('[data-t3p-bar-cache="1"]').count() == 0, "Inline telemetry chips must collapse at 390px"
+            assert page.locator('[data-t3p-vial-trigger="1"]').is_visible()
             ov = page.evaluate("() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })")
             assert ov["sw"] <= ov["iw"] + 1, f"390px overflow: {ov}"
+            page.evaluate("() => window.__t3pTest.showSettings(false)")
+            page.wait_for_timeout(80)
+            page.click('[data-t3p-vial-trigger="1"]')
+            page.wait_for_timeout(180)
+            narrow_pop = page.locator('[data-t3p-popover="1"]').bounding_box()
+            assert page.locator('[data-t3p-popover="1"]').get_attribute("data-t3p-card-mode") == "bar", "Narrow 390px viewport must auto-switch popover to bar mode"
+            assert narrow_pop and narrow_pop["height"] <= 360 and narrow_pop["x"] >= 0 and narrow_pop["x"] + narrow_pop["width"] <= 391, narrow_pop
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(80)
 
             # 12. 5-state WebGL2 jewel-glass showcase (Light & Dark rows)
             if do_shots:
@@ -1160,7 +1736,7 @@ def main() -> int:
                 sp.close()
 
             assert not console_errors, f"Console errors: {console_errors}"
-            print("ALL_PRISM_080_UI_E2E_OK")
+            print("ALL_PRISM_0111_UI_E2E_OK")
         finally:
             browser.close()
     return 0

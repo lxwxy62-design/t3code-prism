@@ -1,13 +1,13 @@
 # T3 Prism (`t3code-prism`)
 
-Clean-room **MIT-licensed** optical, industrial-telemetry, and multi-agent workflow suite (`v0.8.0`) for **T3 Code Extensions** (`apiVersion 11`), inspired by `Obsidian Prism` — strictly independent from `t3code-quota-panel` with zero global theme hijacking.
+Clean-room **MIT-licensed** optical, telemetry, and multi-agent workflow suite (`v0.11.1`) for **T3 Code Extensions** (`apiVersion 11`), inspired by `Obsidian Prism` — strictly independent from `t3code-quota-panel` with zero global theme hijacking.
 
-## Highlights (`v0.8.0`)
+## Highlights (`v0.11.1`)
 
-- **Whitespace Rhythm Refactor (`S1–S3`)**: Borderless Prism Dock hero (eliminating 3-layer box nesting), generous `14–16px` section cadence, `56px` trend sparkline, single-divider `408px` Optical Console with `92×204px` pedestal vial bay, and Settings split into 2 calm grouped cards (`Appearance & Optics` + `Workflow & Automation`).
-- **Zero-Clutter Power Features (`F1–F5`)**: Interactive sparkline scrub crosshair with live `Turn · Tokens (±Delta)` readout, real cumulative session cache-savings indicator, click-to-expand Draft Vault v2 preview for comparing `v1 / v2 / v3`, keyboard `↑ ↓ + Enter` navigation in Quick Snippets and Dock Snippets, and one-click Git repository path copy in System Radar.
-- **Monochromatic Optical Craft**: 7-column vertical liquid-gradient optical swatch rail (frosted prism icon for `Auto`), pure monochromatic `cobalt` composer rim, zero-overlap console anchored above the composer, auto-hiding `Turn Bar`, neutral crystal-quartz rims, translucent subsurface meniscus, and light-mode colored refractive caustics.
-- **Retained Full Feature Suite**: 4-layer TTFT/TPS rate-quality filter, Cache Break detection, compaction calibration, fallback model windows, route shift, Draft Vault v2, multi-agent snippets, Thread Radar, System Radar self-check, right `38px` vertical icon-rail Dock, and optional read-only `t3x:carrier-pulse` bridge.
+- **Balanced Host Proportions (`v0.11.1`)**: `15×21px` frameless crystal cup (`22×7` capsule / `16px` ring) and `28px` inline telemetry strip aligned with the host send button (`12.5px` values, `11px` labels); `30×30px / 17px` header `△` trigger; `448px` (`336px` bar) Big Card with `25px` hero `%`, `14px` KPIs, and `6px` spectrum bar; `28px` host-aligned Cut-Crystal Effort Slider; `420px` default Dock with compact `60×138px` Settings stage (`72×165px` in standalone Settings); `38×21px` switches, `20×20px` reset dots, and an `11px` readable font floor.
+- **Unified Control Center (`v0.11.0`)**: Searchable 5th **Settings** tab in the `44px` Dock rail (direct jump via Big Card `⚙`, `Shift+Click` resets section order) with `Modified N` filter, per-setting `↺` reset, and header `👁` hold-to-peek transparency; multi-select bar metrics + opt-in standalone **Speed Card**; `280ms` long-press drag-to-reorder sections (`Esc` cancels); `Prism / Silver / Off` composer rim; configurable Guard threshold (`75/80/85/90/Off`); `Ultra / Focus / Eco` presets; opt-in read-only quota row (default off); and toggleable `composer.effort` Cut-Crystal Slider (13 modules total).
+- **1:1 Dual-Entry Flow (`v0.10.0`)**: Top-right `△` opens Prism Dock directly with titlebar-safe clearance; bottom-right crystal cup opens the Big Card directly with zero hover tooltip; explicit visible `×` close buttons everywhere; `turnbar` defaults off.
+- **Core Foundation**: Interactive cursor-tracked optical prism borders (`0fps` idle), Four Zeros monochrome baseline, 4-layer burst/MAD rate filtering, cache-break detection, compaction calibration, Draft Vault v2, multi-agent snippets, Thread Radar, and read-only System Radar (MCP names/flags only, zero secrets).
 
 ## Verification
 

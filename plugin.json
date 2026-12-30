@@ -2,8 +2,8 @@
   "id": "t3-prism",
   "apiVersion": 11,
   "name": "T3 棱镜工具箱",
-  "version": "0.8.0",
-  "description": "画廊级黑曜石/暖陶 WebGL2 宝石玻璃上下文瓶（舒展留白·单线控制台·无框抽屉·分组设置·7 列晶石片·曲线滑读·缓存已省·草稿展开·键盘选指令·一键复制仓路径）。独立于额度面板。",
+  "version": "0.11.1",
+  "description": "对标 Obsidian Prism 统一控制中心：15×21 去框透明水杯与 28px 齐高底栏、大卡片清晰读数与 280ms 排序、420px 抽屉第 5 栏可搜索「设置」+ 紧凑预览舞台与 👁 透视、炫彩/银玻光边、28px 推理滑块。",
   "author": "Lim nuli",
   "repository": "https://github.com/lxwxy62-design/t3code-prism",
   "license": "MIT",
@@ -16,7 +16,7 @@
   "locales": {
     "en": {
       "name": "T3 Prism",
-      "description": "Gallery-grade WebGL2 jewel-glass context vial (airy whitespace, 1-divider console, borderless Dock hero, grouped Settings, 7-column swatch rail, sparkline scrub, cache savings, expandable Vault v2, keyboard snippets & repo path copy). Independent of quota panels."
+      "description": "Obsidian Prism unified control center: 15x21 frameless cup & 28px bar aligned with send button, enlarged Big Card KPIs, 420px Dock with searchable Settings & compact preview stage, silver/prism rim, and 28px crystal effort slider."
     }
   }
 }

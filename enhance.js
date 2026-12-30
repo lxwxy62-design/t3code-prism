@@ -1,6 +1,6 @@
-// T3 Prism v0.7.1 — Clean-room MIT micro-enhancements (zero global theme hijacking).
-// Smooth caret, 5-step CSS.highlights ink feathering, smart Turn Bar, selection mini-bar,
-// streaming focus guard + debounced draft persist, sticky long-code folding & invisible soft-budget draft pill.
+// T3 Prism v0.11.0 — Clean-room MIT micro-enhancements (zero global theme hijacking).
+// Interactive optical prism border engine, smooth caret, 5-step CSS.highlights ink feathering,
+// smart Turn Bar, selection mini-bar, streaming focus guard, sticky long-code folding & inside-composer soft-budget pill.
 
 const T3P_EDITOR_SEL = '[data-testid="composer-editor"], .composer-tiptap, .mock-textarea, [data-chat-composer-main-surface="true"] [contenteditable="true"]';
 const T3P_CONV_SEL = '[data-workspace-area="conversation"], .messages-timeline-scroll, .mock-shell';
@@ -290,6 +290,7 @@ function t3pCreateTurnBar(options) {
 
   let disposed = false;
   let mo = null;
+  let ro = null;
   let timer = 0;
   let nodes = [];
   let activeIdx = -1;
@@ -297,7 +298,29 @@ function t3pCreateTurnBar(options) {
   let hiddenByOverlay = false;
 
   const updateOffset = () => {
-    nav.style.right = Math.max(10, dockOffsetPx) + "px";
+    let rightPx = Math.max(10, dockOffsetPx);
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (vw > 0) {
+      const conv = document.querySelector(T3P_CONV_SEL);
+      if (conv && conv.getBoundingClientRect) {
+        const cr = conv.getBoundingClientRect();
+        if (cr.width > 120 && cr.right > 0 && cr.right <= vw + 2) {
+          const convGap = Math.round(vw - cr.right) + 10;
+          rightPx = Math.max(rightPx, convGap);
+        }
+      }
+      const panels = document.querySelectorAll('[data-thread-details-card], [data-t3x-quota-slot="details"]');
+      for (const panel of panels) {
+        if (!panel || !panel.getBoundingClientRect) continue;
+        const rr = panel.getBoundingClientRect();
+        if (rr.width > 40 && rr.height > 40 && rr.right >= vw - 48 && rr.left > vw * 0.45) {
+          const cardGap = Math.round(vw - rr.left) + 10;
+          rightPx = Math.max(rightPx, cardGap);
+        }
+      }
+      rightPx = Math.min(rightPx, Math.max(10, vw - 40));
+    }
+    nav.style.right = rightPx + "px";
   };
 
   const renderTicks = () => {
@@ -368,6 +391,12 @@ function t3pCreateTurnBar(options) {
     mo = new MutationObserver(schedule);
     mo.observe(document.body, { childList: true, subtree: true });
   }
+  if (typeof ResizeObserver === "function") {
+    ro = new ResizeObserver(schedule);
+    ro.observe(document.body);
+    const convInit = document.querySelector(T3P_CONV_SEL);
+    if (convInit) ro.observe(convInit);
+  }
   window.addEventListener("scroll", schedule, { capture: true, passive: true });
   window.addEventListener("resize", schedule, { passive: true });
   renderTicks();
@@ -394,6 +423,7 @@ function t3pCreateTurnBar(options) {
       disposed = true;
       if (timer) window.clearTimeout(timer);
       if (mo) mo.disconnect();
+      if (ro) ro.disconnect();
       window.removeEventListener("scroll", schedule, { capture: true });
       window.removeEventListener("resize", schedule);
       nav.remove();
@@ -441,8 +471,21 @@ function t3pCreateSelectionBar(options) {
     }
   };
 
-  const checkSelection = () => {
+  const checkSelection = (ev) => {
     if (disposed) return;
+    if (
+      ev &&
+      ev.target &&
+      ev.target.closest &&
+      ev.target.closest('[data-t3p-vial-trigger="1"], [data-t3p-quick-snip-btn="1"], [data-t3p-popover="1"], [data-t3p-quick-snips="1"], .t3p-dock, .t3p-modal')
+    ) {
+      hide();
+      return;
+    }
+    if (document.querySelector('[data-t3p-popover="1"], [data-t3p-quick-snips="1"], .t3p-backdrop')) {
+      hide();
+      return;
+    }
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) {
       hide();
@@ -481,6 +524,10 @@ function t3pCreateSelectionBar(options) {
 
   const onMouseDown = (ev) => {
     if (bar.contains(ev.target)) return;
+    if (ev.target && ev.target.closest && ev.target.closest('[data-t3p-vial-trigger="1"], [data-t3p-quick-snip-btn="1"]')) {
+      hide();
+      return;
+    }
     hide();
   };
   const onKeyDown = (ev) => {
@@ -690,7 +737,7 @@ function t3pCreateDraftBadge(options) {
   };
 
   const render = () => {
-    if (disposed || document.hidden) {
+    if (disposed || document.hidden || document.querySelector('[data-t3p-popover="1"], [data-t3p-quick-snips="1"], .t3p-backdrop')) {
       pill.hidden = true;
       return;
     }
@@ -727,8 +774,8 @@ function t3pCreateDraftBadge(options) {
     }
     pill.className = `t3p-draft-pill t3p-mono t3p-num is-${tier}`;
     pill.textContent = `~${draftEstTokens} tok · ${capLabel}`;
-    pill.style.left = Math.round(Math.max(8, rect.right - 122)) + "px";
-    pill.style.top = Math.round(Math.max(8, rect.top - 24)) + "px";
+    pill.style.left = Math.round(Math.max(rect.left + 12, rect.right - 122)) + "px";
+    pill.style.top = Math.round(Math.max(8, rect.top - 10)) + "px";
     pill.hidden = false;
   };
 
@@ -758,6 +805,228 @@ function t3pCreateDraftBadge(options) {
       window.removeEventListener("scroll", schedule, { capture: true });
       window.removeEventListener("resize", schedule);
       pill.remove();
+    },
+  };
+}
+
+// ---------- V7: Global Interactive Optical Prism Border Engine (0fps idle) ----------
+const T3P_PRISM_INTERACTIVE_SEL =
+  ".t3p-btn, .t3p-icon-btn, .t3p-header-trigger, .t3p-chip, .t3p-summary-pill, .t3p-seg-btn, " +
+  ".t3p-snip-card, .t3p-thread-row, .t3p-repo-row, .t3p-vault-item, .t3p-stat-card, " +
+  ".t3p-set-card, .t3p-swatch-tile, .t3p-qs-item, .t3p-kpi-cell, .t3p-fold-card, " +
+  ".t3p-code-btn, .t3p-sel-btn";
+
+function t3pCreatePrismBorderEngine() {
+  let enabled = true;
+  let sensitivity = "normal";
+  let intensity = "standard";
+  let disposed = false;
+  let raf = 0;
+  let ptrX = -9999;
+  let ptrY = -9999;
+  const lit = new Set();
+  const pressTimers = new Map();
+
+  const reduced = () => {
+    try {
+      return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch {
+      return false;
+    }
+  };
+
+  const clearEl = (el) => {
+    if (!el) return;
+    el.removeAttribute("data-t3p-prism-lit");
+    el.style.removeProperty("--t3p-mx");
+    el.style.removeProperty("--t3p-my");
+    el.style.removeProperty("--t3p-prox");
+  };
+
+  const clearAll = () => {
+    if (raf) {
+      window.cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    for (const el of lit) clearEl(el);
+    lit.clear();
+  };
+
+  const scaleOf = () => {
+    const s = sensitivity === "soft" ? 0.65 : 1.0;
+    const i = intensity === "soft" ? 0.68 : intensity === "vivid" ? 1.28 : 1.0;
+    return s * i;
+  };
+
+  const frame = () => {
+    raf = 0;
+    if (disposed || document.hidden || !enabled || sensitivity === "static" || reduced() || ptrX < -1000) {
+      clearAll();
+      return;
+    }
+    const maxDist = 115;
+    const mult = scaleOf();
+    const nextLit = new Set();
+    const nodes = document.querySelectorAll(T3P_PRISM_INTERACTIVE_SEL);
+
+    for (let k = 0; k < nodes.length; k += 1) {
+      const el = nodes[k];
+      if (!el || el.hidden || el.offsetParent === null) {
+        if (lit.has(el)) clearEl(el);
+        continue;
+      }
+      const r = el.getBoundingClientRect();
+      if (r.width < 12 || r.height < 12) continue;
+      const dx = ptrX < r.left ? r.left - ptrX : ptrX > r.right ? ptrX - r.right : 0;
+      const dy = ptrY < r.top ? r.top - ptrY : ptrY > r.bottom ? ptrY - r.bottom : 0;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxDist) continue;
+      const inside = dist <= 0.5;
+      const prox = Math.min(1, (inside ? 1 : Math.pow(1 - dist / maxDist, 2.0)) * mult);
+      if (prox <= 0.02) continue;
+      el.setAttribute("data-t3p-prism-lit", "1");
+      el.style.setProperty("--t3p-mx", (ptrX - r.left).toFixed(1) + "px");
+      el.style.setProperty("--t3p-my", (ptrY - r.top).toFixed(1) + "px");
+      el.style.setProperty("--t3p-prox", prox.toFixed(3));
+      nextLit.add(el);
+    }
+
+    for (const prev of lit) {
+      if (!nextLit.has(prev)) clearEl(prev);
+    }
+    lit.clear();
+    for (const n of nextLit) lit.add(n);
+  };
+
+  const schedule = () => {
+    if (disposed || raf || !enabled || sensitivity === "static" || reduced()) return;
+    raf = window.requestAnimationFrame(frame);
+  };
+
+  const onMove = (ev) => {
+    ptrX = ev.clientX;
+    ptrY = ev.clientY;
+    schedule();
+  };
+
+  const onLeave = () => {
+    ptrX = -9999;
+    ptrY = -9999;
+    clearAll();
+  };
+
+  const onDown = (ev) => {
+    if (disposed || !enabled || sensitivity === "static" || reduced()) return;
+    const t = ev.target && ev.target.closest ? ev.target.closest(T3P_PRISM_INTERACTIVE_SEL) : null;
+    if (!t) return;
+    const r = t.getBoundingClientRect();
+    t.style.setProperty("--t3p-px", (ev.clientX - r.left).toFixed(1) + "px");
+    t.style.setProperty("--t3p-py", (ev.clientY - r.top).toFixed(1) + "px");
+    t.setAttribute("data-t3p-prism-press", "1");
+    const prevT = pressTimers.get(t);
+    if (prevT) window.clearTimeout(prevT);
+    const tid = window.setTimeout(() => {
+      pressTimers.delete(t);
+      t.removeAttribute("data-t3p-prism-press");
+    }, 180);
+    pressTimers.set(t, tid);
+  };
+
+  const onVis = () => {
+    if (document.hidden) clearAll();
+  };
+
+  window.addEventListener("pointermove", onMove, { passive: true });
+  window.addEventListener("pointerleave", onLeave, { passive: true });
+  window.addEventListener("pointerdown", onDown, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", onVis);
+
+  return {
+    updateState(next) {
+      if (!next) return;
+      if (typeof next.enabled === "boolean") enabled = next.enabled;
+      if (next.sensitivity) sensitivity = next.sensitivity;
+      if (next.intensity) intensity = next.intensity;
+      if (!enabled || sensitivity === "static" || reduced()) clearAll();
+      else if (ptrX > -1000) schedule();
+    },
+    dispose() {
+      disposed = true;
+      clearAll();
+      for (const [el, tid] of pressTimers.entries()) {
+        window.clearTimeout(tid);
+        el.removeAttribute("data-t3p-prism-press");
+      }
+      pressTimers.clear();
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("pointerdown", onDown, { capture: true });
+      document.removeEventListener("visibilitychange", onVis);
+    },
+  };
+}
+
+// ---------- V8: Subtle Streaming Conversation Aura (0fps idle) ----------
+function t3pCreateStreamAura(options) {
+  const el = document.createElement("div");
+  el.className = "t3p-stream-aura";
+  el.setAttribute("data-t3p-stream-aura", "1");
+  el.setAttribute("aria-hidden", "true");
+  el.style.display = "none";
+  document.body.appendChild(el);
+
+  let disposed = false;
+  let state = { working: false, isDark: true, accentTone: "cobalt", intensity: "standard", sensitivity: "normal" };
+  const reduced = () => {
+    try { return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch { return false; }
+  };
+
+  const getComp = () => {
+    if (options && typeof options.getComposer === "function") {
+      const c = options.getComposer();
+      if (c && c.isConnected) return c;
+    }
+    return document.querySelector('[data-chat-composer-main-surface="true"], .mock-composer');
+  };
+
+  const sync = () => {
+    if (disposed || document.hidden || !state.working || state.sensitivity === "static" || reduced()) {
+      el.style.display = "none";
+      return;
+    }
+    const comp = getComp();
+    if (!comp || !comp.getBoundingClientRect) {
+      el.style.display = "none";
+      return;
+    }
+    const r = comp.getBoundingClientRect();
+    if (r.width < 60 || r.height < 24) {
+      el.style.display = "none";
+      return;
+    }
+    el.setAttribute("data-t3p-tone", state.accentTone || "cobalt");
+    el.setAttribute("data-intensity", state.intensity || "standard");
+    el.style.left = Math.round(r.left) + "px";
+    el.style.top = Math.round(Math.max(0, r.top - 36)) + "px";
+    el.style.width = Math.round(r.width) + "px";
+    el.style.display = "block";
+  };
+
+  window.addEventListener("resize", sync, { passive: true });
+  window.addEventListener("scroll", sync, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", sync);
+
+  return {
+    updateState(next) {
+      state = { ...state, ...(next || {}) };
+      sync();
+    },
+    dispose() {
+      disposed = true;
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("scroll", sync, { capture: true });
+      document.removeEventListener("visibilitychange", sync);
+      el.remove();
     },
   };
 }

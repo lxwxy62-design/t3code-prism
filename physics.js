@@ -1,5 +1,5 @@
-// T3 Prism v0.5.0 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
-// compaction/route calibration, model fallback windows, multi-agent snippets & Draft Vault v2.
+// T3 Prism v0.11.0 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
+// configurable guard threshold, compaction/route calibration, multi-agent snippets & Draft Vault v2.
 // Clean-room MIT implementation. Loaded before shader.js, enhance.js, vial.js, toolbox.js, and web.js in strict mode.
 // Zero browser globals required so Node unit tests can evaluate this file directly via node:vm.
 
@@ -20,20 +20,6 @@ const T3P_DEFAULT_SNIPPETS = [
     bodyZh: "/compact",
     bodyEn: "/compact",
     replaceAll: true,
-    builtin: true,
-  },
-  {
-    id: "handoff",
-    category: "context",
-    budgetTok: 500,
-    titleZh: "生成交接卡",
-    titleEn: "Handoff",
-    descZh: "整理已完成项、改动路径、验证证据与下一步（当前 {context_pct}）",
-    descEn: "Summarize progress, changed paths, proof, and next steps ({context_pct})",
-    bodyZh:
-      "请整理一份简洁准确的交接摘要（当前上下文约 {context_pct}，{used_tokens}/{max_tokens}）：\n1. 已完成项与改动文件路径\n2. 已运行验证与真实结果\n3. 风险/阻塞与尚未完成步骤\n4. 下一步可直接执行的精确指令",
-    bodyEn:
-      "Please write a concise, accurate handoff summary (context ~{context_pct}, {used_tokens}/{max_tokens}):\n1. Completed items and changed file paths\n2. Verification commands run and exact results\n3. Risks, blockers, and remaining work\n4. Exact next step ready to execute immediately",
     builtin: true,
   },
   {
@@ -138,6 +124,14 @@ function t3pFmtTok(n) {
   return String(Math.round(num));
 }
 
+function t3pFmtSignedTok(n) {
+  const num = t3pFinite(n);
+  if (num === null) return "—";
+  if (num === 0) return "0";
+  const sign = num > 0 ? "+" : "-";
+  return sign + t3pFmtTok(Math.abs(num));
+}
+
 function t3pFmtPct(n) {
   const num = t3pFinite(n);
   if (num === null) return "—";
@@ -150,6 +144,9 @@ function t3pFormatScaleTick(tokens) {
   if (num >= 1_000_000) {
     const m = num / 1_000_000;
     return `${Number.isInteger(m) ? m : m.toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (num >= 10_000) {
+    return `${Math.round(num / 1000)}k`;
   }
   if (num >= 1_000) {
     const k = Math.round(num / 100) / 10;
@@ -168,6 +165,11 @@ function t3pFmtRate(tps, bare = false) {
 function t3pFmtSec(sec) {
   const num = t3pFinite(sec);
   if (num === null || num < 0) return "—";
+  if (num >= 60) {
+    const mins = Math.floor(num / 60);
+    const rem = Math.round(num % 60);
+    return rem === 60 ? `${mins + 1}m0s` : `${mins}m${rem}s`;
+  }
   return num < 10 ? num.toFixed(2) + "s" : num.toFixed(1) + "s";
 }
 
@@ -308,16 +310,26 @@ function t3pCreateSpeedTracker() {
         latestSavedTokens: null,
         uncachedRecompute: null,
         rounds: 0,
+        lastModel: "",
       });
     }
     return byThread.get(key);
   }
 
-  function observe({ threadKey, working, context, nowMs }) {
+  function observe({ threadKey, working, context, model, nowMs }) {
     const key = threadKey || "__global__";
     const s = getOrInit(key);
     const now = t3pFinite(nowMs) !== null ? nowMs : Date.now();
     const isWork = Boolean(working);
+    const modelStr = typeof model === "string" ? model.trim() : "";
+    if (modelStr) {
+      if (s.lastModel && s.lastModel !== modelStr) {
+        s.latestBreak = null;
+        s.prevCache = null;
+        s.healthyCacheStreak = 0;
+      }
+      s.lastModel = modelStr;
+    }
     const outTok = t3pFinite(context?.outputTokens);
     const usedTok = t3pFinite(context?.usedTokens);
     const inTok = t3pFinite(context?.inputTokens);
@@ -346,12 +358,17 @@ function t3pCreateSpeedTracker() {
               severity: hit < 45 ? 2 : 1,
               at: now,
             };
+          } else if (hit >= 75) {
+            s.healthyCacheStreak += 1;
+            s.latestBreak = null;
           } else if (hit >= 65) {
             s.healthyCacheStreak += 1;
             if (s.healthyCacheStreak >= 2) s.latestBreak = null;
           } else {
             s.healthyCacheStreak = 0;
           }
+        } else if (hit >= 75) {
+          s.latestBreak = null;
         }
         s.prevCache = { input: Math.round(inTok), cached: Math.round(clampedCached), hitPct: hit };
         s.latestCacheHitPct = hit;
@@ -379,7 +396,9 @@ function t3pCreateSpeedTracker() {
       const dUsed = usedTok !== null ? usedTok - s.startUsed : 0;
       const growth = dOut > 0 ? dOut : dUsed > 0 ? dUsed : 0;
       if (growth > 0 && s.ttftSec === null && elapsedSec >= 0.05) {
-        s.ttftSec = Number(t3pClamp(elapsedSec, 0.05, 120).toFixed(2));
+        if ((dOut > 0 && elapsedSec <= 60) || (dOut <= 0 && elapsedSec <= 30)) {
+          s.ttftSec = Number(t3pClamp(elapsedSec, 0.05, 60).toFixed(2));
+        }
       }
       if (dOut >= 1 && elapsedSec >= 0.15) {
         const genSec = Math.max(0.25, elapsedSec - (s.ttftSec !== null ? Math.min(s.ttftSec, elapsedSec * 0.85) : 0));
@@ -586,10 +605,16 @@ function t3pComputeContextMetrics(context, history, draftText, opts) {
     }
   }
 
+  const rawGuardTh = opts && Object.prototype.hasOwnProperty.call(opts, "guardThreshold") ? opts.guardThreshold : 85;
+  const guardOff = rawGuardTh === "off" || rawGuardTh === false || rawGuardTh === null;
+  const thNum = guardOff ? null : t3pClamp(Number(rawGuardTh) || 85, 50, 99);
   const fill = pct !== null ? t3pClamp(pct / 100, 0, 1) : 0;
   const nearCompact = compactPct !== null && pct !== null && pct >= compactPct - 6;
   const shouldGuard = Boolean(
-    hasData && pct !== null && (pct >= 88 || (compactPct !== null && pct >= compactPct - 2))
+    !guardOff &&
+      hasData &&
+      pct !== null &&
+      ((thNum !== null && pct >= thNum) || (compactPct !== null && pct >= compactPct - 2))
   );
 
   let tone = "idle";
@@ -655,6 +680,7 @@ function t3pComputeContextMetrics(context, history, draftText, opts) {
     draftFill,
     critical,
     shouldGuard,
+    guardThreshold: thNum,
     compactAt: compactAt !== null ? Math.round(compactAt) : null,
     compactPct,
     tokensToCompact,
@@ -710,8 +736,8 @@ function t3pAdviseContext(metrics, speed, routeInfo, carrierPulse, activeCarrier
       level: "danger",
       dualRisk: true,
       text: say(
-        `双风险：上下文将满且当前仅余 ${activeInfo.remPct}%，建议交接至 ${alt.label}（余 ${alt.remPct}%）`,
-        `Dual risk: context full & ${activeInfo.remPct}% left — hand off to ${alt.label} (${alt.remPct}%)`
+        `双风险：上下文将满且当前余量 ${activeInfo.remPct}%，建议优先切换至 ${alt.label}（余 ${alt.remPct}%）`,
+        `Dual risk: context full & ${activeInfo.remPct}% left — switch to ${alt.label} (${alt.remPct}%)`
       ),
     };
   }
@@ -720,7 +746,7 @@ function t3pAdviseContext(metrics, speed, routeInfo, carrierPulse, activeCarrier
       level: "danger",
       text: metrics.tokensToCompact !== null && metrics.tokensToCompact > 0
         ? say(`逼近压缩线（约剩 ${t3pFmtTok(metrics.tokensToCompact)}），建议先备份并压缩`, `Near compact (${t3pFmtTok(metrics.tokensToCompact)} left) — back up & compact`)
-        : say("已近上下文上限，建议压缩或生成交接卡", "Near context cap — compact or write a handoff card"),
+        : say("已近上下文上限，建议先备份草稿再压缩", "Near context cap — back up draft and compact"),
     };
   }
   if (speed && speed.latestBreak) {
@@ -740,6 +766,12 @@ function t3pAdviseContext(metrics, speed, routeInfo, carrierPulse, activeCarrier
         `会话内已切换引擎：${routeInfo.lastSwitch.from} → ${routeInfo.lastSwitch.to}`,
         `Engine switched mid-thread: ${routeInfo.lastSwitch.from} → ${routeInfo.lastSwitch.to}`
       ),
+    };
+  }
+  if (metrics.estTurnsLeft !== null && metrics.estTurnsLeft === 0) {
+    return {
+      level: "warn",
+      text: say("余量不足 1 轮，建议先压缩或精简输出", "<1 turn left at current pace — compact or keep tight"),
     };
   }
   if (metrics.estTurnsLeft !== null && metrics.estTurnsLeft <= 4) {

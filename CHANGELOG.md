@@ -1,5 +1,46 @@
 # Changelog
 
+## v0.11.1 (2026-12-30)
+
+- **Proportion & Typography Polish**:
+  - Enlarged the frameless bottom-right transparent crystal cup to `15×21px` (`22×7px` capsule, `16×16px` ring) and aligned the entire inline telemetry strip to `28px` matching the host send button (`12.5px` values, `11px` labels).
+  - Upgraded the top-right `△` Dock trigger to `30×30px` (`17px` icon), widened the Big Card to `448px` (`336px` bar mode) with `25px` hero percentage, `14px` KPI values, and `6px` spectrum bar, and tightened the bottom action bar to `26px`.
+  - Aligned the Cut-Crystal Effort Slider (`composer.effort`) to T3 host native `28px` track width, `21px` thumb, `38px` step spacing, and `13px` labels.
+  - Narrowed default Prism Dock width to `420px` (one-time migration only for old `460px` default), refined Dock header (`44px / 15px`), enlarged switches (`38×21px`), reset dots (`20×20px`), standalone Speed Card (`264px / 12px`), and raised the readable font floor to `11–11.5px`.
+  - Added a compact Dock-only Settings preview stage (`60×138px` native-res canvas) while retaining the full `72×165px` stage in standalone Settings; tightened compact Dock KPI cells so `115.7 t/s` never clips at `420px`.
+
+## v0.11.0 (2026-12-30)
+
+- **Unified Control Center & 4 Feature Upgrades**:
+  - Added a searchable 5th `Settings` tab inside the `44px` Prism Dock rail (opened directly by Big Card `⚙`; `Shift+Click` resets section order), featuring global search, `Modified N` filter pill, per-setting `↺` reset dot, and header `👁` hold-to-peek transparency (fixed entrance animation `forwards` locking opacity).
+  - Added multi-select `Bar metric pills` (`speed`, `ttft`, `cache`, `tokens`, `context`, min 1) and an opt-in standalone **Speed Card** (default off).
+  - Upgraded Big Card top bar (`Context Window` + `⚙` + labeled `Vial / Bar` pill + `×`), aligned `%` and `used/max` on one baseline, added `280ms` long-press drag-to-reorder sections (`Escape` cancels; keyboard `↑/↓` retained in Settings), and an opt-in read-only quota summary row (default off, consumes only `t3x:carrier-pulse`).
+  - Added `Prism / Silver / Off` composer rim modes, configurable Context Guard threshold (`75% / 80% / 85% / 90% / Off`, default `85%`), `Ultra / Focus / Eco` scene presets, and the toggleable **Cut-Crystal Effort Slider** (`composer.effort` replace slot, dynamically unregistered when off).
+
+## v0.10.0 (2026-12-30)
+
+- **1:1 Dual-Entry Flow & Visibility Fixes**:
+  - Dedicated top-right `△` chat header button opens Prism Dock directly (auto-closing any open popover and clearing the host titlebar height); bottom-right crystal cup opens the Big Card directly with zero intermediate hover tooltip.
+  - Added explicit visible `×` close buttons across Popover, Dock, and centered Modal with high-contrast keyboard focus rings.
+  - Defaulted `turnbar` off and migrated legacy `"capsule"` configs once to `"tube"`.
+
+## v0.9.0 (2026-12-30)
+
+- **Obsidian Prism Four Zeros Aesthetic & Global Prism Borders**:
+  - Replaced electric-blue switches and heavy black-brick snippet buttons with monochrome graphite/alabaster controls and true emerald `.t3p-dot.ok` indicators.
+  - Added `t3pCreatePrismBorderEngine()` cursor-tracked `1.1px` multi-spectral refraction hairline borders across buttons, chips, cards, and rows (`0fps` idle sleep, independent Settings toggle `prismBorders`).
+  - Restored Obsidian Prism multi-spectral optical dispersion rim on the active composer with live theme observer.
+  - Refined WebGL2 glass tube: silver/cool-grey light-mode rims (eliminating black-pencil outlines), softened dark meniscus disc, removed cluttering inner arc lines, strengthened ground caustic contact shadow, and added native-resolution `heroW/heroH` rendering (`72×165` crisp Settings stage vial without CSS `scale(0.68)`).
+- **3-Tier Optical Console (`vial ↔ bar`), Inline Trend & Handoff Removal**:
+  - Removed `handoff` built-in snippet and all `交接 / Handoff` buttons from Popover and Guard Banner (retaining draft-safe `压缩 / Compact` and quiet 2-char `恢复 / Restore`).
+  - Refactored Popover to Obsidian Prism 3-tier layout (`436px` glass vial ↔ `320px` compact bar mode; auto-bar `<460px`), dedicated full-width model row, unified 3-column `TPS / TTFT / Cache` KPI strip, and inline expandable/collapsible Trend fold card.
+- **Swiss `44px` Monochrome Dock & 12 Bug Fixes**:
+  - Eliminated Arial font fallback across all Popover, Quick Snippets, Dock, Modal, and Settings controls.
+  - Fixed light-mode code-fold black smudge, Selection Bar overlapping Popover (`z-index: 9989` + open-popover guard), Popover covering Guard Banner, and Draft Budget Pill overlapping chat bubbles (moved inside composer top-right).
+  - Scoped borderless cells strictly to `.t3p-metrics-grid` so Radar's 4 summary cards retain rounded `1px` borders.
+  - Added `t3pFmtSignedTok` (fixes negative delta `(—)` readout), model-switch/recovery cache-break clearing, `<1 turn` phrasing, separated Draft Vault expand chevron + legible action icons (`opacity: 0.68`), live `t3pUseDarkMode` observer, single-row 6-category Snippets list, deduplicated Thread Radar pills, local Radar timestamps, and 2-char buttons (`复制`, `仅脏`, `恢复`).
+  - Removed dead legacy CSS classes and unused `T3PPrismIcon` / `renderSwitchCard` helpers; updated Swiss numbered Settings groups (`01 /`–`05 /`).
+
 ## v0.8.0 (2026-12-30)
 
 - **Whitespace Rhythm Refactor (`S1–S3`)**:

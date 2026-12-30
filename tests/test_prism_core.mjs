@@ -21,7 +21,7 @@ async function loadPhysics() {
   const ctx = vm.createContext({ Math, Number, String, Array, Object, Boolean, RegExp, Float32Array, Date, Map });
   vm.runInContext(
     `${code}\n;globalThis.__t3p = {
-      T3P_DEFAULT_SNIPPETS, t3pFmtTok, t3pFmtPct, t3pFormatScaleTick, t3pFmtRate, t3pFmtSec,
+      T3P_DEFAULT_SNIPPETS, t3pFmtTok, t3pFmtSignedTok, t3pFmtPct, t3pFormatScaleTick, t3pFmtRate, t3pFmtSec,
       t3pClassifyRate, t3pInferModelMaxTokens, t3pCarrierKey, t3pResolveCarrierTone, t3pTrackRoute,
       t3pCreateSpeedTracker, t3pRecordHistoryPoint, t3pAdviseContext, t3pPickAlternativeCarrier,
       t3pEstimateDraftTokens, t3pComputeContextMetrics, t3pInterpolateSnippet, t3pCreateWaterSim,
@@ -33,7 +33,12 @@ async function loadPhysics() {
 }
 
 test("computeContextMetrics covers slices, ghost draftFill, fallback model max, compaction reset & no-NaN guarantees", async () => {
-  const { t3pComputeContextMetrics, t3pFmtTok, t3pFmtPct, t3pFormatScaleTick, t3pInferModelMaxTokens } = await loadPhysics();
+  const { t3pComputeContextMetrics, t3pFmtTok, t3pFmtSignedTok, t3pFmtPct, t3pFormatScaleTick, t3pInferModelMaxTokens } = await loadPhysics();
+
+  assert.equal(t3pFmtSignedTok(-26000), "-26.0K");
+  assert.equal(t3pFmtSignedTok(12500), "+12.5K");
+  assert.equal(t3pFmtSignedTok(0), "0");
+  assert.equal(t3pFmtSignedTok(null), "—");
 
   assert.equal(t3pFormatScaleTick(50000), "50k");
   assert.equal(t3pFormatScaleTick(128000), "128k");
@@ -101,13 +106,36 @@ test("computeContextMetrics covers slices, ghost draftFill, fallback model max, 
 
   const guardPct = t3pComputeContextMetrics({ usedTokens: 178000, maxTokens: 200000 }, [], "");
   assert.equal(guardPct.shouldGuard, true);
+
+  // Configurable guard threshold (75 / 90 / off)
+  const g75 = t3pComputeContextMetrics({ usedTokens: 152000, maxTokens: 200000 }, [], "", { guardThreshold: "75" });
+  assert.equal(g75.guardThreshold, 75);
+  assert.equal(g75.shouldGuard, true);
+  const g90 = t3pComputeContextMetrics({ usedTokens: 176000, maxTokens: 200000 }, [], "", { guardThreshold: "90" });
+  assert.equal(g90.guardThreshold, 90);
+  assert.equal(g90.shouldGuard, false);
+  const gOff = t3pComputeContextMetrics({ usedTokens: 196000, maxTokens: 200000 }, [], "", { guardThreshold: "off" });
+  assert.equal(gOff.guardThreshold, null);
+  assert.equal(gOff.shouldGuard, false);
 });
 
 test("4-layer rate-quality filter rejects bursts/tool-windows/MAD-outliers and tracks Cache Breaks", async () => {
-  const { t3pCreateSpeedTracker, t3pClassifyRate, t3pFmtRate, t3pFmtSec } = await loadPhysics();
+  const { t3pCreateSpeedTracker, t3pClassifyRate, t3pFmtRate, t3pFmtSec, t3pFormatScaleTick } = await loadPhysics();
   assert.equal(t3pFmtRate(null), "—");
   assert.equal(t3pFmtRate(74.82), "74.8 t/s");
   assert.equal(t3pFmtSec(0.32), "0.32s");
+  assert.equal(t3pFmtSec(95.1), "1m35s");
+  assert.equal(t3pFormatScaleTick(786432), "786k");
+  assert.equal(t3pFormatScaleTick(524288), "524k");
+  assert.equal(t3pFormatScaleTick(262144), "262k");
+  assert.equal(t3pFormatScaleTick(1_500_000), "1.5M");
+  assert.equal(t3pFormatScaleTick(2_500), "2.5k");
+
+  // Long tool-loop wait (>30s) with dOut === 0 must NOT record bogus TTFT
+  const toolTrk = t3pCreateSpeedTracker();
+  toolTrk.observe({ threadKey: "tool-wait", working: true, nowMs: 1000, context: { usedTokens: 100000, inputTokens: 100000, outputTokens: 0 } });
+  const waited = toolTrk.observe({ threadKey: "tool-wait", working: true, nowMs: 96100, context: { usedTokens: 253000, inputTokens: 253000, outputTokens: 0 } });
+  assert.equal(waited.ttftSec, null);
 
   assert.equal(t3pClassifyRate(2877.7, 0.2, 0.05, []), "short-burst");
   assert.equal(t3pClassifyRate(950, 0.8, 0.1, []), "short-burst");
@@ -146,10 +174,19 @@ test("4-layer rate-quality filter rejects bursts/tool-windows/MAD-outliers and t
   assert.equal(recovered.latestBreak, null);
   assert.equal(recovered.breakCount, 1);
 
-  // Cold wipe (>=20k cached -> 0) triggers Cache Break
-  const wiped = trk.observe({ threadKey: "t1", working: false, nowMs: 7000, context: { inputTokens: 106000, cachedInputTokens: 0, outputTokens: 6250 } });
-  assert.equal(wiped.breakCount, 2);
-  assert.ok(wiped.latestBreak && wiped.latestBreak.toPct === 0);
+  // Model switch clears stale cache break alert immediately (trigger under model A, then switch to model B)
+  trk.observe({ threadKey: "t1", working: false, model: "claude-opus-4", nowMs: 6500, context: { inputTokens: 106000, cachedInputTokens: 85000, outputTokens: 6250 } });
+  const preSwitchBreak = trk.observe({ threadKey: "t1", working: false, model: "claude-opus-4", nowMs: 7000, context: { inputTokens: 106000, cachedInputTokens: 30000, outputTokens: 6250 } });
+  assert.ok(preSwitchBreak.latestBreak !== null);
+  const switched = trk.observe({ threadKey: "t1", working: false, model: "gemini-4-neon", nowMs: 7500, context: { inputTokens: 106000, cachedInputTokens: 25000, outputTokens: 6250 } });
+  assert.equal(switched.latestBreak, null);
+
+  // Trigger break again, then verify single >=75% hit clears immediately
+  trk.observe({ threadKey: "t1", working: false, model: "gemini-4-neon", nowMs: 8000, context: { inputTokens: 106000, cachedInputTokens: 84000, outputTokens: 6250 } });
+  const broken2 = trk.observe({ threadKey: "t1", working: false, model: "gemini-4-neon", nowMs: 8500, context: { inputTokens: 106000, cachedInputTokens: 20000, outputTokens: 6250 } });
+  assert.ok(broken2.latestBreak !== null);
+  const recFast = trk.observe({ threadKey: "t1", working: false, model: "gemini-4-neon", nowMs: 9000, context: { inputTokens: 106000, cachedInputTokens: 84800, outputTokens: 6250 } });
+  assert.equal(recFast.latestBreak, null);
 });
 
 test("compaction calibration, route tracking, auto-carrier tones & advisor dual-risk work", async () => {
@@ -194,6 +231,17 @@ test("compaction calibration, route tracking, auto-carrier tones & advisor dual-
   assert.equal(adv.dualRisk, true);
   assert.equal(adv.level, "danger");
   assert.ok(adv.text.includes("Codex"));
+  assert.ok(!adv.text.includes("交接"));
+
+  // estTurnsLeft === 0 displays "<1 turn" wording
+  const zeroTurnM = t3pComputeContextMetrics(
+    { usedTokens: 150000, maxTokens: 200000, autoCompactThreshold: 170000 },
+    [{ tokens: 100000 }, { tokens: 150000 }],
+    ""
+  );
+  assert.equal(zeroTurnM.estTurnsLeft, 0);
+  const zeroAdv = t3pAdviseContext(zeroTurnM, {}, null, null, "antigravity", (zh) => zh);
+  assert.ok(zeroAdv.text.includes("不足 1 轮"));
 });
 
 test("120Hz water simulation supports ripples, pendulum tilt, wet walls, droplets & calm sleep", async () => {
@@ -213,6 +261,7 @@ test("Draft Vault v2 preserves 3 versions per thread and protects pinned drafts 
   const { t3pSaveVaultVersion, t3pToggleVaultPin, t3pInterpolateSnippet, T3P_DEFAULT_SNIPPETS } = await loadPhysics();
   assert.ok(T3P_DEFAULT_SNIPPETS.some((s) => s.id === "l2-dispatch"));
   assert.ok(T3P_DEFAULT_SNIPPETS.some((s) => s.id === "codex-audit"));
+  assert.ok(!T3P_DEFAULT_SNIPPETS.some((s) => s.id === "handoff"), "handoff snippet must be removed");
   assert.equal(
     t3pInterpolateSnippet("{model} {context_pct}", { model: "gpt-5", pctRounded: 42 }),
     "gpt-5 42%"
@@ -275,7 +324,7 @@ test("server.mjs parseGitPorcelain & readMcpSummary never leak secrets/env/args/
     await activate({ handle: (name, fn) => handlers.set(name, fn) });
     const ping = await handlers.get("ping")();
     assert.equal(ping.ok, true);
-    assert.equal(ping.version, "0.8.0");
+    assert.equal(ping.version, "0.11.1");
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
@@ -285,7 +334,7 @@ test("t3-prism stays strictly independent from quota panel and passes manifest c
   const manifest = JSON.parse(await fs.readFile(path.join(ROOT, "plugin.json"), "utf8"));
   assert.equal(manifest.id, "t3-prism");
   assert.equal(manifest.apiVersion, 11);
-  assert.equal(manifest.version, "0.8.0");
+  assert.equal(manifest.version, "0.11.1");
   assert.deepEqual(manifest.entries.web, ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "web.js"]);
   assert.ok(manifest.description.length <= 300);
   assert.ok(manifest.locales.en.description.length <= 300);
@@ -298,4 +347,6 @@ test("t3-prism stays strictly independent from quota panel and passes manifest c
   assert.ok(!allCode.includes("dsh-go-quota"));
   assert.ok(!allCode.includes("t3-quota-panel"));
   assert.ok(!/\u53cd\u4ee3|reverse[\s-]*proxy|\bproxied\b/i.test(allCode));
+  assert.ok(!allCode.includes('data-t3p-action": "handoff"'));
+  assert.ok(!allCode.includes('data-t3p-guard-action": "handoff"'));
 });
