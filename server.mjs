@@ -319,6 +319,7 @@ export function terminateSqliteWorker() {
 function scheduleSqliteIdle() {
   clearSqliteIdleTimer();
   if (sqlitePending.size > 0 || !sqliteWorker) return;
+  if (typeof sqliteWorker.unref === "function") sqliteWorker.unref();
   sqliteIdleTimer = setTimeout(() => {
     if (sqlitePending.size === 0) terminateSqliteWorker();
   }, WORKER_IDLE_MS);
@@ -370,6 +371,7 @@ function runSqliteWorkerJob(payload) {
       reject(err);
       return;
     }
+    if (typeof w.ref === "function") w.ref();
     clearSqliteIdleTimer();
     const id = ++sqliteWorkerSeq;
     const timer = setTimeout(() => {
@@ -377,7 +379,6 @@ function runSqliteWorkerJob(payload) {
       reject(new Error("sqlite worker timeout"));
       terminateSqliteWorker();
     }, WORKER_REQ_TIMEOUT_MS);
-    if (typeof timer.unref === "function") timer.unref();
     sqlitePending.set(id, { resolve, reject, timer });
     try {
       w.postMessage({ ...payload, id });
