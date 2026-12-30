@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 import zipfile
 from pathlib import Path
@@ -20,6 +21,8 @@ INCLUDE_FILES = [
     "enhance.js",
     "vial.js",
     "toolbox.js",
+    "effort.js",
+    "settings.js",
     "web.js",
     "prism.css",
     "server.mjs",
@@ -49,6 +52,10 @@ def collect():
 
 def main() -> int:
     version = (ROOT / "VERSION").read_text(encoding="utf8").strip()
+    manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf8"))
+    manifest_version = str(manifest.get("version") or "").strip()
+    if manifest_version != version:
+        raise SystemExit(f"Version mismatch: VERSION={version!r} vs plugin.json={manifest_version!r}")
     name = f"t3code-prism-v{version}.zip"
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)

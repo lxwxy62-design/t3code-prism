@@ -2,21 +2,21 @@
   "id": "t3-prism",
   "apiVersion": 11,
   "name": "T3 棱镜工具箱",
-  "version": "0.12.0",
-  "description": "全引擎真实遥测与 Obsidian Prism 控制中心：只读 SQLite 历史回填、流式首字/速率计时、缓存命中率优先底栏与抽屉、趋势持久化、15×21 无框水杯、280ms 排序与 28px 推理滑块。",
+  "version": "0.14.0",
+  "description": "T3 Code 原生纯白/中性灰与 100% 不透明输入面：模型原色统一联动（DeepSeek 蓝 / Claude 橙 / Codex 绿 / Gemini 紫 / 告警绯红）、纯英文星光推理滑块、静默后台自动压缩（默认 85% 回合结束触发）、0fps 光边与 5 条草稿保险库。",
   "author": "Lim nuli",
   "repository": "https://github.com/lxwxy62-design/t3code-prism",
   "license": "MIT",
   "permissions": ["ui", "agent", "server"],
   "entries": {
-    "web": ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "web.js"],
+    "web": ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "effort.js", "settings.js", "web.js"],
     "styles": ["prism.css"],
     "server": "server.mjs"
   },
   "locales": {
     "en": {
       "name": "T3 Prism",
-      "description": "Cross-engine telemetry & Obsidian Prism control center: read-only SQLite turn hydration, live stream TTFT/TPS meter, cache-first bar & Dock KPI, persistent trend cache, 15x21 frameless cup, 280ms card reorder, and 28px crystal effort slider."
+      "description": "Native T3 white/zinc opaque suite: unified carrier colors (DeepSeek Blue / Claude Orange / Codex Green / Gemini Violet / Guard Crimson), English Starlight Effort Slider, silent background auto-compaction (default ON at 85%), 0fps rim & 5-thread Draft Vault."
     }
   }
 }

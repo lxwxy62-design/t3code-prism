@@ -1,5 +1,75 @@
 # Changelog
 
+## v0.14.0 (2026-12-30)
+
+- **P0 Zero-SCAN Worker-Thread SQLite Telemetry (`server.mjs` + `web.js`)**:
+  - Replaced the correlated `SELECT COUNT(*)` subquery missing `ti.thread_id = t.thread_id` (which triggered a full `SCAN ti` over 1.22 GB `statev2.sqlite` and froze the T3 backend event loop for 11s–190s) with 3 strictly `thread_id`-indexed queries (`TELEMETRY_QUERIES`: `turns`, `messages`, `turnItems`) plus `PRAGMA query_only = ON` and `PRAGMA busy_timeout = 1000`.
+  - Offloaded `readThreadTelemetry` and `discoverT3ProjectRoots` to an inline reusable `node:worker_threads` worker (0ms main-thread block, 5s timeout, 60s idle auto-exit, clean disposer) with **8s per-thread TTL cache + single-flight deduplication** (15s TTL for project roots) and per-`threadKey` dedup + cooldown in `web.js` `fetchThreadTelemetry`.
+  - Added regression test asserting **zero `SCAN`** in `EXPLAIN QUERY PLAN` on `orchestration_v2_projection_turn_items`, `orchestration_v2_projection_messages`, and `orchestration_v2_projection_provider_turns`.
+- **P0 100% Solid Opaque Composer Across All Thread States (`prism.css`)**:
+  - Locked `--glass-opacity: 100%`, `--glass-blur: 0px`, `--glass-backdrop-filter: none`, and `!important` solid light/dark surface backgrounds across `[data-slot="composer-shell"]`, `[data-slot="composer-host"]`, `[data-chat-composer-main-surface="true"]`, and `[data-chat-composer-surface="true"]`, completely eliminating text bleed-through in conversations with `data-context-row`, attached banners, or glass slider settings.
+- **Unified Non-Conflicting Brand Carrier Palettes**:
+  - Updated `t3pCarrierKey(driver, model)` to inspect `model` FIRST (so Claude routed through Antigravity resolves to Claude Orange) and mapped every major family to its distinct primary brand color with zero collisions:
+    - **DeepSeek / DSH / OpenCode Go** → **`cobalt`** (deep sapphire blue `#1d4ed8 → #2563eb → #38bdf8` / dark `#1e40af → #3b82f6 → #60a5fa`, radar dot `#3b82f6`)
+    - **Claude (Opus / Sonnet / Haiku)** → **`amber`** (terracotta orange `#c2410c → #ea580c → #fb923c` / dark `#9a3412 → #f97316 → #fdba74`, radar dot `#f97316`)
+    - **Codex (OpenAI / GPT / Astra)** → **`platinum`** (emerald green `#047857 → #059669 → #34d399` / dark `#065f46 → #10b981 → #6ee7b7`, radar dot `#10b981`)
+    - **Gemini (Antigravity / Neon / Helium / Carbon / Hydrogen)** → **`iris`** (nebula violet `#5b21b6 → #7c3aed → #c084fc` / dark `#4c1d95 → #8b5cf6 → #d8b4fe`, radar dot `#8b5cf6`)
+    - **Guard / Critical (`≥85%`)** → **Crimson Red** (`#9f1239 → #e11d48 → #fb7185` / dark `#881337 → #f43f5e → #fda4af`) — clearly distinct from Claude Orange.
+  - Synchronized vials, sparklines, prism carets, swatches, radar dots, and Starlight Effort Slider fills/glows to the unified palette.
+- **Carrier-Matched Pure-English Starlight Energy Reasoning Effort Slider (`effort.js`)**:
+  - Redesigned `composer.effort` into a 3-tier energy bar (`low` zero-bar clean track, `mid` soft carrier fill + gentle stars, `high` vibrant outer aura + dual twinkling starlight layers + `18px` pearlescent jewel thumb) with border-stable active row pills and `prefers-reduced-motion` support.
+  - Kept headings, step labels, and the `Default` badge **100% English** across all locales (removed Chinese gloss mapping and CSS heading override).
+  - Watches the Model Picker header subtitle (`[data-model-picker-effort]`) so previewing/switching models updates the slider hue immediately.
+  - Fixed `posFromY` drag denominator bug (`rect.height - rect.width` → `Math.max(1, rect.height - 2 * cap)`).
+- **Silent Background Auto-Compaction (`后台自动压缩`)**:
+  - Wired `host.agent.useSend()` (`dispatchMode: "queue"`) to dispatch exact, unmodified `"/compact"` maintenance commands (100% compliant with T3 `CommandPolicy`, Codex, Claude, Antigravity, and ACP) with **zero UI clutter** (single `压缩` button on Big Card/Banner and single **`后台自动压缩`** toggle in Settings, default **ON**).
+  - Automatically triggers silently in the background when a turn finishes (`working: true -> false`) and context reaches the linked `guardThreshold` (default **`85%`**, `"off"` disables both banner and auto-compact), keeping the prompt cache warm without touching composer drafts.
+  - Shows only a subtle `自动压缩` pill beside the water cup (`自动压缩中` in the vial footer) while active, followed by a quiet `自动压缩完成 · 释放 XX%` receipt toast on actual token drop.
+  - Guarded by 10-minute cooldown, `+5%` plateau anti-loop (auto-cleared on actual compaction drop), best-effort draft backup on auto / strict zero-loss backup on manual, `ProviderCompactionUnsupportedError` silent circuit-breaker, and 90s failsafe timer cleanup.
+- **Modularization & Codebase Hygiene**:
+  - Extracted `T3PPrismEffortSlider` into `effort.js` and `T3PSettingsView` into `settings.js` (loaded cleanly before `web.js` in strict mode, zero external dependencies).
+- **Draft Vault 5-Thread Cap & P1 Safety Fixes**:
+  - Capped Draft Vault strictly at **5 threads total (pins included)** with 3 versions per thread and backup-before-`/compact` verification.
+  - Fixed `700ms` rapid thread-switch draft crosstalk race in `t3pCreateFocusGuard` (`enhance.js` + `web.js`).
+  - Added cross-process non-blocking `InstallLock` (`msvcrt.locking` / `fcntl.flock`, exit code `8`) across staging and worker lifetime in `scripts/safe_install.py`, plus `effort.js` & `settings.js` in `RUNTIME_FILES`.
+  - Retained WebGL2 context-loss fresh-canvas recovery (`glGen` + `force2d` fallback) and verified painted pixels in `settings-light.png`.
+
+## v0.13.1 (2026-12-30)
+
+- **Real-Host Composer Rim & Limits Reactivity Fix**:
+  - **Critical transparency bleed-through fix**: double-locked `[data-slot="composer-host"]` and `[data-slot="composer-shell"]` off in both JS (`isForbiddenHostBgEl`) and CSS (`:not([data-slot="composer-host"]):not([data-slot="composer-shell"])`) so the hollow `::before` perimeter mask can NEVER overwrite T3's `data-context-row` opaque/glass background (`[data-slot="composer-host"]::before`).
+  - Resolved the inner `[data-chat-composer-main-surface="true"]` element whenever T3's `host.dom.composer()` returns the outer `[data-slot="composer-host"]` wrapper (across `t3pCreateComposerRim`, `t3pCreateStreamAura`, and Big Card `getAnchorRect`).
+  - Fixed CSS stacking order in live T3 (`z-index: 30` on `::before` perimeter ring, `zIndex: "31"` on dynamic specular `<canvas>`, transparent override for the outer `[data-slot="composer-host"]::after` outline, and `:not(.ultrathink-frame)` guard so native Ultrathink frames are untouched).
+  - Tuned idle ambient rim opacity (`0.78` light / `0.80` dark, `0.48` soft, `0.94` vivid) and `1.5px` mask stroke so the calm sapphire + right-side caustic dispersion rim reads clearly on real T3 canvases.
+  - Added a zero-overhead `MutationObserver` + `ResizeObserver` re-attach in `t3pCreateComposerRim` and `active?.threadKey` dependency in `EnhanceMount` so late-mounting or replaced composers on boot / thread switch automatically receive the rim.
+  - Fixed `HostLimitsReader` reactivity (`showUsed`, `name`, `label`, `usedPercent` tracked in signature with `lastSigRef` guard and `[sig, rawLimits]` deps).
+  - Locked TPS and cache readouts everywhere (Big Card, bottom bar, vial footer, and Dock) to **session mean** (`速率 · 均值` / `均速` & token-weighted `缓存 · 均值` / `均缓` with `本 XX%` sub-value).
+  - Replaced the Big Card middle `首字` (`TTFT`) KPI (often `—` on tool-driven turns) with **`上下文`** remaining token headroom + estimated turns left (`~轮`) or `余%`, keeping last TTFT inside the tooltip.
+  - Fixed duplicate `Codex` quota tabs (`t3pShortTabLabel` now prioritizes `DSH / OpenCode Go` before `Codex`, deduplicates by `tabLabel` preferring native drivers, sorts `Gemini / Claude / Codex / DSH`, and shortens `antigravity:claude` title to `Claude`) and eliminated `Ge...` title truncation via `.t3p-q-head { flex-wrap: wrap }`.
+  - **Folded-in `v0.13.1` audit optimizations**:
+    - Fixed dead `metrics.avgStepTokens` field reference in `vial.js` (now `metrics.avgTurnDelta`) so `+NK/轮` fallback works when turn estimates are absent.
+    - Fixed `ChatObserver` `speedChanged` comparison in `web.js` to include `sessionTps`, `avgTps`, `avgCacheHitPct`, and `savedTokens` so mean readouts never skip UI updates.
+    - Synced `server.mjs` `ping` version dynamically from `plugin.json` (`0.13.1`).
+    - Added customizable **Big Card quota pool visibility toggles** (`hiddenQuotaGroups`, uncheck pools you don't want, keeps >=1 visible) with concise titles (`Codex`, `DSH`, full `rawName` tooltip) and removed the 4-tab hard cap.
+    - Always display session-mean `tok/s` in the glass vial footer when speed data exists (localized Chinese standby/guard/compacting labels otherwise).
+    - Added optional **`剩余` / `Left` (`rem`)** bottom-bar metric pill, frameless 1:1 Settings stage preview bar, subtle Big Card **Dock** shortcut (`[data-t3p-pop-dock="1"]`), and **gear scroll + focus-ring flash** targeting `02 / 底栏与大卡片`.
+    - Polished smooth blue caret (`data-t3p-caret-active`) to temporarily suppress the native caret only during its 650ms active glide so there is zero double-cursor ghosting.
+    - Performance & hygiene: skipped 18-selector `pointermove` scans when no Prism surface is open, cached composer rect checks in `t3pCreateComposerRim` (`120ms`), narrowed code-fold `MutationObserver` to the conversation container (`450ms` debounce), removed dead `.t3p-pop-quota-row` / `.t3p-ttft-dot` CSS, and raised `safe_install.py` default `--wait-timeout` to `1800s`.
+    - Forced **100% solid opaque composer surfaces** (`--glass-opacity: 100%` on `[data-slot="composer-shell"]` + solid `[data-chat-composer-main-surface="true"]` following light/dark `--card`) and solid opaque Prism popovers/dock/speed-card/quick-snips/code-bar with zero text bleed-through.
+    - Added unified global **`均值 ↔ 实时` (`telemetryMode`, default `avg`)** toggle across bottom bar (`均速 / 均缓`), Big Card (`速率 · 均值 / 缓存 · 均值` with `实 XX%`), vial footer, Dock (`均速 / 均缓`), and Settings (`指标口径` + stage preview): one click on any speed/cache readout flips ALL surfaces simultaneously between session average and live/latest turn.
+    - Switched Prism palette to **native T3 Code crisp white / zinc** (`var(--popover)`, `var(--card)`, `var(--muted)`, `var(--border)`, cool crystal air in WebGL2 tube) and **hoisted Big Card / Quick Snippets / Speed Card popovers into root `AppMount`** so host floating buttons (such as `滚动到底部`) never overlap the `压缩` button.
+    - **Release-ready visual, UX, engineering & doc polish**: unified `~0轮` → amber **`<1轮` / `<1t`**, widened Dock compact 3-col KPI grid (`1.24fr / 0.86fr / 0.9fr`) with hover `⇄` toggle hint, added live-mode indicator dot + 1.6s switch toast + clickable Speed Card rows, softened light-mode top sheen (`0.44`) and synced it to `rimMode` (`prism / silver / off`), added subtle hover `⋮⋮` section drag grip, raised sparkline Y-axis labels to `10.5px` and readable UI labels to `11px`, renamed duplicate `炫彩` intensity option to `强烈`, replaced pixel jargon in `vialStyle` description, parallelized System Radar Git checks (4-worker pool), switched `safe_install.py` doctor process timestamps to milliseconds with 1s same-second tolerance, and aligned `plugin.json`, `README.md`, `README.en.md`, `vial-states.png`, and light-mode 2× screenshots.
+
+## v0.13.0 (2026-12-30)
+
+- **Permanent 0fps Ambient Composer Rim, Dual-Window Quota Block & Telemetry Polish**:
+  - Refined pure CSS `0fps` ambient composer border (`::before` gradient mask + soft outer halo, `prism` / `silver` / `off`, light & dark tuned) to a calmer cool sapphire base with a localized right-side caustic dispersion glow using progressive `in oklch` / `in oklab` interpolation; live Canvas specular highlight smoothly layers on top when hovering or streaming.
+  - Wired passive `host.agent.useLimits()` (`apiVersion 11`, zero extra network requests, 100% independent of `t3-quota-panel`) into the Big Card's bottom dual-window quota section (default **ON**, one-time migration `quotaCardOnV013`), complete with status pill (`充裕 / 余量偏紧 / 额度偏低 / 待命`), multi-pool switcher tabs (`Gemini | Claude | Codex`, auto-resetting on thread switch or popover close), gradient `5h窗口 / 周额度` bars, expected-remaining pace tick marks, concise countdowns (`47m`, `6d2h`), and `336px` bar-mode anti-wrap layout.
+  - Upgraded `avgCacheHitPct` to **token-weighted average** (`ΣcachedInputTokens / ΣinputTokens`, persisted in `speedCache`) with cumulative saved tokens in tooltip; defaulted Big Card TPS readout to **`5轮` weighted** (`window → session → live`).
+  - Hardened live DOM stream meter (`enhance.js`) against tool-first turns so post-tool text waits never inflate TTFT.
+  - Slimmed Big Card height (removed redundant `电离光谱` header row while preserving `~` turn-derived hover hint, gated `estTurnsLeft` warnings to `>=60%` usage, removed duplicate header gauge icon and moved quota-panel jump onto the quota title).
+  - Kept the composer bottom bar clean with **no `5h` / quota chip** (`["speed", "cache", "context"]`) and left the host's native left-side model picker DOM untouched.
+
 ## v0.12.0 (2026-12-30)
 
 - **Cross-Engine Telemetry Hydration & Cache-First Layout**:

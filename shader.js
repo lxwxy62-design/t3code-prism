@@ -1,4 +1,4 @@
-// T3 Prism v0.11.1 — Clean-room MIT WebGL2 crystal-glass test-tube, 6 carrier palettes,
+// T3 Prism v0.14.0 — Clean-room MIT WebGL2 crystal-glass test-tube, 6 unified carrier palettes,
 // silver quartz rims, subsurface meniscus, refractive caustics & multi-spectral composer prism rim.
 // Loaded in strict mode after physics.js and before vial.js. Zero external dependencies.
 
@@ -94,10 +94,10 @@ const vec3 LIGHT_CORE = vec3(0.008, 0.518, 0.780);
 const vec3 LIGHT_TOP  = vec3(0.055, 0.647, 0.914);
 const vec3 LIGHT_RIM  = vec3(0.012, 0.280, 0.630);
 
-const vec3 CRIT_DEEP = vec3(0.420, 0.153, 0.016);
-const vec3 CRIT_MID  = vec3(0.851, 0.373, 0.031);
-const vec3 CRIT_CORE = vec3(0.961, 0.620, 0.043);
-const vec3 CRIT_TOP  = vec3(0.996, 0.941, 0.541);
+const vec3 CRIT_DEEP = vec3(0.533, 0.075, 0.216);
+const vec3 CRIT_MID  = vec3(0.745, 0.071, 0.235);
+const vec3 CRIT_CORE = vec3(0.957, 0.247, 0.369);
+const vec3 CRIT_TOP  = vec3(0.992, 0.643, 0.686);
 
 const vec3 COMP_DEEP = vec3(0.118, 0.055, 0.271);
 const vec3 COMP_MID  = vec3(0.357, 0.129, 0.714);
@@ -191,12 +191,13 @@ vec3 sampleSpectrum(float hFrac) {
       // Deep whale-indigo (DSH)
       base = mix(mix(mix(vec3(0.047, 0.067, 0.200), vec3(0.118, 0.184, 0.541), smoothstep(0.0, 0.38, h)), vec3(0.310, 0.420, 1.000), smoothstep(0.32, 0.78, h)), vec3(0.647, 0.706, 0.988), smoothstep(0.70, 1.0, h));
     } else if (u_accent > 3.5) {
-      // Platinum-emerald (Codex)
-      base = mix(mix(mix(vec3(0.043, 0.125, 0.118), vec3(0.051, 0.361, 0.325), smoothstep(0.0, 0.38, h)), vec3(0.078, 0.722, 0.651), smoothstep(0.32, 0.78, h)), vec3(0.600, 0.965, 0.894), smoothstep(0.70, 1.0, h));
+      // Emerald green (Codex)
+      base = mix(mix(mix(vec3(0.024, 0.200, 0.145), vec3(0.016, 0.471, 0.341), smoothstep(0.0, 0.38, h)), vec3(0.063, 0.725, 0.506), smoothstep(0.32, 0.78, h)), vec3(0.431, 0.906, 0.718), smoothstep(0.70, 1.0, h));
     } else if (u_accent > 2.5) {
       base = mix(mix(mix(vec3(0.11, 0.12, 0.14), vec3(0.32, 0.34, 0.38), smoothstep(0.0, 0.4, h)), vec3(0.60, 0.62, 0.66), smoothstep(0.34, 0.78, h)), vec3(0.87, 0.89, 0.92), smoothstep(0.7, 1.0, h));
     } else if (u_accent > 1.5) {
-      base = mix(mix(mix(vec3(0.24, 0.10, 0.025), vec3(0.62, 0.28, 0.055), smoothstep(0.0, 0.4, h)), vec3(0.89, 0.49, 0.03), smoothstep(0.34, 0.78, h)), vec3(0.99, 0.77, 0.18), smoothstep(0.7, 1.0, h));
+      // Terracotta orange (Claude)
+      base = mix(mix(mix(vec3(0.32, 0.11, 0.03), vec3(0.76, 0.25, 0.05), smoothstep(0.0, 0.4, h)), vec3(0.976, 0.451, 0.086), smoothstep(0.34, 0.78, h)), vec3(0.992, 0.729, 0.455), smoothstep(0.7, 1.0, h));
     } else if (u_accent > 0.5) {
       base = mix(mix(mix(COMP_DEEP, COMP_MID, smoothstep(0.0, 0.4, h)), COMP_CORE, smoothstep(0.34, 0.78, h)), COMP_TOP, smoothstep(0.7, 1.0, h));
     } else {
@@ -211,17 +212,19 @@ vec3 sampleSpectrum(float hFrac) {
   if (u_accent > 4.5) {
     base = mix(mix(mix(vec3(0.118, 0.227, 0.541), vec3(0.216, 0.188, 0.639), smoothstep(0.0, 0.48, h)), vec3(0.310, 0.275, 0.898), smoothstep(0.42, 0.88, h)), vec3(0.506, 0.549, 0.973), smoothstep(0.80, 1.0, h));
   } else if (u_accent > 3.5) {
-    base = mix(mix(mix(vec3(0.059, 0.463, 0.431), vec3(0.051, 0.580, 0.533), smoothstep(0.0, 0.48, h)), vec3(0.078, 0.722, 0.651), smoothstep(0.42, 0.88, h)), vec3(0.369, 0.918, 0.831), smoothstep(0.80, 1.0, h));
+    // Emerald green (Codex)
+    base = mix(mix(mix(vec3(0.016, 0.471, 0.341), vec3(0.020, 0.588, 0.412), smoothstep(0.0, 0.48, h)), vec3(0.063, 0.725, 0.506), smoothstep(0.42, 0.88, h)), vec3(0.431, 0.906, 0.718), smoothstep(0.80, 1.0, h));
   } else if (u_accent > 2.5) {
     base = mix(mix(mix(vec3(0.16, 0.17, 0.20), vec3(0.35, 0.37, 0.42), smoothstep(0.0, 0.5, h)), vec3(0.55, 0.57, 0.62), smoothstep(0.45, 1.0, h)), vec3(0.70, 0.72, 0.76), smoothstep(0.82, 1.0, h));
   } else if (u_accent > 1.5) {
-    base = mix(mix(mix(vec3(0.68, 0.30, 0.03), vec3(0.85, 0.47, 0.025), smoothstep(0.0, 0.5, h)), vec3(0.96, 0.62, 0.04), smoothstep(0.45, 1.0, h)), vec3(0.99, 0.78, 0.22), smoothstep(0.84, 1.0, h));
+    // Terracotta orange (Claude)
+    base = mix(mix(mix(vec3(0.60, 0.18, 0.04), vec3(0.76, 0.25, 0.05), smoothstep(0.0, 0.5, h)), vec3(0.918, 0.345, 0.047), smoothstep(0.45, 1.0, h)), vec3(0.984, 0.573, 0.235), smoothstep(0.84, 1.0, h));
   } else if (u_accent > 0.5) {
     base = mix(mix(mix(vec3(0.36, 0.13, 0.71), vec3(0.49, 0.23, 0.93), smoothstep(0.0, 0.5, h)), vec3(0.66, 0.33, 0.97), smoothstep(0.45, 1.0, h)), vec3(0.77, 0.58, 0.99), smoothstep(0.84, 1.0, h));
   } else {
     base = mix(mix(mix(LIGHT_DEEP, LIGHT_MID, smoothstep(0.0, 0.48, h)), LIGHT_CORE, smoothstep(0.42, 0.88, h)), LIGHT_TOP, smoothstep(0.82, 1.0, h));
   }
-  vec3 lCrit = mix(mix(mix(vec3(0.60, 0.20, 0.07), vec3(0.84, 0.31, 0.04), smoothstep(0.0, 0.42, h)), vec3(0.93, 0.47, 0.06), smoothstep(0.36, 0.82, h)), vec3(0.98, 0.66, 0.12), smoothstep(0.76, 1.0, h));
+  vec3 lCrit = mix(mix(mix(vec3(0.624, 0.071, 0.224), vec3(0.745, 0.071, 0.235), smoothstep(0.0, 0.42, h)), vec3(0.882, 0.114, 0.282), smoothstep(0.36, 0.82, h)), vec3(0.984, 0.443, 0.522), smoothstep(0.76, 1.0, h));
   vec3 lComp = mix(mix(mix(vec3(0.31, 0.12, 0.64), vec3(0.48, 0.22, 0.92), smoothstep(0.0, 0.45, h)), vec3(0.62, 0.38, 0.98), smoothstep(0.40, 0.85, h)), vec3(0.78, 0.66, 0.99), smoothstep(0.80, 1.0, h));
   return mix(mix(base, lCrit, u_critical), lComp, u_compacting);
 }
@@ -287,7 +290,7 @@ void main() {
   // Ground caustic optical shadow + colored glass refraction pool on bay floor
   if (py > FLOOR_OUT - 2.0 && inGround >= 0.012) {
     vec3 bayCaustic = u_hasData < 0.5
-      ? (u_dark > 0.5 ? vec3(0.0, 0.0, 0.0) : vec3(0.28, 0.27, 0.25))
+      ? (u_dark > 0.5 ? vec3(0.0, 0.0, 0.0) : vec3(0.24, 0.26, 0.30))
       : palCore;
     float cAlpha = inGround * (u_hasData > 0.5 ? mix(0.40, 0.38, u_dark) : mix(0.12, 0.22, u_dark));
     compositeOver(col, alpha, bayCaustic, cAlpha);
@@ -325,7 +328,7 @@ void main() {
     vec3 airDark = vec3(0.045, 0.048, 0.058);
     compositeOver(col, alpha, airDark, 0.14 * (0.30 + 0.70 * rimFalloff * aO) * outerMask);
   } else {
-    vec3 airLight = vec3(0.955, 0.945, 0.922);
+    vec3 airLight = vec3(0.968, 0.975, 0.988);
     compositeOver(col, alpha, airLight, mix(0.12, 0.24, rimFalloff) * outerMask);
     float edgeTint = clamp(max(smoothstep(3.4, 0.8, dOut) * 0.72, smoothstep(0.68, 0.98, aO) * 0.76) + (smoothstep(TOP_OUT + 6.5, TOP_OUT + 1.2, py) + smoothstep(FLOOR_OUT - 7.5, FLOOR_OUT - 1.2, py)) * 0.32, 0.0, 1.0);
     compositeOver(col, alpha, vec3(0.36, 0.40, 0.46), edgeTint * outerMask * 0.08);
@@ -606,7 +609,7 @@ void main() {
     vec3 rightRimL = vec3(0.72, 0.75, 0.79);
     rimCol = mix(leftRimL, rightRimL, smoothstep(-0.55, 0.72, uOut));
     rimCol = mix(rimCol, palDeep, 0.22 * wetWall);
-    rimCol = mix(rimCol, vec3(0.88, 0.38, 0.06), u_critical * 0.38);
+    rimCol = mix(rimCol, vec3(0.88, 0.11, 0.28), u_critical * 0.38);
     rimCol = mix(rimCol, vec3(0.49, 0.23, 0.93), u_compacting * 0.38);
     compositeOver(col, alpha, rimCol, rimMask * 0.48);
   }
@@ -682,10 +685,10 @@ function t3pDrawScaleTicks(ctx, vState, curFill) {
 
   const activePalette = {
     cobalt: dark ? ["#2A6EE8", "#3186FF", "#5CC6FC"] : ["#1D4ED8", "#2563EB", "#0284C7"],
-    platinum: dark ? ["#0F766E", "#14B8A6", "#99F6E4"] : ["#0F766E", "#0D9488", "#14B8A6"],
-    indigo: dark ? ["#3730A3", "#4F6BFF", "#A5B4FC"] : ["#1E3A8A", "#3730A3", "#4F46E5"],
-    iris: dark ? ["#6D28D9", "#8B5CF6", "#C4B5FD"] : ["#5B21B6", "#7C3AED", "#9333EA"],
-    amber: dark ? ["#B45309", "#D97706", "#FBBF24"] : ["#92400E", "#B45309", "#D97706"],
+    platinum: dark ? ["#047857", "#10B981", "#6EE7B7"] : ["#047857", "#059669", "#10B981"],
+    indigo: dark ? ["#3730A3", "#6366F1", "#A5B4FC"] : ["#312E81", "#4F46E5", "#6366F1"],
+    iris: dark ? ["#6D28D9", "#8B5CF6", "#D8B4FE"] : ["#5B21B6", "#7C3AED", "#A855F7"],
+    amber: dark ? ["#9A3412", "#F97316", "#FDBA74"] : ["#C2410C", "#EA580C", "#FB923C"],
     mono: dark ? ["#71717A", "#A1A1AA", "#E4E4E7"] : ["#3F3F46", "#52525B", "#71717A"],
   };
   const cols = activePalette[tone] || activePalette.cobalt;
@@ -711,7 +714,7 @@ function t3pDrawScaleTicks(ctx, vState, curFill) {
       ctx.fillStyle = comp
         ? "rgba(139, 92, 246, 0.28)"
         : crit
-        ? "rgba(245, 158, 11, 0.28)"
+        ? "rgba(225, 29, 72, 0.28)"
         : dark
         ? "rgba(92, 198, 252, 0.22)"
         : "rgba(37, 99, 235, 0.18)";
@@ -721,7 +724,7 @@ function t3pDrawScaleTicks(ctx, vState, curFill) {
       ? comp
         ? "#A78BFA"
         : crit
-        ? dark ? "#FBBF24" : "#D97706"
+        ? dark ? "#FB7185" : "#E11D48"
         : cols[i]
       : dark ? "rgba(172, 194, 228, 0.28)" : "rgba(30, 41, 59, 0.34)";
     ctx.fillRect(tickX, ty - 0.5, 3.2, 1.0);
@@ -776,15 +779,37 @@ function t3pDrawHero2DFallback(ctx, simState, vState, timeSec) {
       grad.addColorStop(0.5, "#6D28D9");
       grad.addColorStop(1, "#C4B5FD");
     } else if (crit) {
-      grad.addColorStop(0, "#5C2509");
-      grad.addColorStop(0.45, "#C2410C");
-      grad.addColorStop(0.85, "#F59E0B");
-      grad.addColorStop(1, "#FDE68A");
+      grad.addColorStop(0, "#881337");
+      grad.addColorStop(0.45, "#BE123C");
+      grad.addColorStop(0.85, "#F43F5E");
+      grad.addColorStop(1, "#FDA4AF");
     } else {
-      grad.addColorStop(0, dark ? "#0F173A" : "#1D4ED8");
-      grad.addColorStop(0.45, dark ? "#1B49B2" : "#2563EB");
-      grad.addColorStop(0.82, dark ? "#3186FF" : "#0284C7");
-      grad.addColorStop(1, dark ? "#5CC6FC" : "#0EA5E9");
+      const tone = vState.accentTone || "cobalt";
+      const pal2d = {
+        cobalt: dark
+          ? ["#1E40AF", "#2563EB", "#3B82F6", "#60A5FA", "rgba(96,165,250,0.62)"]
+          : ["#1D4ED8", "#2563EB", "#0284C7", "#38BDF8", "rgba(56,189,248,0.62)"],
+        amber: dark
+          ? ["#9A3412", "#EA580C", "#F97316", "#FDBA74", "rgba(253,186,116,0.64)"]
+          : ["#C2410C", "#EA580C", "#F97316", "#FB923C", "rgba(251,146,60,0.62)"],
+        platinum: dark
+          ? ["#065F46", "#059669", "#10B981", "#6EE7B7", "rgba(110,231,183,0.64)"]
+          : ["#047857", "#059669", "#10B981", "#34D399", "rgba(52,211,153,0.62)"],
+        iris: dark
+          ? ["#4C1D95", "#7C3AED", "#8B5CF6", "#D8B4FE", "rgba(216,180,254,0.64)"]
+          : ["#5B21B6", "#7C3AED", "#A855F7", "#C084FC", "rgba(192,132,252,0.62)"],
+        indigo: dark
+          ? ["#312E81", "#4338CA", "#6366F1", "#A5B4FC", "rgba(165,180,252,0.64)"]
+          : ["#312E81", "#4F46E5", "#6366F1", "#818CF8", "rgba(129,140,248,0.62)"],
+        mono: dark
+          ? ["#3F3F46", "#71717A", "#A1A1AA", "#E4E4E7", "rgba(228,228,231,0.58)"]
+          : ["#3F3F46", "#52525B", "#71717A", "#A1A1AA", "rgba(161,161,170,0.56)"],
+      };
+      const stops = pal2d[tone] || pal2d.cobalt;
+      grad.addColorStop(0, stops[0]);
+      grad.addColorStop(0.45, stops[1]);
+      grad.addColorStop(0.82, stops[2]);
+      grad.addColorStop(1, stops[3]);
     }
     ctx.fillStyle = grad;
     ctx.fillRect(cx - T3P_GEO.R_IN, surfY, T3P_GEO.R_IN * 2, T3P_GEO.FLOOR_IN - surfY + 2);
@@ -809,7 +834,15 @@ function t3pDrawHero2DFallback(ctx, simState, vState, timeSec) {
     }
 
     // 3D elliptical meniscus
-    ctx.fillStyle = comp ? "rgba(196,181,253,0.6)" : crit ? "rgba(253,230,138,0.62)" : "rgba(125,211,252,0.62)";
+    const menColors = {
+      cobalt: "rgba(96,165,250,0.62)",
+      amber: "rgba(251,146,60,0.64)",
+      platinum: "rgba(52,211,153,0.64)",
+      iris: "rgba(192,132,252,0.64)",
+      indigo: "rgba(129,140,248,0.64)",
+      mono: "rgba(161,161,170,0.58)",
+    };
+    ctx.fillStyle = comp ? "rgba(196,181,253,0.6)" : crit ? "rgba(253,164,175,0.64)" : (menColors[vState.accentTone || "cobalt"] || menColors.cobalt);
     ctx.beginPath();
     ctx.ellipse(cx, surfY, T3P_GEO.R_IN - 0.5, 3.8, simState.tiltAngle || 0, 0, Math.PI * 2);
     ctx.fill();
@@ -853,10 +886,13 @@ function t3pDrawHero2DFallback(ctx, simState, vState, timeSec) {
 function t3pMountOpticalVial(canvas, mountOpts) {
   let glState = null;
   let glLost = false;
+  let lostNotified = false;
   let ctx2d = null;
   let scaleCanvas = null;
   let scaleCtx = null;
   let lastScaleSig = "";
+  const force2d = Boolean(mountOpts && mountOpts.force2d);
+  const onContextLost = mountOpts && typeof mountOpts.onContextLost === "function" ? mountOpts.onContextLost : null;
   let baseCssW = mountOpts && Number(mountOpts.cssW) > 0 ? Number(mountOpts.cssW) : T3P_GEO.W;
   let baseCssH = mountOpts && Number(mountOpts.cssH) > 0 ? Number(mountOpts.cssH) : T3P_GEO.H;
 
@@ -885,7 +921,7 @@ function t3pMountOpticalVial(canvas, mountOpts) {
         premultipliedAlpha: true,
         preserveDrawingBuffer: true,
       });
-      if (!gl) return null;
+      if (!gl || gl.isContextLost()) return null;
       const prog = t3pCompileShaderProgram(gl, T3P_VERT_SRC, T3P_FRAG_SRC);
       const buf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -927,17 +963,25 @@ function t3pMountOpticalVial(canvas, mountOpts) {
     glLost = true;
     glState = null;
     lastScaleSig = "";
-    try { ctx2d = canvas.getContext("2d"); } catch { ctx2d = null; }
     canvas.setAttribute("data-t3p-renderer", "2d");
+    if (!lostNotified && onContextLost) {
+      lostNotified = true;
+      try { onContextLost(); } catch {}
+    }
   };
 
-  glState = initGL();
+  glState = force2d ? null : initGL();
   if (glState) {
     canvas.addEventListener("webglcontextlost", onLost);
     canvas.setAttribute("data-t3p-renderer", "webgl2");
   } else {
     try { ctx2d = canvas.getContext("2d"); } catch { ctx2d = null; }
-    canvas.setAttribute("data-t3p-renderer", "2d");
+    // A canvas that has already acquired WebGL cannot be converted to a 2D canvas.
+    if (!ctx2d && !force2d && onContextLost) {
+      lostNotified = true;
+      onContextLost();
+    }
+    canvas.setAttribute("data-t3p-renderer", ctx2d ? "2d" : "unavailable");
   }
 
   return {
@@ -1065,7 +1109,9 @@ function t3pMountOpticalVial(canvas, mountOpts) {
           if (scaleTex) gl.deleteTexture(scaleTex);
           gl.deleteProgram(prog);
           gl.deleteBuffer(buf);
-          gl.getExtension("WEBGL_lose_context")?.loseContext();
+          // T3 can keep the settings panel mounted while hidden. Releasing a live canvas
+          // would make the next mount inherit an unusable context and a broken-image icon.
+          if (!canvas.isConnected) gl.getExtension("WEBGL_lose_context")?.loseContext();
         } catch {}
         glState = null;
       }
@@ -1085,14 +1131,14 @@ function t3pMiniColors(dark, crit, comp, hasData, tone) {
   if (!hasData) {
     return dark
       ? ["rgba(113,113,122,0.34)", "rgba(161,161,170,0.22)", "rgba(212,216,226,0.34)", "rgba(228,228,231,0.42)"]
-      : ["rgba(161,161,170,0.32)", "rgba(113,113,122,0.20)", "rgba(24,22,18,0.22)", "rgba(113,113,122,0.38)"];
+      : ["rgba(161,161,170,0.32)", "rgba(113,113,122,0.20)", "rgba(24,24,27,0.22)", "rgba(113,113,122,0.38)"];
   }
   if (comp) return ["#4C1D95", "#C4B5FD", "rgba(196,181,253,0.8)", "#EDE9FE"];
-  if (crit) return ["#B45309", "#FDE047", dark ? "rgba(251,191,36,0.84)" : "rgba(217,119,6,0.78)", "#FEF9C3"];
-  if (tone === "platinum") return dark ? ["#0F766E", "#5EEAD4", "rgba(94,234,212,0.74)", "#CCFBF1"] : ["#0F766E", "#14B8A6", "rgba(13,148,136,0.58)", "#FFFFFF"];
+  if (crit) return ["#BE123C", "#FB7185", dark ? "rgba(251,113,133,0.86)" : "rgba(225,29,72,0.80)", "#FFE4E6"];
+  if (tone === "platinum") return dark ? ["#065F46", "#6EE7B7", "rgba(52,211,153,0.78)", "#D1FAE5"] : ["#047857", "#10B981", "rgba(5,150,105,0.60)", "#FFFFFF"];
   if (tone === "indigo") return dark ? ["#1E2F8A", "#A5B4FC", "rgba(165,180,252,0.76)", "#E0E7FF"] : ["#1E3A8A", "#4F46E5", "rgba(55,48,163,0.56)", "#FFFFFF"];
-  if (tone === "iris") return ["#5B21B6", "#C4B5FD", "rgba(167,139,250,0.78)", "#EDE9FE"];
-  if (tone === "amber") return ["#B45309", "#FCD34D", "rgba(251,191,36,0.78)", "#FEF3C7"];
+  if (tone === "iris") return ["#6D28D9", "#D8B4FE", "rgba(192,132,252,0.82)", "#F3E8FF"];
+  if (tone === "amber") return dark ? ["#9A3412", "#FDBA74", "rgba(249,115,22,0.82)", "#FFEDD5"] : ["#C2410C", "#FB923C", "rgba(234,88,12,0.70)", "#FFFFFF"];
   if (tone === "mono") return dark ? ["#3F3F46", "#E4E4E7", "rgba(228,228,231,0.62)", "#F8FAFC"] : ["#334155", "#64748B", "rgba(51,65,85,0.5)", "#FFFFFF"];
   return dark
     ? ["#153184", "#67E8F9", "rgba(125,211,252,0.76)", "#E0F2FE"]
@@ -1145,7 +1191,7 @@ function t3pDrawMiniVial(canvas, simState, vState) {
     const pw = 20;
     const ph = 6;
     traceRR(px, py, pw, ph, ph * 0.5);
-    ctx.fillStyle = dark ? "rgba(15, 22, 38, 0.44)" : "rgba(24, 22, 18, 0.08)";
+    ctx.fillStyle = dark ? "rgba(15, 22, 38, 0.44)" : "rgba(24, 24, 27, 0.08)";
     ctx.fill();
 
     ctx.save();
@@ -1183,7 +1229,7 @@ function t3pDrawMiniVial(canvas, simState, vState) {
       ? cRim
       : dark
       ? "rgba(255,255,255,0.18)"
-      : "rgba(24,22,18,0.16)";
+      : "rgba(24,24,27,0.16)";
     ctx.lineWidth = 0.65;
     ctx.stroke();
     return;
@@ -1195,7 +1241,7 @@ function t3pDrawMiniVial(canvas, simState, vState) {
     const rad = 5.8;
     ctx.beginPath();
     ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-    ctx.strokeStyle = dark ? "rgba(255,255,255,0.18)" : "rgba(24,22,18,0.16)";
+    ctx.strokeStyle = dark ? "rgba(255,255,255,0.18)" : "rgba(24,24,27,0.16)";
     ctx.lineWidth = 2.1;
     ctx.stroke();
 
@@ -1237,7 +1283,7 @@ function t3pDrawMiniVial(canvas, simState, vState) {
   };
 
   traceCup(px, py, pw, ph, rTop, rBot);
-  ctx.fillStyle = dark ? "rgba(18, 26, 44, 0.34)" : "rgba(24, 22, 18, 0.045)";
+  ctx.fillStyle = dark ? "rgba(18, 26, 44, 0.34)" : "rgba(24, 24, 27, 0.045)";
   ctx.fill();
 
   ctx.save();
@@ -1307,17 +1353,25 @@ function t3pDrawMiniVial(canvas, simState, vState) {
     ? cRim
     : dark
     ? "rgba(255,255,255,0.20)"
-    : "rgba(24,22,18,0.18)";
+    : "rgba(24,24,27,0.18)";
   ctx.lineWidth = 0.78;
   ctx.stroke();
 }
 
 // ---------- Optional Subtle Composer Optical Prism Rim (Zero T3 DOM Mutation) ----------
 function t3pCreateComposerRim(options) {
+  const isForbiddenHostBgEl = (node) =>
+    Boolean(node && node.matches && node.matches('[data-slot="composer-host"], [data-slot="composer-shell"]'));
+
   const getComposerEl = () => {
     if (options && typeof options.getComposer === "function") {
       const el = options.getComposer();
-      if (el && el.isConnected) return el;
+      if (el && el.isConnected) {
+        if (el.matches?.('[data-chat-composer-main-surface="true"]')) return el;
+        const inner = el.querySelector?.('[data-chat-composer-main-surface="true"]');
+        if (inner && inner.isConnected) return inner;
+        if (!isForbiddenHostBgEl(el)) return el;
+      }
     }
     return document.querySelector('[data-chat-composer-main-surface="true"], .mock-composer');
   };
@@ -1328,7 +1382,7 @@ function t3pCreateComposerRim(options) {
   Object.assign(canvas.style, {
     position: "fixed",
     pointerEvents: "none",
-    zIndex: "20",
+    zIndex: "31",
     display: "none",
     left: "0px",
     top: "0px",
@@ -1338,11 +1392,17 @@ function t3pCreateComposerRim(options) {
   document.body.appendChild(canvas);
 
   let raf = 0;
+  let attachRaf = 0;
+  let ro = null;
+  let domMo = null;
   let disposed = false;
+  let appliedEl = null;
   let ptrX = -9999;
   let ptrY = -9999;
   let phase = 0;
   let lastTs = 0;
+  let cachedRect = null;
+  let cachedRectAt = 0;
   let state = {
     isDark: true,
     working: false,
@@ -1355,6 +1415,48 @@ function t3pCreateComposerRim(options) {
     sensitivity: "normal",
   };
 
+  const clearAmbientAttr = (el) => {
+    if (!el || !el.removeAttribute) return;
+    el.removeAttribute("data-t3p-composer-rim");
+    el.removeAttribute("data-t3p-rim-intensity");
+    el.removeAttribute("data-t3p-rim-state");
+    el.removeAttribute("data-t3p-tone");
+  };
+
+  const syncAmbientAttr = () => {
+    const el = getComposerEl();
+    const prevEl = appliedEl;
+    if (appliedEl && appliedEl !== el) {
+      clearAmbientAttr(appliedEl);
+      appliedEl = null;
+    }
+    if (!el || isForbiddenHostBgEl(el) || disposed || state.sensitivity === "static" || state.rimMode === "off") {
+      if (el) clearAmbientAttr(el);
+      appliedEl = null;
+      try { ro?.disconnect(); } catch {}
+      return;
+    }
+    el.setAttribute("data-t3p-composer-rim", state.rimMode === "silver" ? "silver" : "prism");
+    el.setAttribute("data-t3p-rim-intensity", state.intensity || "standard");
+    el.setAttribute(
+      "data-t3p-rim-state",
+      state.compacting ? "compacting" : state.critical ? "critical" : state.working ? "working" : "idle"
+    );
+    el.setAttribute("data-t3p-tone", state.accentTone || "cobalt");
+    appliedEl = el;
+    if (prevEl !== el) {
+      cachedRect = null;
+      cachedRectAt = 0;
+    }
+    if (prevEl !== el && typeof ResizeObserver === "function") {
+      try {
+        if (!ro) ro = new ResizeObserver(onResize);
+        else ro.disconnect();
+        ro.observe(el);
+      } catch {}
+    }
+  };
+
   const paletteStops = () => {
     if (state.compacting) {
       return state.isDark
@@ -1363,8 +1465,8 @@ function t3pCreateComposerRim(options) {
     }
     if (state.critical || state.lowQuotaBreath) {
       return state.isDark
-        ? [[0, "rgba(255,251,235,0.95)"], [0.28, "#FDE68A"], [0.62, "#F59E0B"], [1, "rgba(217,119,6,0)"]]
-        : [[0, "#EA580C"], [0.35, "#F59E0B"], [0.72, "#FBBF24"], [1, "rgba(251,191,36,0)"]];
+        ? [[0, "rgba(255,241,242,0.95)"], [0.28, "#FDA4AF"], [0.62, "#F43F5E"], [1, "rgba(225,29,72,0)"]]
+        : [[0, "#BE123C"], [0.35, "#E11D48"], [0.72, "#FB7185"], [1, "rgba(251,113,133,0)"]];
     }
     if (state.rimMode === "silver") {
       return state.isDark
@@ -1373,19 +1475,23 @@ function t3pCreateComposerRim(options) {
     }
     if (state.accentTone === "platinum") {
       return state.isDark
-        ? [[0, "rgba(240,253,250,0.94)"], [0.3, "#5EEAD4"], [0.68, "#14B8A6"], [1, "rgba(20,184,166,0)"]]
-        : [[0, "#0F766E"], [0.35, "#14B8A6"], [0.72, "#5EEAD4"], [1, "rgba(94,234,212,0)"]];
+        ? [[0, "rgba(236,253,245,0.95)"], [0.3, "#6EE7B7"], [0.68, "#10B981"], [1, "rgba(16,185,129,0)"]]
+        : [[0, "#047857"], [0.35, "#10B981"], [0.72, "#6EE7B7"], [1, "rgba(110,231,183,0)"]];
     }
     if (state.accentTone === "indigo") {
       return state.isDark
-        ? [[0, "rgba(238,242,255,0.95)"], [0.3, "#A5B4FC"], [0.68, "#4F6BFF"], [1, "rgba(79,107,255,0)"]]
-        : [[0, "#1E3A8A"], [0.35, "#4F46E5"], [0.72, "#818CF8"], [1, "rgba(129,140,248,0)"]];
+        ? [[0, "rgba(238,242,255,0.95)"], [0.3, "#A5B4FC"], [0.68, "#6366F1"], [1, "rgba(99,102,241,0)"]]
+        : [[0, "#312E81"], [0.35, "#4F46E5"], [0.72, "#818CF8"], [1, "rgba(129,140,248,0)"]];
     }
     if (state.accentTone === "iris") {
-      return [[0, state.isDark ? "rgba(245,243,255,0.95)" : "#8B5CF6"], [0.32, "#A58AF8"], [0.72, "#6D28D9"], [1, "rgba(109,40,217,0)"]];
+      return state.isDark
+        ? [[0, "rgba(245,243,255,0.96)"], [0.32, "#D8B4FE"], [0.72, "#8B5CF6"], [1, "rgba(139,92,246,0)"]]
+        : [[0, "#5B21B6"], [0.35, "#7C3AED"], [0.72, "#C084FC"], [1, "rgba(192,132,252,0)"]];
     }
     if (state.accentTone === "amber") {
-      return [[0, state.isDark ? "rgba(255,251,235,0.95)" : "#D97706"], [0.3, "#FDE68A"], [0.68, "#D97706"], [1, "rgba(217,119,6,0)"]];
+      return state.isDark
+        ? [[0, "rgba(255,247,237,0.96)"], [0.3, "#FDBA74"], [0.68, "#F97316"], [1, "rgba(249,115,22,0)"]]
+        : [[0, "#C2410C"], [0.35, "#EA580C"], [0.72, "#FB923C"], [1, "rgba(251,146,60,0)"]];
     }
     if (state.accentTone === "mono") {
       return state.isDark
@@ -1435,7 +1541,12 @@ function t3pCreateComposerRim(options) {
       clearSleep();
       return;
     }
+    if (!appliedEl || !appliedEl.isConnected || el !== appliedEl) {
+      syncAmbientAttr();
+    }
     const r = el.getBoundingClientRect();
+    cachedRect = r;
+    cachedRectAt = performance.now ? performance.now() : Date.now();
     if (r.width < 20 || r.height < 20) {
       clearSleep();
       return;
@@ -1568,6 +1679,21 @@ function t3pCreateComposerRim(options) {
   const onMove = (ev) => {
     ptrX = ev.clientX;
     ptrY = ev.clientY;
+    const ambientOn = Boolean(state.working || state.compacting || state.critical || state.lowQuotaBreath);
+    if (!ambientOn && canvas.style.display === "none") {
+      const now = performance.now ? performance.now() : Date.now();
+      let r = cachedRect;
+      if (!r || now - cachedRectAt > 120) {
+        const el = getComposerEl();
+        if (!el) return;
+        r = el.getBoundingClientRect();
+        cachedRect = r;
+        cachedRectAt = now;
+      }
+      const dxEdge = ptrX < r.left ? r.left - ptrX : ptrX > r.right ? ptrX - r.right : 0;
+      const dyEdge = ptrY < r.top ? r.top - ptrY : ptrY > r.bottom ? ptrY - r.bottom : 0;
+      if (Math.hypot(dxEdge, dyEdge) > 260) return;
+    }
     schedule();
   };
   const onLeave = () => {
@@ -1575,7 +1701,11 @@ function t3pCreateComposerRim(options) {
     ptrY = -9999;
     schedule();
   };
-  const onResize = () => schedule();
+  const onResize = () => {
+    cachedRect = null;
+    cachedRectAt = 0;
+    schedule();
+  };
   const onVis = () => {
     if (document.hidden) clearSleep();
     else schedule();
@@ -1604,18 +1734,25 @@ function t3pCreateComposerRim(options) {
     themeMo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
   }
 
-  let ro = null;
-  const el0 = getComposerEl();
-  if (el0 && typeof ResizeObserver === "function") {
-    try {
-      ro = new ResizeObserver(onResize);
-      ro.observe(el0);
-    } catch {}
+  syncAmbientAttr();
+
+  if (typeof MutationObserver === "function" && document.body) {
+    domMo = new MutationObserver(() => {
+      if (disposed || state.sensitivity === "static" || state.rimMode === "off") return;
+      if (appliedEl && appliedEl.isConnected) return;
+      if (attachRaf) return;
+      attachRaf = window.requestAnimationFrame(() => {
+        attachRaf = 0;
+        if (!disposed) syncAmbientAttr();
+      });
+    });
+    domMo.observe(document.body, { childList: true, subtree: true });
   }
 
   return {
     updateState(next) {
       state = { ...state, ...(next || {}) };
+      syncAmbientAttr();
       if (state.sensitivity === "static" || state.rimMode === "off") clearSleep();
       else schedule();
     },
@@ -1626,6 +1763,12 @@ function t3pCreateComposerRim(options) {
     },
     dispose() {
       disposed = true;
+      if (attachRaf) {
+        window.cancelAnimationFrame(attachRaf);
+        attachRaf = 0;
+      }
+      clearAmbientAttr(appliedEl || getComposerEl());
+      appliedEl = null;
       clearSleep();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerleave", onLeave);
@@ -1633,6 +1776,7 @@ function t3pCreateComposerRim(options) {
       window.removeEventListener("scroll", onResize, { capture: true });
       document.removeEventListener("visibilitychange", onVis);
       try { themeMo?.disconnect(); } catch {}
+      try { domMo?.disconnect(); } catch {}
       try { ro?.disconnect(); } catch {}
       canvas.remove();
     },

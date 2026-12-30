@@ -27,7 +27,9 @@ async function loadPhysics() {
       t3pCreateSpeedTracker, t3pRecordHistoryPoint, t3pAdviseContext, t3pPickAlternativeCarrier,
       t3pEstimateDraftTokens, t3pComputeContextMetrics, t3pInterpolateSnippet, t3pCreateWaterSim,
       t3pNormalizeVaultEntry, t3pTruncateVault, t3pSaveVaultVersion, t3pToggleVaultPin,
-      t3pTrimHistoryCache, t3pMergeHistoryPoints, t3pTrimSpeedCache
+      t3pTrimHistoryCache, t3pMergeHistoryPoints, t3pTrimSpeedCache,
+      t3pFmtQuotaEta, t3pNormalizeLimitGroups, t3pPickActiveLimitGroup,
+      t3pIsCompactUnsupportedError, t3pShouldAutoCompact
     };`,
     ctx
   );
@@ -119,6 +121,24 @@ test("computeContextMetrics covers slices, ghost draftFill, fallback model max, 
   const gOff = t3pComputeContextMetrics({ usedTokens: 196000, maxTokens: 200000 }, [], "", { guardThreshold: "off" });
   assert.equal(gOff.guardThreshold, null);
   assert.equal(gOff.shouldGuard, false);
+  assert.equal(gOff.autoCompactReached, false);
+
+  // autoCompactReached strictly respects user guardThreshold even when host autoCompactThreshold is lower (85% vs user 90%)
+  const ac90Below = t3pComputeContextMetrics(
+    { usedTokens: 168000, maxTokens: 200000, autoCompactThreshold: 170000 },
+    [],
+    "",
+    { guardThreshold: "90" }
+  );
+  assert.equal(ac90Below.shouldGuard, true);
+  assert.equal(ac90Below.autoCompactReached, false);
+  const ac90Hit = t3pComputeContextMetrics(
+    { usedTokens: 180000, maxTokens: 200000, autoCompactThreshold: 170000 },
+    [],
+    "",
+    { guardThreshold: "90" }
+  );
+  assert.equal(ac90Hit.autoCompactReached, true);
 });
 
 test("4-layer rate-quality filter rejects bursts/tool-windows/MAD-outliers and tracks Cache Breaks", async () => {
@@ -210,17 +230,26 @@ test("compaction calibration, route tracking, auto-carrier tones & advisor dual-
   assert.equal(rCmp.compactions[0].savedPct, 60);
   assert.equal(rCmp.history[rCmp.history.length - 1].compacted, true);
 
-  // Route mismatch & Auto-Carrier palettes
+  // Route mismatch & unified non-conflicting model-first Auto-Carrier palettes
   const rt0 = t3pTrackRoute(null, "antigravity", "gemini-4-neon", 1000);
   assert.equal(rt0.switched, false);
   const rt1 = t3pTrackRoute(rt0, "codex", "gpt-6.3-astra", 2000);
   assert.equal(rt1.switched, true);
   assert.equal(rt1.switchCount, 1);
   assert.equal(t3pCarrierKey("antigravity", "gemini-4-neon"), "antigravity");
-  assert.equal(t3pResolveCarrierTone("auto", "codex", "gpt-6.3-astra"), "platinum");
+  assert.equal(t3pCarrierKey("antigravity", "claude-sonnet-4"), "claude");
+  assert.equal(t3pCarrierKey("dsh-acp", "qwen-coder"), "dsh");
+  assert.equal(t3pCarrierKey("opencode-go", ""), "dsh");
+  assert.equal(t3pCarrierKey("agy", ""), "antigravity");
+  assert.equal(t3pCarrierKey("google", ""), "antigravity");
+  assert.equal(t3pCarrierKey("openai", "o3"), "codex");
+  assert.equal(t3pCarrierKey("anthropic", ""), "claude");
+  assert.equal(t3pResolveCarrierTone("auto", "dsh", "deepseek-v4.1-flash"), "cobalt");
   assert.equal(t3pResolveCarrierTone("auto", "claudeAgent", "claude-sonnet-4"), "amber");
-  assert.equal(t3pResolveCarrierTone("auto", "dsh", "deepseek-v4.1-flash"), "indigo");
-  assert.equal(t3pResolveCarrierTone("iris", "codex", "gpt-6.3-astra"), "iris");
+  assert.equal(t3pResolveCarrierTone("auto", "antigravity", "claude-sonnet-4"), "amber");
+  assert.equal(t3pResolveCarrierTone("auto", "codex", "gpt-6.3-astra"), "platinum");
+  assert.equal(t3pResolveCarrierTone("auto", "antigravity", "gemini-4-neon"), "iris");
+  assert.equal(t3pResolveCarrierTone("indigo", "codex", "gpt-6.3-astra"), "indigo");
 
   // Dual-risk advisor prioritizes bridge hint when context >=88% AND active carrier <20%
   const fullM = t3pComputeContextMetrics({ usedTokens: 184000, maxTokens: 200000 }, [], "");
@@ -235,7 +264,7 @@ test("compaction calibration, route tracking, auto-carrier tones & advisor dual-
   assert.ok(adv.text.includes("Codex"));
   assert.ok(!adv.text.includes("交接"));
 
-  // estTurnsLeft === 0 displays "<1 turn" wording
+  // estTurnsLeft === 0 warns at >=60% usage, stays calm ("info") below 60%
   const zeroTurnM = t3pComputeContextMetrics(
     { usedTokens: 150000, maxTokens: 200000, autoCompactThreshold: 170000 },
     [{ tokens: 100000 }, { tokens: 150000 }],
@@ -244,6 +273,15 @@ test("compaction calibration, route tracking, auto-carrier tones & advisor dual-
   assert.equal(zeroTurnM.estTurnsLeft, 0);
   const zeroAdv = t3pAdviseContext(zeroTurnM, {}, null, null, "antigravity", (zh) => zh);
   assert.ok(zeroAdv.text.includes("不足 1 轮"));
+
+  const calmLowM = t3pComputeContextMetrics(
+    { usedTokens: 90000, maxTokens: 200000, autoCompactThreshold: 170000 },
+    [{ tokens: 60000 }, { tokens: 90000 }],
+    ""
+  );
+  assert.equal(calmLowM.estTurnsLeft, 2);
+  const calmAdv = t3pAdviseContext(calmLowM, {}, null, null, "antigravity", (zh) => zh);
+  assert.equal(calmAdv.level, "info", "Must stay calm below 60% even when estTurnsLeft <= 4");
 });
 
 test("120Hz water simulation supports ripples, pendulum tilt, wet walls, droplets & calm sleep", async () => {
@@ -286,6 +324,37 @@ test("Draft Vault v2 preserves 3 versions per thread and protects pinned drafts 
   assert.equal(Object.keys(vault).length, 3);
 });
 
+test("Draft Vault caps the complete list at five including pins on load, save and update", async () => {
+  const { t3pTruncateVault, t3pSaveVaultVersion, t3pToggleVaultPin } = await loadPhysics();
+  const legacy = Object.fromEntries(Array.from({ length: 12 }, (_, i) =>
+    ["d" + i, { text: "old " + i, at: i + 1, pinned: i === 0 }]));
+  const limited = t3pTruncateVault(legacy);
+  assert.deepEqual(Object.keys(limited), ["d0", "d11", "d10", "d9", "d8"]);
+  assert.equal(Object.keys(legacy).length, 12, "loading should not write over legacy data");
+  assert.equal(Object.keys(t3pTruncateVault(legacy, 12)).length, 5);
+  const latest = t3pSaveVaultVersion(limited, "new", "sixth", "codex");
+  assert.equal(latest.saved, true);
+  assert.deepEqual(Object.keys(latest.vault), ["d0", "new", "d11", "d10", "d9"]);
+  let pinned = latest.vault;
+  for (const k of Object.keys(pinned)) if (!pinned[k].pinned) pinned = t3pToggleVaultPin(pinned, k);
+  const denied = t3pSaveVaultVersion(pinned, "overflow", "must stay in composer", "codex");
+  assert.equal(denied.saved, false);
+  assert.equal(denied.reason, "full");
+  assert.deepEqual(denied.vault, pinned);
+  const updated = t3pSaveVaultVersion(pinned, "new", "a revision", "codex");
+  assert.equal(updated.saved, true);
+  assert.equal(updated.vault.new.pinned, true);
+  assert.equal(updated.vault.new.versions.length, 2);
+  assert.equal(t3pSaveVaultVersion(updated.vault, "new", "a revision").reason, "unchanged");
+  assert.equal(t3pSaveVaultVersion(updated.vault, "new", "/compact").saved, false);
+  assert.equal(t3pSaveVaultVersion(updated.vault, "new", "x".repeat(20001)).reason, "too-long");
+  const freed = t3pToggleVaultPin(pinned, "d11");
+  const accepted = t3pSaveVaultVersion(freed, "overflow", "safe now", "codex");
+  assert.equal(accepted.saved, true);
+  assert.equal(Object.keys(accepted.vault).length, 5);
+  assert.ok(accepted.vault.overflow && !accepted.vault.d11);
+});
+
 test("server.mjs parseGitPorcelain & readMcpSummary never leak secrets/env/args/headers", async () => {
   const parsed = parseGitPorcelain("## main...origin/main [ahead 2, behind 1]\n M a.js\n?? new.txt\n");
   assert.deepEqual(parsed, { branch: "main", dirtyCount: 1, untrackedCount: 1, ahead: 2, behind: 1 });
@@ -325,8 +394,9 @@ test("server.mjs parseGitPorcelain & readMcpSummary never leak secrets/env/args/
     const handlers = new Map();
     await activate({ handle: (name, fn) => handlers.set(name, fn) });
     const ping = await handlers.get("ping")();
+    const manifest = JSON.parse(await fs.readFile(path.join(ROOT, "plugin.json"), "utf8"));
     assert.equal(ping.ok, true);
-    assert.equal(ping.version, "0.12.0");
+    assert.equal(ping.version, manifest.version);
     assert.ok(handlers.has("thread-telemetry"));
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
@@ -349,15 +419,21 @@ test("readThreadTelemetry reads numeric turn stats without leaking message text 
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL
       );
       CREATE TABLE orchestration_v2_projection_turn_items (
-        turn_item_id TEXT PRIMARY KEY, provider_turn_id TEXT, type TEXT NOT NULL
+        turn_item_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, provider_turn_id TEXT, type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'completed'
       );
+      CREATE INDEX orchestration_v2_projection_provider_turns_thread_idx
+        ON orchestration_v2_projection_provider_turns(thread_id);
+      CREATE INDEX orchestration_v2_projection_messages_thread_created_idx
+        ON orchestration_v2_projection_messages(thread_id, created_at, message_id);
+      CREATE INDEX orchestration_v2_projection_turn_items_thread_type_idx
+        ON orchestration_v2_projection_turn_items(thread_id, type, status);
     `);
 
     const secretMarker = "PRIVATE_USER_ASSISTANT_TEXT_MUST_NOT_LEAK_XYZ";
     const cjkBody = (secretMarker + " 你好世界测速样本数据验证").repeat(12); // ~312+ chars
     const insTurn = db.prepare("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?, ?, ?, ?, ?, ?, ?)");
     const insMsg = db.prepare("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?, ?, ?, ?, ?)");
-    const insItem = db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?, ?, ?)");
+    const insItem = db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?, ?, ?, ?, ?)");
 
     // Turn 1: zero-tool Antigravity turn -> real TTFT (2.0s) & exact non-reasoning output TPS
     insTurn.run(
@@ -381,7 +457,7 @@ test("readThreadTelemetry reads numeric turn stats without leaking message text 
     );
     insMsg.run("m-2", "th-ag", "assistant", "2026-12-30T08:04:50.000Z", "2026-12-30T08:05:00.000Z", JSON.stringify({ text: cjkBody }));
     for (let i = 0; i < 25; i += 1) {
-      insItem.run(`ti-${i}`, "pt-2", "command_execution");
+      insItem.run(`ti-${i}`, "th-ag", "pt-2", "command_execution", "completed");
     }
 
     // Codex thread with exact tokenUsage window points
@@ -395,6 +471,18 @@ test("readThreadTelemetry reads numeric turn stats without leaking message text 
       })
     );
     insMsg.run("m-cx-1", "th-cx", "assistant", "2026-12-30T08:10:03.000Z", "2026-12-30T08:10:15.000Z", JSON.stringify({ text: cjkBody }));
+
+    // Assert zero full-table SCAN on all 3 indexed telemetry queries (P0 event-loop freeze regression guard)
+    const { TELEMETRY_QUERIES, terminateSqliteWorker } = await import("../server.mjs");
+    for (const [label, qSql, args] of [
+      ["turns", TELEMETRY_QUERIES.turns, ["th-ag"]],
+      ["messages", TELEMETRY_QUERIES.messages, ["th-ag", "2026-12-30T08:00:00.000Z"]],
+      ["turnItems", TELEMETRY_QUERIES.turnItems, ["th-ag"]],
+    ]) {
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${qSql}`).all(...args).map((r) => String(r.detail || "")).join(" | ");
+      assert.ok(!/\bSCAN\b/i.test(plan), `Unexpected full-table SCAN in ${label}: ${plan}`);
+      assert.ok(/\bSEARCH\b/i.test(plan), `Expected indexed SEARCH in ${label}: ${plan}`);
+    }
     db.close();
 
     const agRes = await readThreadTelemetry(dbPath, "th-ag");
@@ -420,6 +508,7 @@ test("readThreadTelemetry reads numeric turn stats without leaking message text 
 
     const badRes = await readThreadTelemetry(dbPath, "");
     assert.equal(badRes.ok, false);
+    terminateSqliteWorker();
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
@@ -444,7 +533,8 @@ test("speedTracker hydration is idempotent, observeStream & caches work, and tur
   };
   const h1 = trk.hydrateFromTelemetry("th-1", tel);
   assert.equal(h1.latestCacheHitPct, 96);
-  assert.equal(h1.avgCacheHitPct, 88);
+  // Token-weighted average: (80000 + 192000) / (100000 + 200000) = 90.67% -> 91%
+  assert.equal(h1.avgCacheHitPct, 91);
   assert.equal(h1.savedTokens, 272000);
   assert.equal(h1.latestTps, 120);
   assert.equal(h1.ttftSec, 1.5);
@@ -452,16 +542,28 @@ test("speedTracker hydration is idempotent, observeStream & caches work, and tur
   // Calling hydrateFromTelemetry again with identical payload must NOT double-count savedTokens
   const h2 = trk.hydrateFromTelemetry("th-1", tel);
   assert.equal(h2.savedTokens, 272000);
-  assert.equal(h2.avgCacheHitPct, 88);
+  assert.equal(h2.avgCacheHitPct, 91);
 
-  // Export & import cache preserves telemetry across restarts
+  // Export & import cache preserves telemetry + token-weighted totals across restarts
   const exported = t3pTrimSpeedCache(trk.exportCache(), 20);
   const trk2 = t3pCreateSpeedTracker();
   trk2.importCache(exported);
   const rest = trk2.getStats("th-1");
   assert.equal(rest.latestCacheHitPct, 96);
+  assert.equal(rest.avgCacheHitPct, 91);
   assert.equal(rest.savedTokens, 272000);
   assert.equal(rest.latestTps, 120);
+
+  // Verify token weighting beats arithmetic mean on skewed cold-start vs long tool turn
+  const trkW = t3pCreateSpeedTracker();
+  const wRes = trkW.hydrateFromTelemetry("th-w", {
+    ok: true,
+    turns: [
+      { ordinal: 1, model: "gemini-4-neon", inputTokens: 20000, cachedInputTokens: 8000, completedAtMs: 1000 },
+      { ordinal: 2, model: "gemini-4-neon", inputTokens: 800000, cachedInputTokens: 784000, completedAtMs: 2000 },
+    ],
+  });
+  assert.equal(wRes.avgCacheHitPct, 97, "Token-weighted average must be 97%, not arithmetic 69%");
 
   // Live DOM stream observer fills TTFT & TPS when host omits outputTokens
   const trk3 = t3pCreateSpeedTracker();
@@ -504,17 +606,256 @@ test("speedTracker hydration is idempotent, observeStream & caches work, and tur
   assert.equal(trimmed.a.length, 2);
 });
 
+test("t3pNormalizeLimitGroups splits Antigravity pools, computes ETAs/pace & falls back to carrierPulse", async () => {
+  const { t3pFmtQuotaEta, t3pNormalizeLimitGroups, t3pPickActiveLimitGroup } = await loadPhysics();
+  assert.equal(t3pFmtQuotaEta(-1000, (z) => z), "即将刷新");
+  assert.equal(t3pFmtQuotaEta(47 * 60 * 1000, (z) => z), "47m");
+  assert.equal(t3pFmtQuotaEta((2 * 60 + 15) * 60 * 1000, (z) => z), "2h15m");
+  assert.equal(t3pFmtQuotaEta((6 * 24 + 2) * 3600 * 1000, (z) => z), "6d2h");
+
+  const now = 1_798_620_000_000;
+  const isoIn = (ms) => new Date(now + ms).toISOString();
+  const limits = {
+    groups: [
+      {
+        id: "antigravity",
+        driver: "antigravity",
+        name: "Antigravity",
+        windows: [
+          {
+            id: "5h:gemini_5h",
+            kind: "5h",
+            label: "5h",
+            remainingPercent: 60,
+            pace: "under",
+            accounts: [{ id: "a1", remainingPercent: 60, timeLeftPercent: 28, resetsAt: isoIn(47 * 60000) }],
+          },
+          {
+            id: "weekly:gemini_week",
+            kind: "weekly",
+            label: "Weekly",
+            remainingPercent: 74,
+            pace: "ahead",
+            accounts: [{ id: "a1", remainingPercent: 74, timeLeftPercent: 86, resetsAt: isoIn((6 * 24 + 2) * 3600000) }],
+          },
+          {
+            id: "5h:agy_3p_5h",
+            kind: "5h",
+            label: "Claude / GPT 5h",
+            remainingPercent: 12,
+            pace: "ahead",
+            accounts: [{ id: "a1", remainingPercent: 12, timeLeftPercent: 40, resetsAt: isoIn(90 * 60000) }],
+          },
+          {
+            id: "weekly:agy_3p_week",
+            kind: "weekly",
+            label: "Claude / GPT Weekly",
+            remainingPercent: 82,
+            pace: "on",
+            accounts: [{ id: "a1", remainingPercent: 82, timeLeftPercent: 80, resetsAt: isoIn(5 * 86400000) }],
+          },
+          {
+            id: "balance:credits",
+            kind: "balance",
+            label: "Credits",
+            remainingPercent: 50,
+            accounts: [],
+          },
+        ],
+      },
+      {
+        id: "codex",
+        driver: "codex",
+        name: "Codex",
+        windows: [
+          {
+            id: "5h:primary",
+            kind: "5h",
+            label: "5h",
+            remainingPercent: 88,
+            pace: "on",
+            accounts: [{ id: "c1", remainingPercent: 88, timeLeftPercent: 84, resetsAt: isoIn(135 * 60000) }],
+          },
+        ],
+      },
+      {
+        id: "relay-codex-dup",
+        driver: null,
+        name: "Relay · Codex",
+        windows: [
+          {
+            id: "5h:relay",
+            kind: "5h",
+            label: "5h",
+            remainingPercent: 42,
+            pace: "on",
+            accounts: [{ id: "r1", remainingPercent: 42, timeLeftPercent: 50, resetsAt: isoIn(100 * 60000) }],
+          },
+        ],
+      },
+      {
+        id: "dsh-go",
+        driver: null,
+        name: "DSH · OpenCode Go",
+        windows: [
+          {
+            id: "5h:go",
+            kind: "5h",
+            label: "5h",
+            remainingPercent: 95,
+            pace: "under",
+            accounts: [{ id: "d1", remainingPercent: 95, timeLeftPercent: 80, resetsAt: isoIn(180 * 60000) }],
+          },
+        ],
+      },
+    ],
+  };
+  const groups = t3pNormalizeLimitGroups(limits, null, now);
+  assert.equal(groups.length, 4);
+  assert.deepEqual(Array.from(groups, (g) => g.tabLabel), ["Gemini", "Claude", "Codex", "DSH"]);
+  assert.equal(groups[0].status, "tight");
+  assert.equal(groups[0].windows[0].expectedPct, 28);
+  assert.equal(t3pFmtQuotaEta(groups[0].windows[0].etaMs, (z) => z), "47m");
+  assert.equal(t3pFmtQuotaEta(groups[0].windows[1].etaMs, (z) => z), "6d2h");
+  assert.equal(groups[1].status, "low");
+  assert.equal(groups[1].title, "Claude");
+  assert.equal(groups[2].driver, "codex");
+  assert.equal(groups[2].id, "codex");
+  assert.equal(groups[2].title, "Codex");
+  assert.equal(groups[2].poolKey, "codex");
+  assert.equal(groups[3].id, "dsh-go");
+  assert.equal(groups[3].title, "DSH");
+  assert.equal(groups[3].rawName, "DSH · OpenCode Go");
+  assert.equal(groups[3].poolKey, "dsh");
+  assert.equal(t3pPickActiveLimitGroup(groups, null, "antigravity", "gemini-4-neon").id, "antigravity:gemini");
+  assert.equal(t3pPickActiveLimitGroup(groups, null, "antigravity", "claude-opus-5-5").id, "antigravity:claude");
+  assert.equal(t3pPickActiveLimitGroup(groups, null, "codex", "gpt-6.3-astra").id, "codex");
+  assert.equal(t3pPickActiveLimitGroup(groups, "codex", "antigravity", "gemini-4-neon").id, "codex");
+
+  const fallback = t3pNormalizeLimitGroups(null, { carriers: { antigravity: { remPct: 55, label: "Antigravity" } } }, now);
+  assert.equal(fallback.length, 1);
+  assert.equal(fallback[0].source, "pulse");
+  assert.equal(fallback[0].windows[0].remPct, 55);
+});
+
+test("silent background auto-compaction enforces unsupported detection and all guardrails", async () => {
+  const { t3pIsCompactUnsupportedError, t3pShouldAutoCompact, t3pRecordHistoryPoint } = await loadPhysics();
+
+  assert.equal(t3pIsCompactUnsupportedError(new Error("ProviderCompactionUnsupportedError: nope")), true);
+  assert.equal(t3pIsCompactUnsupportedError({ name: "ProviderCompactionUnsupportedError" }), true);
+  assert.equal(t3pIsCompactUnsupportedError({ _tag: "ProviderCompactionUnsupportedError" }), true);
+  assert.equal(t3pIsCompactUnsupportedError({ error: { _tag: "ProviderCompactionUnsupportedError" } }), true);
+  assert.equal(t3pIsCompactUnsupportedError({ error: { cause: { _tag: "ProviderCompactionUnsupportedError" } } }), true);
+  assert.equal(t3pIsCompactUnsupportedError({ cause: { name: "ProviderCompactionUnsupportedError" } }), true);
+  const cyclic = { name: "WrapperError" };
+  cyclic.cause = cyclic;
+  assert.equal(t3pIsCompactUnsupportedError(cyclic), false);
+  assert.equal(t3pIsCompactUnsupportedError("This provider does not support /compact."), true);
+  assert.equal(t3pIsCompactUnsupportedError("network timeout"), false);
+
+  const delayed = t3pRecordHistoryPoint(
+    [{ tokens: 180000, at: 1 }],
+    [],
+    { usedTokens: 144000, compacting: false, wasCompacting: false, pendingCompactDrop: true, pendingCompactBase: 180000, nowMs: 2 }
+  );
+  assert.equal(delayed.compacted, true);
+  assert.equal(delayed.compactions[0].savedPct, 20);
+  const delayedAfterSameTail = t3pRecordHistoryPoint(
+    [{ tokens: 170000, at: 1 }],
+    [],
+    { usedTokens: 144000, compacting: false, wasCompacting: false, pendingCompactDrop: true, pendingCompactBase: 180000, nowMs: 2 }
+  );
+  assert.equal(delayedAfterSameTail.compacted, true);
+  assert.equal(delayedAfterSameTail.compactions[0].before, 180000);
+  assert.equal(delayedAfterSameTail.compactions[0].savedPct, 20);
+
+  const base = {
+    enabled: true,
+    shouldGuard: true,
+    compacting: false,
+    working: false,
+    justFinishedTurn: true,
+    hasThreadId: true,
+    hasModel: true,
+    unsupported: false,
+    usedTokens: 170000,
+    maxTokens: 200000,
+    nowMs: 1_000_000,
+    lastCompactAt: 0,
+    blockedAtTokens: 0,
+  };
+  const readyRes = t3pShouldAutoCompact(base);
+  assert.equal(readyRes.allow, true);
+  assert.equal(readyRes.reason, "ready");
+  assert.equal(t3pShouldAutoCompact({ ...base, enabled: false }).reason, "disabled");
+  assert.equal(t3pShouldAutoCompact({ ...base, shouldGuard: false }).reason, "below-threshold");
+  assert.equal(t3pShouldAutoCompact({ ...base, compacting: true }).reason, "compacting");
+  assert.equal(t3pShouldAutoCompact({ ...base, working: true }).reason, "working");
+  assert.equal(t3pShouldAutoCompact({ ...base, justFinishedTurn: false }).reason, "not-turn-end");
+  assert.equal(t3pShouldAutoCompact({ ...base, hasThreadId: false }).reason, "no-thread");
+  assert.equal(t3pShouldAutoCompact({ ...base, hasModel: false }).reason, "no-model");
+  assert.equal(t3pShouldAutoCompact({ ...base, unsupported: true }).reason, "unsupported");
+  assert.equal(t3pShouldAutoCompact({ ...base, lastCompactAt: 800_000 }).reason, "cooldown");
+  assert.equal(t3pShouldAutoCompact({ ...base, lastCompactAt: 300_000 }).allow, true);
+  // +5% plateau guard (max 200k -> +10k required unless cleared on actual compaction drop)
+  assert.equal(t3pShouldAutoCompact({ ...base, blockedAtTokens: 165000, usedTokens: 174999 }).reason, "plateau");
+  assert.equal(t3pShouldAutoCompact({ ...base, blockedAtTokens: 165000, usedTokens: 175000 }).allow, true);
+  assert.equal(t3pShouldAutoCompact({ ...base, blockedAtTokens: 0, usedTokens: 170000 }).allow, true);
+});
+
+test("effort.js stays 100% English and computes 3-tier starlight metrics and exact vertical drag mapping", async () => {
+  const physCode = await fs.readFile(path.join(ROOT, "physics.js"), "utf8");
+  const effCode = await fs.readFile(path.join(ROOT, "effort.js"), "utf8");
+  assert.ok(!/T3P_EFFORT_ZH|跟随提供方|推理强度/.test(effCode.replace("effort|推理强度", "")), "effort.js must contain no Chinese labels");
+  const ctx = vm.createContext({ Math, Number, String, Array, Object, Boolean, RegExp, Float32Array, Date, Map });
+  vm.runInContext(
+    `${physCode}\n;\n${effCode}\n;globalThis.__eff = { t3pComputeEffortMetrics, t3pEffortPosFromY, t3pEffortEnglishLabel, t3pEffortEnglishHint };`,
+    ctx
+  );
+  const { t3pComputeEffortMetrics, t3pEffortPosFromY, t3pEffortEnglishLabel, t3pEffortEnglishHint } = ctx.__eff;
+  assert.equal(t3pEffortEnglishLabel({ id: "on", label: "\u5f00" }), "On");
+  assert.equal(t3pEffortEnglishLabel({ id: "off", label: "\u5173" }), "Off");
+  assert.equal(t3pEffortEnglishLabel({ id: "extra-high", label: "\u6781\u9ad8" }), "Extra High");
+  assert.equal(t3pEffortEnglishLabel({ id: "", label: "\u672a\u77e5\u6863\u4f4d" }), "Custom");
+  assert.equal(t3pEffortEnglishLabel({ id: "", label: "\u3400" }), "Custom");
+  assert.equal(t3pEffortEnglishLabel({ id: "", label: "\u304b\u306a" }), "Custom");
+  assert.equal(t3pEffortEnglishLabel({ id: "", label: "\ud55c\uae00" }), "Custom");
+  assert.equal(t3pEffortEnglishLabel({ id: "", label: "" }), "Default");
+  assert.equal(t3pEffortEnglishHint("\u8f83\u9ad8\u63a8\u7406\u6df1\u5ea6"), "");
+  assert.equal(t3pEffortEnglishHint("\u304b\u306a hint"), "");
+  assert.equal(t3pEffortEnglishHint("\ud55c\uae00 hint"), "");
+  assert.equal(t3pEffortEnglishHint("Higher depth"), "Higher depth");
+  const low = t3pComputeEffortMetrics(0, 4);
+  assert.equal(low.tier, "low");
+  assert.equal(low.starOpacity, 0);
+  assert.equal(low.pos, 0);
+  const mid = t3pComputeEffortMetrics(2, 4);
+  assert.equal(mid.tier, "mid");
+  assert.ok(mid.starOpacity > 0.35 && mid.starOpacity < 1);
+  const high = t3pComputeEffortMetrics(3, 4);
+  assert.equal(high.tier, "high");
+  assert.equal(high.starOpacity, 1);
+  assert.equal(high.pos, 1);
+  const rect = { top: 100, bottom: 260, height: 160, width: 28 };
+  // n=4 -> cap=20, span=120 -> bottom stop center at 240, top stop center at 120
+  assert.equal(t3pEffortPosFromY(240, rect, 4), 0);
+  assert.equal(t3pEffortPosFromY(120, rect, 4), 1);
+  assert.equal(t3pEffortPosFromY(180, rect, 4), 0.5);
+  assert.equal(t3pEffortPosFromY(999, rect, 4), 0);
+  assert.equal(t3pEffortPosFromY(0, rect, 4), 1);
+});
+
 test("t3-prism stays strictly independent from quota panel and passes manifest checks", async () => {
   const manifest = JSON.parse(await fs.readFile(path.join(ROOT, "plugin.json"), "utf8"));
   assert.equal(manifest.id, "t3-prism");
   assert.equal(manifest.apiVersion, 11);
-  assert.equal(manifest.version, "0.12.0");
-  assert.deepEqual(manifest.entries.web, ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "web.js"]);
+  assert.equal(manifest.version, "0.14.0");
+  assert.deepEqual(manifest.entries.web, ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "effort.js", "settings.js", "web.js"]);
   assert.ok(manifest.description.length <= 300);
   assert.ok(manifest.locales.en.description.length <= 300);
   const allCode = (
     await Promise.all(
-      ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "web.js", "server.mjs"].map((f) => fs.readFile(path.join(ROOT, f), "utf8"))
+      ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "effort.js", "settings.js", "web.js", "server.mjs"].map((f) => fs.readFile(path.join(ROOT, f), "utf8"))
     )
   ).join("\n");
   assert.ok(!allCode.includes("48673"));

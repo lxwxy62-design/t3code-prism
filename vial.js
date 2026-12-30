@@ -1,5 +1,5 @@
-// T3 Prism v0.12.0 — Obsidian Prism unified dual-entry flow, 15x21 frameless crystal cup,
-// Cache-first bar, DB/stream telemetry hydration, turn-derived spectrum & 280ms big card (MIT).
+// T3 Prism v0.13.1 — Obsidian Prism unified dual-entry flow, 15x21 frameless crystal cup,
+// dual-window passive host quota block, Cache-first bar, DB/stream telemetry & 280ms big card (MIT).
 
 function T3PIcon({ h, name, size = 14, color = "currentColor" }) {
   const strokeProps = {
@@ -132,12 +132,13 @@ function t3pClampPos(rect, popW, popH, gap) {
   return { left: Math.round(left), top: Math.round(top) };
 }
 
-function t3pStatusWord(metrics, working, compacting) {
-  if (compacting) return "COMPACTING";
-  if (!metrics.hasData) return "STANDBY";
-  if (metrics.critical) return "GUARD";
-  if (working) return "STREAMING";
-  return "IDLE";
+function t3pStatusWord(metrics, working, compacting, tr) {
+  const say = typeof tr === "function" ? tr : (zh, en) => en;
+  if (compacting) return say("压缩中", "Compacting");
+  if (!metrics.hasData) return say("待命", "Standby");
+  if (metrics.critical) return say("预警", "Guard");
+  if (working) return say("输出中", "Streaming");
+  return say("空闲", "Idle");
 }
 
 function T3PVialCanvas(props) {
@@ -165,6 +166,7 @@ function T3PVialCanvas(props) {
   const cssW = isHero ? (props.heroW || 96) : miniStyle === "capsule" ? 22 : miniStyle === "ring" ? 16 : 15;
   const cssH = isHero ? (props.heroH || 220) : miniStyle === "capsule" ? 7 : miniStyle === "ring" ? 16 : 21;
 
+  const [glGen, setGlGen] = React.useState(0);
   const canvasRef = React.useRef(null);
   const opticalRef = React.useRef(null);
   const simRef = React.useRef(null);
@@ -219,7 +221,12 @@ function T3PVialCanvas(props) {
     const vState = buildVisualState(p);
     if (isHero) {
       if (!opticalRef.current) {
-        opticalRef.current = t3pMountOpticalVial(canvas, { cssW: vState.cssW, cssH: vState.cssH });
+        opticalRef.current = t3pMountOpticalVial(canvas, {
+          cssW: vState.cssW,
+          cssH: vState.cssH,
+          force2d: glGen >= 2,
+          onContextLost: () => setGlGen((n) => (n < 2 ? n + 1 : n)),
+        });
         if (typeof p.onRendererMode === "function") {
           const mode = opticalRef.current.getRendererMode();
           Promise.resolve().then(() => p.onRendererMode(mode));
@@ -229,7 +236,7 @@ function T3PVialCanvas(props) {
     } else {
       t3pDrawMiniVial(canvas, simState, vState);
     }
-  }, [isHero, buildVisualState]);
+  }, [isHero, buildVisualState, glGen]);
 
   const startLoop = React.useCallback(() => {
     if (rafRef.current) return;
@@ -254,6 +261,19 @@ function T3PVialCanvas(props) {
     };
     rafRef.current = window.requestAnimationFrame(tick);
   }, [renderOnce, reducedMotion]);
+
+  React.useEffect(() => {
+    return () => {
+      if (rafRef.current) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+      if (opticalRef.current) {
+        opticalRef.current.dispose();
+        opticalRef.current = null;
+      }
+    };
+  }, [glGen, isHero]);
 
   React.useEffect(() => {
     const sim = simRef.current;
@@ -281,6 +301,7 @@ function T3PVialCanvas(props) {
     cssH,
     stirSignal,
     reducedMotion,
+    glGen,
     renderOnce,
     startLoop,
   ]);
@@ -292,19 +313,6 @@ function T3PVialCanvas(props) {
     simRef.current.slosh(sloshImpulse.impulse || 0.65);
     startLoop();
   }, [sloshImpulse, reducedMotion, sensitivity, startLoop]);
-
-  React.useEffect(() => {
-    return () => {
-      if (rafRef.current) {
-        window.cancelAnimationFrame(rafRef.current);
-        rafRef.current = 0;
-      }
-      if (opticalRef.current) {
-        opticalRef.current.dispose();
-        opticalRef.current = null;
-      }
-    };
-  }, []);
 
   const handlePointerMove = React.useCallback(
     (ev) => {
@@ -342,6 +350,7 @@ function T3PVialCanvas(props) {
   );
 
   return h("canvas", {
+    key: isHero ? "hero-" + glGen : "mini",
     ref: canvasRef,
     className: isHero ? "t3p-canvas-hero" + (interactive ? " is-interactive" : "") : "t3p-canvas-mini",
     style: { width: cssW + "px", height: cssH + "px" },
@@ -355,12 +364,12 @@ function T3PVialCanvas(props) {
 
 function T3PSparkline({ h, points, maxTokens, compactAt, tone, height = 38, width = 264, showAxis = false, mode = "cumulative", hoveredIdx = null, onHoverIdx = null }) {
   const w = width;
-  const padX = showAxis ? 36 : 6;
+  const padX = showAxis ? 46 : 6;
   const padRight = 6;
   const padY = 6;
   const list = Array.isArray(points) ? points.filter((p) => p && Number.isFinite(p.tokens)) : [];
   const strokeColor =
-    tone === "danger" ? "#f59e0b" : tone === "compacting" ? "#a78bfa" : "var(--t3p-hue-mid)";
+    tone === "danger" ? "#e11d48" : tone === "compacting" ? "#a78bfa" : "var(--t3p-hue-mid)";
 
   if (list.length < 2) {
     return h(
@@ -401,7 +410,7 @@ function T3PSparkline({ h, points, maxTokens, compactAt, tone, height = 38, widt
         onMouseLeave: onHoverIdx ? () => onHoverIdx(null) : undefined,
       },
       h("line", { x1: padX, x2: w - padRight, y1: baseLineY.toFixed(1), y2: baseLineY.toFixed(1), stroke: "currentColor", strokeOpacity: 0.22, strokeWidth: 1 }),
-      showAxis ? h("text", { x: 4, y: padY + 6, fontSize: 9.5, fill: "currentColor", opacity: 0.56 }, "+" + t3pFmtTok(maxAbs)) : null,
+      showAxis ? h("text", { x: 4, y: padY + 7, fontSize: 11, fill: "currentColor" }, "+" + t3pFmtTok(maxAbs)) : null,
       deltas.map((d, idx) => {
         const cx = padX + idx * barSlot + barSlot * 0.5;
         const x = cx - barW * 0.5;
@@ -458,14 +467,14 @@ function T3PSparkline({ h, points, maxTokens, compactAt, tone, height = 38, widt
       "data-t3p-spark-mode": "cumulative",
       onMouseLeave: onHoverIdx ? () => onHoverIdx(null) : undefined,
     },
-    showAxis && (compactY === null || compactY > padY + 14)
-      ? h("text", { x: 4, y: padY + 6, fontSize: 9.5, fill: "currentColor", opacity: 0.56 }, t3pFmtTok(topVal))
+    showAxis && (compactY === null || compactY > padY + 16)
+      ? h("text", { x: 4, y: padY + 7, fontSize: 11, fill: "currentColor" }, t3pFmtTok(topVal))
       : null,
     compactY !== null
-      ? h("line", { x1: padX, x2: w - padRight, y1: compactY.toFixed(1), y2: compactY.toFixed(1), stroke: "#fbbf24", strokeOpacity: 0.42, strokeWidth: 1, strokeDasharray: "3 3" })
+      ? h("line", { x1: padX, x2: w - padRight, y1: compactY.toFixed(1), y2: compactY.toFixed(1), stroke: "#fbbf24", strokeOpacity: 0.48, strokeWidth: 1, strokeDasharray: "3 3" })
       : null,
     showAxis && compactY !== null
-      ? h("text", { x: 4, y: Math.min(height - 3, compactY + 3).toFixed(1), fontSize: 9.5, fill: "#d97706", opacity: 0.88 }, t3pFmtTok(compactAt))
+      ? h("text", { x: 4, y: Math.max(padY + 9, Math.min(height - 4, compactY + 3)).toFixed(1), fontSize: 11, fill: "var(--t3p-warn)" }, t3pFmtTok(compactAt))
       : null,
     h("path", { d: areaD, fill: strokeColor, fillOpacity: 0.14 }),
     h("path", { d: lineD, fill: "none", stroke: strokeColor, strokeWidth: 1.65, strokeLinecap: "round", strokeLinejoin: "round" }),
@@ -514,15 +523,19 @@ function T3PSegBar({ h, metrics, compacting, hoveredSlice, onHoverSlice }) {
   );
 }
 
-function T3PVialToolbarWidget({
+function T3PVialPopovers({
   host,
   modules,
-  showQuickSnipBtn,
   toolbarTelemetry = true,
   toolbarMetrics,
+  telemetryMode = "avg",
+  setTelemetryMode,
+  toggleTelemetryMode,
   speedCardEnabled = false,
   guardThreshold = "85",
   showQuotaRow = false,
+  hiddenQuotaGroups = [],
+  rimMode = "prism",
   vialStyle,
   vialSensitivity,
   accentTone,
@@ -537,8 +550,14 @@ function T3PVialToolbarWidget({
   activeCarrier,
   onRendererMode,
   useChatSnapshot,
+  activeOverlay = null,
+  setActiveOverlay,
+  closeOverlays,
+  overlayAnchors,
   openToolbox,
   openSettings,
+  autoCompactByThread = null,
+  triggerCompact,
   saveDraftSnapshot,
   restoreDraft,
   notify,
@@ -549,17 +568,41 @@ function T3PVialToolbarWidget({
   const { React, h } = host;
   const snap = useChatSnapshot();
   const isDark = t3pUseDarkMode(React);
-  const btnRef = React.useRef(null);
-  const snipBtnRef = React.useRef(null);
   const popRef = React.useRef(null);
   const snipPopRef = React.useRef(null);
   const speedCardRef = React.useRef(null);
   const secRefs = React.useRef({});
   const dragRef = React.useRef({ active: false, lastX: 0 });
   const secDragRef = React.useRef({ timer: 0, pointerId: null, id: null, startX: 0, startY: 0, active: false, dropIdx: null });
-  const [open, setOpen] = React.useState(false);
-  const [snipOpen, setSnipOpen] = React.useState(false);
-  const [speedOpen, setSpeedOpen] = React.useState(false);
+  const open = activeOverlay === "popover";
+  const snipOpen = activeOverlay === "snips";
+  const speedOpen = activeOverlay === "speed";
+  const setOpen = (v) => {
+    if (typeof setActiveOverlay !== "function") return;
+    const next = typeof v === "function" ? v(open) : v;
+    if (next) setActiveOverlay("popover");
+    else if (open) setActiveOverlay(null);
+  };
+  const setSnipOpen = (v) => {
+    if (typeof setActiveOverlay !== "function") return;
+    const next = typeof v === "function" ? v(snipOpen) : v;
+    if (next) setActiveOverlay("snips");
+    else if (snipOpen) setActiveOverlay(null);
+  };
+  const setSpeedOpen = (v) => {
+    if (typeof setActiveOverlay !== "function") return;
+    const next = typeof v === "function" ? v(speedOpen) : v;
+    if (next) setActiveOverlay("speed");
+    else if (speedOpen) setActiveOverlay(null);
+  };
+  const getVialBtn = React.useCallback(
+    () => (overlayAnchors && overlayAnchors.vialBtn && overlayAnchors.vialBtn.isConnected ? overlayAnchors.vialBtn : document.querySelector('[data-t3p-vial-trigger="1"]')),
+    [overlayAnchors]
+  );
+  const getSnipBtn = React.useCallback(
+    () => (overlayAnchors && overlayAnchors.snipBtn && overlayAnchors.snipBtn.isConnected ? overlayAnchors.snipBtn : document.querySelector('[data-t3p-quick-snip-btn="1"]')),
+    [overlayAnchors]
+  );
   const [speedPos, setSpeedPos] = React.useState({ left: 0, top: 0 });
   const [armSecId, setArmSecId] = React.useState(null);
   const [dragSecId, setDragSecId] = React.useState(null);
@@ -575,9 +618,8 @@ function T3PVialToolbarWidget({
   };
   const [popScrubIdx, setPopScrubIdx] = React.useState(null);
   const [vw, setVw] = React.useState(() => (typeof window !== "undefined" ? window.innerWidth : 1280));
-  const [cacheMode, setCacheMode] = React.useState("latest"); // "latest" | "avg"
-  const [tpsMode, setTpsMode] = React.useState("live"); // "live" | "window" | "session"
   const [trendMode, setTrendMode] = React.useState("cumulative"); // "cumulative" | "delta"
+  const [selectedQuotaGroupId, setSelectedQuotaGroupId] = React.useState(null);
   const [hoveredSlice, setHoveredSlice] = React.useState(null);
   const [draftFocus, setDraftFocus] = React.useState(false);
   const [activeSnipIdx, setActiveSnipIdx] = React.useState(0);
@@ -647,8 +689,10 @@ function T3PVialToolbarWidget({
     let topEdge = btnRect.top;
     let compEl = null;
     try {
-      compEl = (host.dom && typeof host.dom.composer === "function" ? host.dom.composer() : null) ||
-        (el.closest ? el.closest('[data-chat-composer-main-surface="true"], .mock-composer') : null);
+      const hostComp = host.dom && typeof host.dom.composer === "function" ? host.dom.composer() : null;
+      compEl =
+        (hostComp && (hostComp.matches?.('[data-chat-composer-main-surface="true"]') ? hostComp : hostComp.querySelector?.('[data-chat-composer-main-surface="true"]') || hostComp)) ||
+        (el.closest ? el.closest('[data-chat-composer-main-surface="true"], [data-slot="composer-host"], .mock-composer') : null);
     } catch {}
     if (compEl && compEl.getBoundingClientRect) {
       const compRect = compEl.getBoundingClientRect();
@@ -670,50 +714,76 @@ function T3PVialToolbarWidget({
   }, [host]);
 
   React.useEffect(() => {
+    setSelectedQuotaGroupId(null);
+  }, [threadKey, open]);
+
+  const limitGroups = React.useMemo(
+    () =>
+      typeof t3pNormalizeLimitGroups === "function"
+        ? t3pNormalizeLimitGroups(snap.hostLimits, carrierPulse, Date.now())
+        : [],
+    [snap.hostLimits, carrierPulse]
+  );
+  const hiddenQuotaKey = Array.isArray(hiddenQuotaGroups) ? hiddenQuotaGroups.join(",") : "";
+  const visibleLimitGroups = React.useMemo(() => {
+    if (!hiddenQuotaKey) return limitGroups;
+    const hiddenSet = new Set(hiddenQuotaKey.split(",").filter(Boolean));
+    return limitGroups.filter(
+      (g) => !hiddenSet.has(String(g.poolKey || g.tabLabel || g.id || "").toLowerCase())
+    );
+  }, [limitGroups, hiddenQuotaKey]);
+  const activeQuotaGroup = React.useMemo(
+    () =>
+      showQuotaRow && typeof t3pPickActiveLimitGroup === "function"
+        ? t3pPickActiveLimitGroup(visibleLimitGroups, selectedQuotaGroupId, state?.driver, state?.model)
+        : null,
+    [showQuotaRow, visibleLimitGroups, selectedQuotaGroupId, state?.driver, state?.model]
+  );
+
+  React.useEffect(() => {
     if (!open) return;
     readDraft();
-    const el = btnRef.current;
+    const el = getVialBtn();
     if (!el) return;
-    setPos(t3pClampPos(getAnchorRect(el), popWidth, trendExpanded ? 360 : 300, 10));
+    const estH = (activeQuotaGroup ? 76 : 0) + (trendExpanded ? 360 : 300);
+    setPos(t3pClampPos(getAnchorRect(el), popWidth, estH, 10));
     const raf = window.requestAnimationFrame(() => {
       const pop = popRef.current;
-      const btn = btnRef.current;
+      const btn = getVialBtn();
       if (!pop || !btn) return;
-      const realH = pop.offsetHeight || 300;
+      const realH = pop.offsetHeight || estH;
       const realW = pop.offsetWidth || popWidth;
       setPos(t3pClampPos(getAnchorRect(btn), realW, realH, 10));
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [open, popWidth, trendExpanded, metrics.shouldGuard, advisor?.level, readDraft, getAnchorRect]);
+  }, [open, popWidth, trendExpanded, activeQuotaGroup, metrics.shouldGuard, advisor?.level, readDraft, getAnchorRect, getVialBtn]);
 
   React.useEffect(() => {
     if (typeof window === "undefined") return;
     const onClosePop = () => {
-      setOpen(false);
-      setSnipOpen(false);
-      setSpeedOpen(false);
+      if (typeof closeOverlays === "function") closeOverlays();
     };
     window.addEventListener("t3p:close-popover", onClosePop);
     return () => window.removeEventListener("t3p:close-popover", onClosePop);
-  }, []);
+  }, [closeOverlays]);
 
   React.useEffect(() => {
-    if (!speedCardEnabled) setSpeedOpen(false);
-  }, [speedCardEnabled]);
+    if (!speedCardEnabled && speedOpen) setSpeedOpen(false);
+  }, [speedCardEnabled, speedOpen]);
 
   React.useEffect(() => {
     if (!speedOpen) return;
-    const el = btnRef.current;
+    const el = getVialBtn();
     if (!el) return;
     setSpeedPos(t3pClampPos(getAnchorRect(el), 264, 212, 10));
     const raf = window.requestAnimationFrame(() => {
       const sc = speedCardRef.current;
-      const btn = btnRef.current;
+      const btn = getVialBtn();
       if (!sc || !btn) return;
       setSpeedPos(t3pClampPos(getAnchorRect(btn), sc.offsetWidth || 264, sc.offsetHeight || 212, 10));
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [speedOpen, getAnchorRect]);
+  }, [speedOpen, getAnchorRect, getVialBtn]);
 
   const cancelSecDrag = React.useCallback(() => {
     const d = secDragRef.current;
@@ -784,10 +854,10 @@ function T3PVialToolbarWidget({
   React.useEffect(() => {
     if (!snipOpen) return;
     setActiveSnipIdx(0);
-    const el = snipBtnRef.current || btnRef.current;
+    const el = getSnipBtn() || getVialBtn();
     if (!el) return;
     setSnipPos(t3pClampPos(getAnchorRect(el), 268, 260, 10));
-  }, [snipOpen, getAnchorRect]);
+  }, [snipOpen, getAnchorRect, getSnipBtn, getVialBtn]);
 
   React.useEffect(() => {
     if (!open && !snipOpen && !speedOpen) {
@@ -798,15 +868,15 @@ function T3PVialToolbarWidget({
       return;
     }
     const onDown = (ev) => {
+      const vialBtn = getVialBtn();
+      const snipBtn = getSnipBtn();
       if (popRef.current && popRef.current.contains(ev.target)) return;
-      if (btnRef.current && btnRef.current.contains(ev.target)) return;
+      if (vialBtn && vialBtn.contains(ev.target)) return;
       if (snipPopRef.current && snipPopRef.current.contains(ev.target)) return;
-      if (snipBtnRef.current && snipBtnRef.current.contains(ev.target)) return;
+      if (snipBtn && snipBtn.contains(ev.target)) return;
       if (speedCardRef.current && speedCardRef.current.contains(ev.target)) return;
-      if (ev.target && ev.target.closest && ev.target.closest('[data-t3p-bar-speed="1"], [data-t3p-bar-ttft="1"]')) return;
-      setOpen(false);
-      setSnipOpen(false);
-      setSpeedOpen(false);
+      if (ev.target && ev.target.closest && ev.target.closest('[data-t3p-bar-speed="1"], [data-t3p-bar-ttft="1"], [data-t3p-bar-cache="1"], [data-t3p-bar-rem="1"], [data-t3p-bar-tokens="1"]')) return;
+      if (typeof closeOverlays === "function") closeOverlays();
       cancelSecDrag();
     };
     const onKey = (ev) => {
@@ -816,9 +886,7 @@ function T3PVialToolbarWidget({
           cancelSecDrag();
           return;
         }
-        setOpen(false);
-        setSnipOpen(false);
-        setSpeedOpen(false);
+        if (typeof closeOverlays === "function") closeOverlays();
         return;
       }
       if (snipOpen && quickList.length > 0) {
@@ -893,44 +961,57 @@ function T3PVialToolbarWidget({
   if (!modules.vial && !modules.snippets) return null;
 
   const effStyle = vialStyle === "capsule" ? "capsule" : vialStyle === "ring" ? "ring" : "tube";
-  const toneCls = compacting ? "is-compacting" : metrics.critical ? "is-danger" : "";
-  const badgeText = compacting ? tr("压缩", "Cmp") : metrics.hasData && metrics.pctRounded !== null ? metrics.pctRounded + "%" : "—";
-  const statusWord = t3pStatusWord(metrics, working, compacting);
-  const shownTpsVal =
-    tpsMode === "window"
-      ? speed.windowTps ?? speed.latestTps
-      : tpsMode === "session"
-      ? speed.sessionTps ?? speed.latestTps
-      : speed.latestTps;
-  const tpsHeadLabel =
-    tpsMode === "window"
-      ? tr("速率 · 5轮", "TPS · 5T")
-      : tpsMode === "session"
-      ? tr("速率 · 均值", "TPS · Avg")
-      : tr("速率 · 实时", "TPS · Live");
-  const footWord = working && shownTpsVal ? t3pFmtRate(shownTpsVal) : statusWord;
+  const autoEntry = autoCompactByThread && autoCompactByThread[threadKey];
+  const isAutoActive = Boolean(autoEntry && autoEntry.active && autoEntry.isAuto);
+  const isAutoCompacting = Boolean(compacting || (autoEntry && autoEntry.active));
+  const statusWord = t3pStatusWord(metrics, working, isAutoCompacting, tr);
+  const isLive = telemetryMode === "live";
+  const shownTpsVal = isLive
+    ? speed.latestTps ?? speed.windowTps ?? speed.sessionTps ?? speed.avgTps
+    : speed.sessionTps ?? speed.avgTps ?? speed.windowTps ?? speed.latestTps;
+  const tpsHeadLabel = isLive ? tr("速率 · 实时", "TPS · Live") : tr("速率 · 均值", "TPS · Avg");
+  const footWord = isAutoCompacting
+    ? isAutoActive
+      ? tr("自动压缩中", "Auto-compacting")
+      : tr("压缩中", "Compacting")
+    : shownTpsVal
+    ? t3pFmtRate(shownTpsVal, true) + " tok/s"
+    : statusWord;
   const latestCache = speed.latestCacheHitPct ?? metrics.cacheHitPct;
   const avgCache = speed.avgCacheHitPct ?? latestCache;
-  const shownCachePct = cacheMode === "avg" ? avgCache : latestCache;
-  const altCachePct = cacheMode === "avg" ? latestCache : avgCache;
+  const shownCachePct = isLive ? (latestCache ?? avgCache) : (avgCache ?? latestCache);
+  const altCachePct = isLive ? avgCache : latestCache;
+  const cacheHeadLabel = isLive ? tr("缓存 · 实时", "Cache · Live") : tr("缓存 · 均值", "Cache · Avg");
+  const cacheSubLabel =
+    altCachePct !== null
+      ? isLive
+        ? tr(`均 ${altCachePct}%`, `avg ${altCachePct}%`)
+        : tr(`实 ${altCachePct}%`, `live ${altCachePct}%`)
+      : null;
   const maxPrefix = metrics.isEstimatedMax ? "~" : "";
   const freePct = metrics.pctRounded !== null ? Math.max(0, 100 - metrics.pctRounded) : null;
+  const remTokens = metrics.hasData && metrics.maxTokens > 0 ? Math.max(0, metrics.maxTokens - metrics.usedTokens) : null;
+  const ctxSubWarn = metrics.estTurnsLeft === 0;
+  const ctxSubText =
+    metrics.estTurnsLeft === 0
+      ? tr("<1轮", "<1t")
+      : metrics.estTurnsLeft !== null
+      ? tr(`~${metrics.estTurnsLeft}轮`, `~${metrics.estTurnsLeft}t`)
+      : metrics.avgTurnDelta !== null && metrics.avgTurnDelta > 0
+      ? tr(`+${t3pFmtTok(metrics.avgTurnDelta)}/轮`, `+${t3pFmtTok(metrics.avgTurnDelta)}/t`)
+      : freePct !== null
+      ? tr(`余 ${freePct}%`, `${freePct}%`)
+      : null;
 
-  const onCompact = () => {
+  const runCompact = async () => {
+    if (typeof triggerCompact !== "function") return;
     try {
-      const cur = (host.composer && host.composer.getText ? host.composer.getText() : "") || "";
-      if (cur.trim() && cur.trim() !== "/compact") {
-        saveDraftSnapshot(threadKey, cur, modelLabel);
-        notify(tr("已备份当前草稿，再填入 /compact", "Draft backed up before inserting /compact"));
+      const res = await triggerCompact({ source: "popover" });
+      if (res && res.ok) {
+        setOpen(false);
+        setStirTick((n) => n + 1);
       }
-      const ok = host.composer && host.composer.setText ? host.composer.setText("/compact") : false;
-      if (ok && host.composer.focus) host.composer.focus();
-      if (!ok) notify(tr("当前输入框不可写入", "Composer is not editable right now"));
-      setOpen(false);
-      setStirTick((n) => n + 1);
-    } catch {
-      notify(tr("填入 /compact 失败", "Could not insert /compact"));
-    }
+    } catch {}
   };
 
   const onJumpQuota = () => {
@@ -940,10 +1021,17 @@ function T3PVialToolbarWidget({
     setOpen(false);
   };
 
-  const onInsertQuick = (item) => {
+  const onInsertQuick = async (item) => {
     const body = item.builtin ? (isZh ? item.bodyZh : item.bodyEn) : item.body;
     const text = t3pInterpolateSnippet(body, { ...metrics, model: modelLabel });
     try {
+      if (text.trim().toLowerCase() === "/compact" && typeof triggerCompact === "function") {
+        try {
+          await triggerCompact({ source: "snippet" });
+        } catch {}
+        setSnipOpen(false);
+        return;
+      }
       const ok = item.replaceAll ? host.composer?.setText?.(text) : host.composer?.insert?.(text);
       if (ok) {
         host.composer?.focus?.();
@@ -975,48 +1063,75 @@ function T3PVialToolbarWidget({
     if (sec.id === "speed") {
       if (!sec.visible) return null;
       const hasFiltered = shownTpsVal !== null && shownTpsVal > 0 && speed.filteredCount > 0;
+      const tpsParts = [];
+      if (speed.sessionTps !== null && speed.sessionTps !== undefined) tpsParts.push(tr(`均值 ${t3pFmtRate(speed.sessionTps)}`, `Avg ${t3pFmtRate(speed.sessionTps)}`));
+      if (speed.windowTps !== null && speed.windowTps !== undefined) tpsParts.push(tr(`5轮 ${t3pFmtRate(speed.windowTps)}`, `5T ${t3pFmtRate(speed.windowTps)}`));
+      if (speed.latestTps !== null && speed.latestTps !== undefined) tpsParts.push(tr(`最近 ${t3pFmtRate(speed.latestTps)}`, `Last ${t3pFmtRate(speed.latestTps)}`));
+      if (hasFiltered) tpsParts.push(tr(`已过滤 ${speed.filteredCount} 次突发`, `filtered ${speed.filteredCount} burst(s)`));
+      const tpsTipBase = tpsParts.length ? tpsParts.join(" · ") : tr("会话平均输出速率", "Session average output speed");
+      const tpsTip =
+        tpsTipBase +
+        tr(" · 点击一键切换全局均值/实时", " · Click to toggle avg/live globally");
+      const ctxTip = metrics.hasData
+        ? tr(
+            `剩余可用 ${t3pFmtTok(remTokens)} (余 ${freePct ?? 0}%) · 已用 ${t3pFmtTok(metrics.usedTokens)} / ${maxPrefix}${t3pFmtTok(metrics.maxTokens)}${metrics.estTurnsLeft === 0 ? " · 预计不足 1 轮" : metrics.estTurnsLeft !== null ? ` · 预计还可聊约 ${metrics.estTurnsLeft} 轮` : ""}${speed.ttftSec !== null ? ` · 最近首字 ${t3pFmtSec(speed.ttftSec)}` : ""}`,
+            `${t3pFmtTok(remTokens)} left (${freePct ?? 0}%) · ${t3pFmtTok(metrics.usedTokens)} / ${maxPrefix}${t3pFmtTok(metrics.maxTokens)}${metrics.estTurnsLeft === 0 ? " · <1 turn left" : metrics.estTurnsLeft !== null ? ` · ~${metrics.estTurnsLeft} turns left` : ""}${speed.ttftSec !== null ? ` · last TTFT ${t3pFmtSec(speed.ttftSec)}` : ""}`
+          )
+        : tr("当前会话上下文剩余容量", "Remaining context window headroom");
+      const cacheTipBase =
+        avgCache !== null
+          ? tr(
+              `Token 加权均值 ${avgCache}%${latestCache !== null ? ` · 实时 ${latestCache}%` : ""}${speed.savedTokens > 0 ? ` · 累计已省 ${t3pFmtTok(speed.savedTokens)}` : ""}`,
+              `Token-weighted avg ${avgCache}%${latestCache !== null ? ` · live ${latestCache}%` : ""}${speed.savedTokens > 0 ? ` · saved ${t3pFmtTok(speed.savedTokens)}` : ""}`
+            )
+          : tr("Token 加权平均缓存命中率", "Token-weighted average cache hit");
+      const cacheTip =
+        cacheTipBase +
+        tr(" · 点击一键切换全局均值/实时", " · Click to toggle avg/live globally");
       return h(
         "div",
         { key: "sec-speed", className: "t3p-pop-sec is-kpi" },
         h(
           "div",
-          { className: "t3p-kpi-strip", "data-t3p-speed-strip": "1" },
+          { className: "t3p-kpi-strip", "data-t3p-speed-strip": "1", "data-t3p-telem-mode": isLive ? "live" : "avg" },
           h(
             "button",
             {
               type: "button",
               className: "t3p-kpi-cell" + (hasFiltered ? " has-filter" : ""),
-              "data-t3p-tps-toggle": "1",
-              onClick: () => setTpsMode((m) => (m === "live" ? "window" : m === "window" ? "session" : "live")),
-              title: hasFiltered
-                ? tr(`已过滤 ${speed.filteredCount} 次异常突发，点击切换 实时/5轮/均值`, `Filtered ${speed.filteredCount} burst(s); click to cycle live/5T/avg`)
-                : tr("点击切换 实时 / 5轮加权 / 会话均值", "Click to cycle live / 5-turn / session avg"),
+              "data-t3p-kpi-speed": "1",
+              onClick: () => toggleTelemetryMode && toggleTelemetryMode(),
+              title: tpsTip,
             },
-            h("span", { className: "t3p-kpi-lbl" }, tpsHeadLabel),
+            h("span", { className: "t3p-kpi-lbl" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, tpsHeadLabel, h("span", { className: "t3p-kpi-swap", "aria-hidden": "true" }, "⇄")),
             h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, shownTpsVal ? t3pFmtRate(shownTpsVal, true) : "—", shownTpsVal ? h("small", null, "tok/s") : null)
           ),
           h(
             "div",
-            { className: "t3p-kpi-cell" },
-            h("span", { className: "t3p-kpi-lbl" }, h("span", { className: "t3p-ttft-dot is-" + (speed.ttftTier || "none") }), tr("首字", "TTFT")),
-            h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, speed.ttftSec !== null ? t3pFmtSec(speed.ttftSec).replace(/s$/, "") : "—", speed.ttftSec !== null ? h("small", null, "s") : null)
+            {
+              className: "t3p-kpi-cell",
+              "data-t3p-kpi-context": "1",
+              title: ctxTip,
+            },
+            h("span", { className: "t3p-kpi-lbl" }, tr("上下文", "Context")),
+            h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, remTokens !== null ? t3pFmtTok(remTokens) : "—", ctxSubText ? h("small", { className: ctxSubWarn ? "is-warn" : undefined }, ctxSubText) : null)
           ),
           h(
             "button",
             {
               type: "button",
               className: "t3p-kpi-cell",
-              "data-t3p-cache-toggle": "1",
+              "data-t3p-kpi-cache": "1",
               "data-warn": speed.latestBreak ? "1" : "0",
-              onClick: () => setCacheMode((m) => (m === "latest" ? "avg" : "latest")),
-              title: tr("点击切换本轮 / 会话平均缓存命中率", "Toggle latest vs average cache hit"),
+              onClick: () => toggleTelemetryMode && toggleTelemetryMode(),
+              title: cacheTip,
             },
-            h("span", { className: "t3p-kpi-lbl" }, cacheMode === "avg" ? tr("缓存 · 均值", "Cache · Avg") : tr("缓存 · 本轮", "Cache · Last")),
+            h("span", { className: "t3p-kpi-lbl" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, cacheHeadLabel, h("span", { className: "t3p-kpi-swap", "aria-hidden": "true" }, "⇄")),
             h(
               "span",
               { className: "t3p-kpi-val t3p-mono t3p-num" },
               shownCachePct !== null ? shownCachePct + "%" : "—",
-              shownCachePct !== null && altCachePct !== null ? h("small", null, tr(`${cacheMode === "avg" ? "本" : "均"} ${altCachePct}%`, `${cacheMode === "avg" ? "last" : "avg"} ${altCachePct}%`)) : null
+              shownCachePct !== null && cacheSubLabel ? h("small", null, cacheSubLabel) : null
             )
           )
         )
@@ -1026,29 +1141,14 @@ function T3PVialToolbarWidget({
       if (!sec.visible) return null;
       const specEst = Boolean(metrics.spectrumEstimated);
       const specPrefix = specEst ? "~" : "";
-      const specRightText = metrics.compactAt
-        ? tr(`压缩线 ${t3pFmtTok(metrics.compactAt)}${specEst ? " · 折算" : ""}`, `cmp ${t3pFmtTok(metrics.compactAt)}${specEst ? " · est" : ""}`)
-        : specEst
-        ? tr("按本轮折算", "Turn-derived")
-        : tr("光学试管", "Optical");
+      const specTitle = specEst
+        ? tr("当前引擎仅上报窗口总量，按最近已完成轮次真实缓存率与输出量折算", "Window total only; proportioned from latest turn cache hit & output")
+        : metrics.compactAt
+        ? tr(`自动压缩线 ${t3pFmtTok(metrics.compactAt)}`, `Auto-compact line ${t3pFmtTok(metrics.compactAt)}`)
+        : undefined;
       return h(
         "div",
-        { key: "sec-spectrum", className: "t3p-pop-sec" },
-        h(
-          "div",
-          { className: "t3p-spec-head", style: { marginBottom: "5px" } },
-          h("span", null, tr("电离光谱", "Spectrum")),
-          h(
-            "span",
-            {
-              className: "t3p-mono t3p-num",
-              title: specEst
-                ? tr("当前引擎仅上报窗口总量，按最近已完成轮次真实缓存率与输出量折算", "Window total only; proportioned from latest turn cache hit & output")
-                : undefined,
-            },
-            specRightText
-          )
-        ),
+        { key: "sec-spectrum", className: "t3p-pop-sec is-spec", title: specTitle },
         h(T3PSegBar, { h, metrics, compacting, hoveredSlice, onHoverSlice: setHoveredSlice }),
         h(
           "div",
@@ -1056,6 +1156,7 @@ function T3PVialToolbarWidget({
             className: "t3p-spec-inline" + (compacting ? " is-comp" : metrics.critical ? " is-crit" : ""),
             "data-t3p-spec-inline": "1",
             "data-t3p-spectrum-est": specEst ? "1" : "0",
+            title: specTitle,
             onMouseLeave: () => { setHoveredSlice(null); setDraftFocus(false); },
           },
           sliceReadout
@@ -1206,13 +1307,19 @@ function T3PVialToolbarWidget({
     ? tr(`已用 · 余 ${freePct}%`, `used · ${freePct}% free`)
     : tr("等待上下文上报", "Standby");
 
-  const activeQuotaInfo = (() => {
-    if (!showQuotaRow || !carrierPulse || !carrierPulse.carriers) return null;
-    const picked = (activeCarrier && carrierPulse.carriers[activeCarrier]) || Object.values(carrierPulse.carriers)[0];
-    if (!picked || t3pFinite(picked.remPct) === null) return null;
-    const alt = typeof t3pPickAlternativeCarrier === "function" ? t3pPickAlternativeCarrier(carrierPulse, activeCarrier) : null;
-    return { label: picked.label || activeCarrier || "Quota", remPct: Math.round(t3pClamp(picked.remPct, 0, 100)), alt: picked.remPct < 25 ? alt : null };
-  })();
+  const quotaStatusText = {
+    ok: tr("充裕", "Healthy"),
+    tight: tr("余量偏紧", "Tight"),
+    low: tr("额度偏低", "Low"),
+    idle: tr("待命", "Idle"),
+  };
+  const winLabelOf = (w) => {
+    if (w.customLabel) return w.customLabel;
+    if (w.kind === "weekly") return tr("周额度", "Weekly");
+    return tr("5h窗口", "5h Win");
+  };
+  const paceLabelOf = (pace) =>
+    pace === "ahead" ? tr("偏快", "Fast") : pace === "under" ? tr("偏慢", "Slow") : tr("正常", "On pace");
 
   const onResetSecOrder = () => {
     if (typeof setPopoverSections === "function") {
@@ -1249,6 +1356,7 @@ function T3PVialToolbarWidget({
         onPointerDown: (ev) => startSecPress(sec.id, ev),
       },
       showLineBefore ? h("div", { className: "t3p-pop-drop-line is-top", "data-t3p-drop-line": "1" }) : null,
+      h("span", { className: "t3p-sec-grip", "aria-hidden": "true" }, "⋮⋮"),
       inner,
       showLineAfter ? h("div", { className: "t3p-pop-drop-line is-bot", "data-t3p-drop-line": "1" }) : null
     );
@@ -1271,17 +1379,32 @@ function T3PVialToolbarWidget({
             "div",
             { className: "t3p-speed-head" },
             h("span", { className: "t3p-speed-title" }, tr("吞吐速率", "Throughput")),
-            h("button", { type: "button", className: "t3p-icon-btn t3p-close-btn", "data-t3p-speed-close": "1", onClick: () => setSpeedOpen(false), "aria-label": tr("关闭", "Close"), title: tr("关闭 (Esc)", "Close (Esc)") }, h(T3PIcon, { h, name: "close", size: 12 }))
+            h(
+              "div",
+              { className: "t3p-speed-head-acts" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "t3p-mode-link",
+                  "data-t3p-speed-mode-toggle": "1",
+                  onClick: () => toggleTelemetryMode && toggleTelemetryMode(),
+                  title: tr("一键切换全局均值/实时", "Toggle avg/live globally"),
+                },
+                isLive ? tr("实时 ⇄", "Live ⇄") : tr("均值 ⇄", "Avg ⇄")
+              ),
+              h("button", { type: "button", className: "t3p-icon-btn t3p-close-btn", "data-t3p-speed-close": "1", onClick: () => setSpeedOpen(false), "aria-label": tr("关闭", "Close"), title: tr("关闭 (Esc)", "Close (Esc)") }, h(T3PIcon, { h, name: "close", size: 12 }))
+            )
           ),
           h(
             "dl",
             { className: "t3p-speed-dl t3p-num" },
-            h("dt", null, tr("最近速率", "Latest TPS")),
-            h("dd", { className: "t3p-mono" }, speed.latestTps ? t3pFmtRate(speed.latestTps) : "—"),
+            h("dt", { className: "is-pick", "data-active": isLive ? "1" : "0", onClick: () => setTelemetryMode && setTelemetryMode("live") }, tr("最近速率", "Latest TPS")),
+            h("dd", { className: "t3p-mono is-pick", "data-active": isLive ? "1" : "0", onClick: () => setTelemetryMode && setTelemetryMode("live") }, speed.latestTps ? t3pFmtRate(speed.latestTps) : "—"),
             h("dt", null, tr("5 轮滑窗", "5-turn window")),
             h("dd", { className: "t3p-mono" }, speed.windowTps ? t3pFmtRate(speed.windowTps) : "—"),
-            h("dt", null, tr("全程均值", "Session avg")),
-            h("dd", { className: "t3p-mono" }, speed.sessionTps ? t3pFmtRate(speed.sessionTps) : "—"),
+            h("dt", { className: "is-pick", "data-active": !isLive ? "1" : "0", onClick: () => setTelemetryMode && setTelemetryMode("avg") }, tr("全程均值", "Session avg")),
+            h("dd", { className: "t3p-mono is-pick", "data-active": !isLive ? "1" : "0", onClick: () => setTelemetryMode && setTelemetryMode("avg") }, speed.sessionTps ? t3pFmtRate(speed.sessionTps) : "—"),
             h("dt", null, tr("首字延迟", "TTFT")),
             h("dd", { className: "t3p-mono" }, speed.ttftSec !== null ? t3pFmtSec(speed.ttftSec) : "—"),
             h("dt", null, tr("缓存命中", "Cache hit")),
@@ -1302,6 +1425,8 @@ function T3PVialToolbarWidget({
             "aria-label": tr("上下文窗口", "Context Window"),
             "data-t3p-popover": "1",
             "data-t3p-card-mode": effCardMode,
+            "data-t3p-telem-mode": isLive ? "live" : "avg",
+            "data-t3p-rim-mode": rimMode || "prism",
             "data-t3p-tone": effTone,
           },
           effCardMode === "vial"
@@ -1346,6 +1471,17 @@ function T3PVialToolbarWidget({
                   h("button", {
                     type: "button",
                     className: "t3p-icon-btn",
+                    "data-t3p-pop-dock": "1",
+                    onClick: () => {
+                      setOpen(false);
+                      openToolbox("context");
+                    },
+                    "aria-label": tr("打开棱镜工具箱", "Open Prism Dock"),
+                    title: tr("打开棱镜工具箱", "Open Prism Dock"),
+                  }, h(T3PIcon, { h, name: "dock", size: 13.5 })),
+                  h("button", {
+                    type: "button",
+                    className: "t3p-icon-btn",
                     "data-t3p-pop-gear": "1",
                     onClick: (ev) => {
                       if (ev && ev.shiftKey) {
@@ -1374,9 +1510,6 @@ function T3PVialToolbarWidget({
                         h("span", null, effCardMode === "vial" ? tr("实体试管", "Vial") : tr("极简长条", "Bar"))
                       )
                     : null,
-                  hasJump
-                    ? h("button", { type: "button", className: "t3p-icon-btn", onClick: onJumpQuota, "data-t3p-jump-quota": "1", "aria-label": tr("定位额度面板", "Jump to quota panel"), title: tr("定位额度面板", "Jump to quota panel") }, h(T3PIcon, { h, name: "quota", size: 13.5 }))
-                    : null,
                   h("button", { type: "button", className: "t3p-icon-btn t3p-close-btn", "data-t3p-pop-close": "1", onClick: () => setOpen(false), "aria-label": tr("关闭", "Close"), title: tr("关闭 (Esc)", "Close (Esc)") }, h(T3PIcon, { h, name: "close", size: 14 }))
                 )
               ),
@@ -1403,30 +1536,138 @@ function T3PVialToolbarWidget({
               showQuietAdvisor ? h("div", { className: "t3p-advisor-inline is-" + advisor.level, "data-t3p-advisor": "1" }, advisor.text) : null
             ),
             sectionsList.map(renderDraggableSection),
-            activeQuotaInfo
+            activeQuotaGroup
               ? h(
-                  "button",
+                  "div",
                   {
-                    type: "button",
-                    className: "t3p-pop-quota-row",
+                    className: "t3p-q-sec",
                     "data-t3p-pop-quota": "1",
-                    onClick: onJumpQuota,
-                    title: tr("只读余量摘要（点击定位额度面板）", "Read-only quota summary (click to focus panel)"),
+                    "data-t3p-quota-group": activeQuotaGroup.id,
                   },
                   h(
                     "div",
-                    { className: "t3p-pop-quota-hd" },
-                    h("span", { className: "t3p-pop-quota-lbl" }, activeQuotaInfo.label),
-                    activeQuotaInfo.alt ? h("span", { className: "t3p-pop-quota-alt" }, tr(`可切 ${activeQuotaInfo.alt.label} ${activeQuotaInfo.alt.remPct}%`, `Alt ${activeQuotaInfo.alt.label} ${activeQuotaInfo.alt.remPct}%`)) : null,
-                    h("span", { className: "t3p-pop-quota-val t3p-mono t3p-num" + (activeQuotaInfo.remPct < 20 ? " is-warn" : "") }, `${activeQuotaInfo.remPct}%`)
+                    { className: "t3p-q-head" },
+                    h(
+                      "div",
+                      { className: "t3p-q-title-wrap" },
+                      hasJump
+                        ? h(
+                            "button",
+                            {
+                              type: "button",
+                              className: "t3p-q-title-btn",
+                              "data-t3p-jump-quota": "1",
+                              onClick: onJumpQuota,
+                              title:
+                                activeQuotaGroup.rawName && activeQuotaGroup.rawName !== activeQuotaGroup.title
+                                  ? tr(
+                                      `点击定位右侧额度面板（${activeQuotaGroup.rawName}）`,
+                                      `Click to focus quota panel (${activeQuotaGroup.rawName})`
+                                    )
+                                  : tr("点击定位右侧额度面板", "Click to focus quota panel"),
+                            },
+                            activeQuotaGroup.title
+                          )
+                        : h(
+                            "span",
+                            {
+                              className: "t3p-q-title",
+                              title:
+                                activeQuotaGroup.rawName && activeQuotaGroup.rawName !== activeQuotaGroup.title
+                                  ? activeQuotaGroup.rawName
+                                  : undefined,
+                            },
+                            activeQuotaGroup.title
+                          ),
+                      h(
+                        "span",
+                        {
+                          className: "t3p-q-badge is-" + activeQuotaGroup.status,
+                          "data-status": activeQuotaGroup.status,
+                        },
+                        quotaStatusText[activeQuotaGroup.status] || quotaStatusText.idle
+                      )
+                    ),
+                    visibleLimitGroups.length > 1
+                      ? h(
+                          "div",
+                          { className: "t3p-q-tabs", role: "group", "aria-label": tr("切换配额池", "Switch quota pool") },
+                          visibleLimitGroups.map((g) => {
+                            const active = g.id === activeQuotaGroup.id;
+                            return h(
+                              "button",
+                              {
+                                key: g.id,
+                                type: "button",
+                                className: "t3p-q-tab" + (active ? " is-active" : ""),
+                                "data-t3p-qtab": g.id,
+                                "aria-pressed": active ? "true" : "false",
+                                title: g.rawName && g.rawName !== g.tabLabel ? g.rawName : undefined,
+                                onClick: () => setSelectedQuotaGroupId(g.id),
+                              },
+                              g.tabLabel
+                            );
+                          })
+                        )
+                      : null
                   ),
-                  h("div", { className: "t3p-pop-quota-track" }, h("i", { style: { width: activeQuotaInfo.remPct + "%" }, className: activeQuotaInfo.remPct < 20 ? "is-warn" : "" }))
+                  h(
+                    "div",
+                    { className: "t3p-q-rows" },
+                    activeQuotaGroup.windows.map((w) => {
+                      const etaText =
+                        w.etaMs !== null && typeof t3pFmtQuotaEta === "function"
+                          ? t3pFmtQuotaEta(w.etaMs, tr)
+                          : "";
+                      const tip =
+                        w.expectedPct !== null
+                          ? tr(
+                              `应余 ${w.expectedPct}% · ${paceLabelOf(w.pace)}${etaText ? ` · ${etaText}后重置` : ""}`,
+                              `Exp ${w.expectedPct}% · ${paceLabelOf(w.pace)}${etaText ? ` · resets in ${etaText}` : ""}`
+                            )
+                          : etaText
+                          ? tr(`${etaText}后重置`, `Resets in ${etaText}`)
+                          : undefined;
+                      return h(
+                        "div",
+                        {
+                          key: w.id,
+                          className: "t3p-q-row",
+                          "data-t3p-qwin": w.kind,
+                          title: tip,
+                        },
+                        h("span", { className: "t3p-q-lbl" }, winLabelOf(w)),
+                        h(
+                          "div",
+                          { className: "t3p-q-track" },
+                          h("i", {
+                            className: "t3p-q-fill is-" + w.severity,
+                            style: { width: w.remPct + "%" },
+                          }),
+                          w.expectedPct !== null
+                            ? h("i", {
+                                className: "t3p-q-mark",
+                                "data-t3p-qmark": "1",
+                                style: { left: w.expectedPct + "%" },
+                                "aria-hidden": "true",
+                              })
+                            : null
+                        ),
+                        h(
+                          "span",
+                          { className: "t3p-q-val t3p-mono t3p-num is-" + w.severity },
+                          `${w.remPct}%`,
+                          etaText ? h("span", { className: "t3p-q-eta" }, ` · ${etaText}`) : null
+                        )
+                      );
+                    })
+                  )
                 )
               : null,
             h(
               "div",
               { className: "t3p-pop-actions" },
-              h("button", { type: "button", className: "t3p-btn t3p-btn-primary", onClick: onCompact, "data-t3p-action": "compact" }, h(T3PIcon, { h, name: "compact", size: 12 }), tr("压缩", "Compact")),
+              h("button", { type: "button", className: "t3p-btn t3p-btn-primary", onClick: runCompact, "data-t3p-action": "compact" }, h(T3PIcon, { h, name: "compact", size: 12 }), tr("压缩", "Compact")),
               savedDraft
                 ? h("button", { type: "button", className: "t3p-pop-restore", "data-t3p-pop-restore": "1", onClick: () => { restoreDraft(savedDraft.text, "replace"); setOpen(false); } }, tr("恢复", "Restore"))
                 : null
@@ -1434,6 +1675,102 @@ function T3PVialToolbarWidget({
           )
         )
       : null;
+
+  return h(
+    React.Fragment,
+    null,
+    speedCardPop,
+    quickSnipPop,
+    popover
+  );
+}
+
+function T3PVialToolbarWidget({
+  host,
+  modules,
+  showQuickSnipBtn,
+  toolbarTelemetry = true,
+  toolbarMetrics,
+  telemetryMode = "avg",
+  toggleTelemetryMode,
+  speedCardEnabled = false,
+  guardThreshold = "85",
+  autoCompactByThread = null,
+  vialStyle,
+  vialSensitivity,
+  accentTone,
+  resolvedTone,
+  activeOverlay = null,
+  toggleOverlay,
+  overlayAnchors,
+  useChatSnapshot,
+  tr,
+}) {
+  const { React, h } = host;
+  const snap = useChatSnapshot();
+  const isDark = t3pUseDarkMode(React);
+  const btnRef = React.useRef(null);
+  const snipBtnRef = React.useRef(null);
+  const [vw, setVw] = React.useState(() => (typeof window !== "undefined" ? window.innerWidth : 1280));
+  const [stirTick, setStirTick] = React.useState(0);
+  const effTone = resolvedTone || accentTone || "cobalt";
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onResize = () => setVw(window.innerWidth);
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  React.useEffect(() => {
+    if (!overlayAnchors) return undefined;
+    overlayAnchors.vialBtn = btnRef.current;
+    overlayAnchors.snipBtn = snipBtnRef.current;
+    return () => {
+      if (overlayAnchors.vialBtn === btnRef.current) overlayAnchors.vialBtn = null;
+      if (overlayAnchors.snipBtn === snipBtnRef.current) overlayAnchors.snipBtn = null;
+    };
+  }, [overlayAnchors, showQuickSnipBtn, modules.vial, modules.snippets]);
+
+  const state = snap.active;
+  const threadKey = state?.threadKey || "__global__";
+  const threadTelemetry = (snap.telemetryByThread && snap.telemetryByThread[threadKey]) || null;
+  const history = snap.historyByThread[threadKey] || [];
+  const routeInfo = (snap.routeByThread && snap.routeByThread[threadKey]) || null;
+  const speed = snap.speedStats || {};
+  const compacting = Boolean(state?.compacting);
+  const working = Boolean(state?.working);
+  const modelLabel = state?.model || state?.driver || tr("当前会话", "Active thread");
+
+  const metrics = React.useMemo(
+    () => t3pComputeContextMetrics(state?.context || null, history, "", { model: modelLabel, guardThreshold, telemetry: threadTelemetry }),
+    [state?.context, history, modelLabel, guardThreshold, threadTelemetry]
+  );
+
+  if (!modules.vial && !modules.snippets) return null;
+
+  const effStyle = vialStyle === "capsule" ? "capsule" : vialStyle === "ring" ? "ring" : "tube";
+  const autoEntry = autoCompactByThread && autoCompactByThread[threadKey];
+  const isAutoActive = Boolean(autoEntry && autoEntry.active && autoEntry.isAuto);
+  const isAutoCompacting = Boolean(compacting || (autoEntry && autoEntry.active));
+  const toneCls = isAutoCompacting ? "is-compacting" : metrics.critical ? "is-danger" : "";
+  const badgeText = isAutoCompacting ? tr("压缩", "Cmp") : metrics.hasData && metrics.pctRounded !== null ? metrics.pctRounded + "%" : "—";
+  const isLive = telemetryMode === "live";
+  const shownTpsVal = isLive
+    ? speed.latestTps ?? speed.windowTps ?? speed.sessionTps ?? speed.avgTps
+    : speed.sessionTps ?? speed.avgTps ?? speed.windowTps ?? speed.latestTps;
+  const latestCache = speed.latestCacheHitPct ?? metrics.cacheHitPct;
+  const avgCache = speed.avgCacheHitPct ?? latestCache;
+  const shownCachePct = isLive ? (latestCache ?? avgCache) : (avgCache ?? latestCache);
+  const altCachePct = isLive ? avgCache : latestCache;
+  const remTokens = metrics.hasData && metrics.maxTokens > 0 ? Math.max(0, metrics.maxTokens - metrics.usedTokens) : null;
+  const metricsSet = new Set(
+    Array.isArray(toolbarMetrics) && toolbarMetrics.length
+      ? toolbarMetrics
+      : ["speed", "cache", "context"]
+  );
+  const open = activeOverlay === "popover";
+  const snipOpen = activeOverlay === "snips";
 
   return h(
     React.Fragment,
@@ -1448,7 +1785,7 @@ function T3PVialToolbarWidget({
             "aria-expanded": snipOpen ? "true" : "false",
             "aria-label": tr("极速指令", "Quick snippets"),
             "data-t3p-quick-snip-btn": "1",
-            onClick: () => { setOpen(false); setSpeedOpen(false); setSnipOpen((v) => !v); },
+            onClick: () => toggleOverlay && toggleOverlay("snips"),
           },
           h(T3PIcon, { h, name: "zap", size: 13 })
         )
@@ -1456,7 +1793,7 @@ function T3PVialToolbarWidget({
     modules.vial
       ? h(
           "div",
-          { className: "t3p-bar", "data-t3p-bar": "1" },
+          { className: "t3p-bar", "data-t3p-bar": "1", "data-t3p-telem-mode": isLive ? "live" : "avg" },
           toolbarTelemetry && metricsSet.has("speed") && shownTpsVal !== null && vw >= 540
             ? h(
                 "button",
@@ -1466,17 +1803,20 @@ function T3PVialToolbarWidget({
                   "data-t3p-bar-speed": "1",
                   onClick: () => {
                     if (speedCardEnabled) {
-                      setOpen(false);
-                      setSnipOpen(false);
-                      setSpeedOpen((v) => !v);
-                    } else {
-                      setTpsMode((m) => (m === "live" ? "window" : m === "window" ? "session" : "live"));
+                      toggleOverlay && toggleOverlay("speed");
+                    } else if (toggleTelemetryMode) {
+                      toggleTelemetryMode();
                     }
                   },
                   title: speedCardEnabled
-                    ? tr("点击展开独立速率小窗", "Toggle standalone speed card")
-                    : tr("点击切换 实时 / 5轮 / 会话均值速率", "Cycle live / 5-turn / session avg TPS"),
+                    ? isLive
+                      ? tr("当前为实时速率（点击展开独立速率小窗）", "Live TPS (toggle standalone speed card)")
+                      : tr("当前为会话均值速率（点击展开独立速率小窗）", "Session average TPS (toggle standalone speed card)")
+                    : isLive
+                    ? tr("当前为实时速率（点击一键切回全局均值）", "Live TPS (click to switch all back to average)")
+                    : tr("当前为会话均值速率（点击一键切换全局实时）", "Session average TPS (click to switch all to live)"),
                 },
+                h("span", { className: "t3p-bar-dim" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, isLive ? tr("实时", "Live") : tr("均速", "Avg")),
                 h("strong", null, t3pFmtRate(shownTpsVal, true)),
                 h("span", { className: "t3p-bar-dim" }, "tok/s")
               )
@@ -1488,17 +1828,7 @@ function T3PVialToolbarWidget({
                   type: "button",
                   className: "t3p-bar-chip t3p-num",
                   "data-t3p-bar-ttft": "1",
-                  onClick: () => {
-                    if (speedCardEnabled) {
-                      setOpen(false);
-                      setSnipOpen(false);
-                      setSpeedOpen((v) => !v);
-                    } else {
-                      setSnipOpen(false);
-                      setSpeedOpen(false);
-                      setOpen((v) => !v);
-                    }
-                  },
+                  onClick: () => toggleOverlay && toggleOverlay(speedCardEnabled ? "speed" : "popover"),
                   title: speedCardEnabled
                     ? tr("首字延迟（点击展开独立速率小窗）", "Time to first token (toggle speed card)")
                     : tr("首字延迟（点击打开控制台）", "Time to first token (click for console)"),
@@ -1515,11 +1845,35 @@ function T3PVialToolbarWidget({
                   className: "t3p-bar-chip t3p-num",
                   "data-t3p-bar-cache": "1",
                   "data-warn": speed.latestBreak ? "1" : "0",
-                  onClick: () => setCacheMode((m) => (m === "latest" ? "avg" : "latest")),
-                  title: tr("点击切换本轮 / 平均缓存命中率", "Toggle latest vs average cache hit"),
+                  onClick: () => toggleTelemetryMode && toggleTelemetryMode(),
+                  title:
+                    altCachePct !== null
+                      ? isLive
+                        ? tr(`实时缓存命中率 ${shownCachePct}%（均值 ${altCachePct}%）· 点击一键切回全局均值`, `Live cache hit ${shownCachePct}% (avg ${altCachePct}%) · Click to switch all to average`)
+                        : tr(`平均缓存命中率 ${shownCachePct}%（实时 ${altCachePct}%）· 点击一键切换全局实时`, `Average cache hit ${shownCachePct}% (live ${altCachePct}%) · Click to switch all to live`)
+                      : isLive
+                      ? tr(`实时缓存命中率 ${shownCachePct}% · 点击一键切回全局均值`, `Live cache hit ${shownCachePct}% · Click to switch all to average`)
+                      : tr(`平均缓存命中率 ${shownCachePct}% · 点击一键切换全局实时`, `Average cache hit ${shownCachePct}% · Click to switch all to live`),
                 },
-                h("span", { className: "t3p-bar-dim" }, tr("缓存", "Cache")),
+                h("span", { className: "t3p-bar-dim" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, isLive ? tr("缓存", "Cache") : tr("均缓", "Avg Cache")),
                 h("strong", null, shownCachePct + "%")
+              )
+            : null,
+          toolbarTelemetry && metricsSet.has("rem") && remTokens !== null && vw >= 580
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  className: "t3p-bar-chip t3p-num",
+                  "data-t3p-bar-rem": "1",
+                  onClick: () => toggleOverlay && toggleOverlay("popover"),
+                  title: tr(
+                    `剩余可用上下文 ${t3pFmtTok(remTokens)} tokens（点击打开控制台）`,
+                    `Remaining context headroom ${t3pFmtTok(remTokens)} tokens (click for console)`
+                  ),
+                },
+                h("span", { className: "t3p-bar-dim" }, tr("余", "Left")),
+                h("strong", null, t3pFmtTok(remTokens))
               )
             : null,
           toolbarTelemetry && metricsSet.has("tokens") && metrics.hasData && vw >= 620
@@ -1529,10 +1883,18 @@ function T3PVialToolbarWidget({
                   type: "button",
                   className: "t3p-bar-chip t3p-num",
                   "data-t3p-bar-tokens": "1",
-                  onClick: () => { setSnipOpen(false); setSpeedOpen(false); setOpen((v) => !v); },
+                  onClick: () => toggleOverlay && toggleOverlay("popover"),
                   title: tr("当前已用 Token（点击打开控制台）", "Used tokens (click for console)"),
                 },
                 h("strong", null, t3pFmtTok(metrics.usedTokens))
+              )
+            : null,
+          isAutoActive
+            ? h(
+                "span",
+                { className: "t3p-bar-autocompact", "data-t3p-bar-autocompact": "1", role: "status", "aria-live": "polite" },
+                h("span", { className: "t3p-bar-autocompact-dot", "aria-hidden": "true" }),
+                tr("自动压缩", "Auto-compact")
               )
             : null,
           h(
@@ -1550,27 +1912,22 @@ function T3PVialToolbarWidget({
               onContextMenu: (ev) => {
                 if (!modules.snippets) return;
                 ev.preventDefault();
-                setOpen(false);
-                setSpeedOpen(false);
-                setSnipOpen((v) => !v);
+                toggleOverlay && toggleOverlay("snips");
               },
-              onClick: () => { setSnipOpen(false); setSpeedOpen(false); setOpen((v) => !v); },
+              onClick: () => toggleOverlay && toggleOverlay("popover"),
             },
-            h(T3PVialCanvas, { h, React, metrics, working, compacting, sensitivity: vialSensitivity, variant: "mini", vialStyle: effStyle, isDark, accentTone: effTone, stirSignal: stirTick, hoveredSlice, interactive: false }),
+            h(T3PVialCanvas, { h, React, metrics, working, compacting, sensitivity: vialSensitivity, variant: "mini", vialStyle: effStyle, isDark, accentTone: effTone, stirSignal: stirTick, hoveredSlice: null, interactive: false }),
             metricsSet.has("context") ? h("span", { className: "t3p-trigger-pct t3p-num" }, badgeText) : null,
             routeInfo && routeInfo.switched
               ? h("span", { className: "t3p-bar-route", "data-t3p-bar-route": "1", title: tr(`已切换 ${routeInfo.lastSwitch?.from || ""} → ${routeInfo.lastSwitch?.to || ""}`, `Switched ${routeInfo.lastSwitch?.from || ""} → ${routeInfo.lastSwitch?.to || ""}`) }, "⚡")
               : null
           )
         )
-      : null,
-    speedCardPop,
-    quickSnipPop,
-    popover
+      : null
   );
 }
 
-function T3PContextGuardBanner({ host, modules, snap, guardThreshold = "85", carrierPulse, activeCarrier, dismissedGuards, dismissGuard, saveDraftSnapshot, notify, tr }) {
+function T3PContextGuardBanner({ host, modules, snap, guardThreshold = "85", triggerCompact, carrierPulse, activeCarrier, dismissedGuards, dismissGuard, tr }) {
   const { h } = host;
   if (!modules.guard) return null;
   const state = snap.active;
@@ -1601,18 +1958,8 @@ function T3PContextGuardBanner({ host, modules, snap, guardThreshold = "85", car
     : tr("上下文接近上限，建议先备份草稿再执行压缩。", "Context is nearly full. Back up your draft and compact safely.");
 
   const onCompact = () => {
-    try {
-      const cur = (host.composer && host.composer.getText ? host.composer.getText() : "") || "";
-      if (cur.trim() && cur.trim() !== "/compact") {
-        saveDraftSnapshot(threadKey, cur, modelLabel);
-        notify(tr("已备份当前草稿，再填入 /compact", "Draft backed up before inserting /compact"));
-      }
-      if (host.composer && host.composer.setText) {
-        host.composer.setText("/compact");
-        if (host.composer.focus) host.composer.focus();
-      }
-    } catch {
-      notify(tr("填入 /compact 失败", "Could not insert /compact"));
+    if (typeof triggerCompact === "function") {
+      void Promise.resolve(triggerCompact({ source: "banner" })).catch(() => {});
     }
   };
 

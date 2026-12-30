@@ -1,4 +1,4 @@
-// T3 Prism v0.12.0 — Unified Prism Dock control center (5 tabs incl. searchable Settings),
+// T3 Prism v0.13.1 — Unified Prism Dock control center (5 tabs incl. searchable Settings),
 // Cache-first Context Lab KPI strip, titlebar-safe inset, hold-to-peek & Vault v2 (MIT).
 
 function t3pFmtTime(ts, tr) {
@@ -56,8 +56,11 @@ function T3PContextLabTab({
   vialSensitivity,
   accentTone,
   resolvedTone,
+  rimMode = "prism",
   carrierPulse,
   activeCarrier,
+  telemetryMode = "avg",
+  toggleTelemetryMode,
   onRendererMode,
   restoreDraft,
   toggleVaultPin,
@@ -82,10 +85,22 @@ function T3PContextLabTab({
   const [hoveredSlice, setHoveredSlice] = React.useState(null);
   const [draftFocus, setDraftFocus] = React.useState(false);
   const [trendMode, setTrendMode] = React.useState("cumulative");
-  const [labCacheMode, setLabCacheMode] = React.useState("latest");
   const [verSel, setVerSel] = React.useState({});
   const [scrubIdx, setScrubIdx] = React.useState(null);
   const [expandedVaultKey, setExpandedVaultKey] = React.useState(null);
+  const trendRef = React.useRef(null);
+  const [trendWidth, setTrendWidth] = React.useState(320);
+  React.useEffect(() => {
+    const el = trendRef.current;
+    if (!el) return;
+    // Keep one viewBox unit close to one CSS pixel when the dock is resized.
+    const measure = () => { if (el.clientWidth > 2) setTrendWidth(el.clientWidth - 2); };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   React.useEffect(() => {
     try {
@@ -101,11 +116,15 @@ function T3PContextLabTab({
     [state?.context, history, draftText, modelLabel, threadTelemetry]
   );
 
+  const isLive = telemetryMode === "live";
   const speed = snap.speedStats || {};
   const latestCache = speed.latestCacheHitPct ?? metrics.cacheHitPct;
   const avgCache = speed.avgCacheHitPct ?? latestCache;
-  const shownCachePct = labCacheMode === "avg" ? avgCache : latestCache;
-  const shownTpsVal = speed.windowTps ?? speed.latestTps;
+  const shownCachePct = isLive ? (latestCache ?? avgCache) : (avgCache ?? latestCache);
+  const altCachePct = isLive ? avgCache : latestCache;
+  const shownTpsVal = isLive
+    ? speed.latestTps ?? speed.windowTps ?? speed.sessionTps ?? speed.avgTps
+    : speed.sessionTps ?? speed.avgTps ?? speed.windowTps ?? speed.latestTps;
   const specEst = Boolean(metrics.spectrumEstimated);
   const specPrefix = specEst ? "~" : "";
   const advisor = React.useMemo(
@@ -121,14 +140,14 @@ function T3PContextLabTab({
       return (Number(b[1].at) || 0) - (Number(a[1].at) || 0);
     });
 
-  const onBackupNow = () => {
+  const onBackupNow = async () => {
     try {
       const cur = (host.composer && host.composer.getText ? host.composer.getText() : "") || "";
       if (!cur.trim()) {
         notify(tr("当前输入框为空，无需备份", "Composer is empty — nothing to save"));
         return;
       }
-      saveDraftSnapshot(threadKey, cur, modelLabel);
+      if (!(await saveDraftSnapshot(threadKey, cur, modelLabel, "manual"))) return;
       notify(tr("已存入草稿保险库", "Saved to Draft Vault"));
     } catch {
       notify(tr("读取输入框失败", "Could not read composer text"));
@@ -142,8 +161,12 @@ function T3PContextLabTab({
     output: tr("输出层", "Output tokens"),
   };
 
-  const statusWord = t3pStatusWord(metrics, working, compacting);
-  const footWord = working && speed.latestTps ? t3pFmtRate(speed.latestTps) : statusWord;
+  const statusWord = t3pStatusWord(metrics, working, compacting, tr);
+  const footWord = compacting
+    ? statusWord
+    : shownTpsVal
+    ? t3pFmtRate(shownTpsVal, true) + " tok/s"
+    : statusWord;
   const maxPrefix = metrics.isEstimatedMax ? "~" : "";
   const lastCompact = compactions.length ? compactions[compactions.length - 1] : null;
   const scrubPt = scrubIdx !== null && scrubIdx >= 0 && scrubIdx < history.length ? history[scrubIdx] : null;
@@ -161,7 +184,7 @@ function T3PContextLabTab({
     metrics.estTurnsLeft === null
       ? "—"
       : metrics.estTurnsLeft === 0
-      ? tr("不足 1 轮", "<1")
+      ? tr("<1轮", "<1t")
       : tr(`约 ${metrics.estTurnsLeft} 轮`, `~${metrics.estTurnsLeft}`);
 
   return h(
@@ -222,11 +245,19 @@ function T3PContextLabTab({
         ),
         h(
           "div",
-          { className: "t3p-kpi-strip is-compact", style: { marginBottom: "9px" } },
+          { className: "t3p-kpi-strip is-compact", "data-t3p-telem-mode": isLive ? "live" : "avg", style: { marginBottom: "9px" } },
           h(
-            "div",
-            { className: "t3p-kpi-cell" },
-            h("span", { className: "t3p-kpi-lbl" }, tr("速率", "TPS")),
+            "button",
+            {
+              type: "button",
+              className: "t3p-kpi-cell",
+              "data-t3p-lab-speed": "1",
+              onClick: () => toggleTelemetryMode && toggleTelemetryMode(),
+              title: isLive
+                ? tr("当前为实时速率（点击一键切回全局均值）", "Live TPS (click to switch all to average)")
+                : tr("当前为会话均值速率（点击一键切换全局实时）", "Session avg TPS (click to switch all to live)"),
+            },
+            h("span", { className: "t3p-kpi-lbl" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, isLive ? tr("实时", "Live TPS") : tr("均速", "Avg TPS"), h("span", { className: "t3p-kpi-swap", "aria-hidden": "true" }, "⇄")),
             h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, shownTpsVal ? t3pFmtRate(shownTpsVal, true) : "—", shownTpsVal ? h("small", null, "t/s") : null)
           ),
           h(
@@ -236,10 +267,15 @@ function T3PContextLabTab({
               className: "t3p-kpi-cell",
               "data-t3p-lab-cache": "1",
               "data-warn": speed.latestBreak ? "1" : "0",
-              onClick: () => setLabCacheMode((m) => (m === "latest" ? "avg" : "latest")),
-              title: tr("点击切换本轮 / 会话平均缓存命中率", "Toggle latest vs average cache hit"),
+              onClick: () => toggleTelemetryMode && toggleTelemetryMode(),
+              title:
+                altCachePct !== null
+                  ? isLive
+                    ? tr(`实时缓存 ${shownCachePct ?? "—"}% · 均值 ${altCachePct}%（点击一键切回全局均值）`, `Live ${shownCachePct ?? "—"}% · avg ${altCachePct}% (click to switch all to average)`)
+                    : tr(`Token 加权均缓 ${shownCachePct ?? "—"}% · 实时 ${altCachePct}%（点击一键切换全局实时）`, `Token-weighted avg ${shownCachePct ?? "—"}% · live ${altCachePct}% (click to switch all to live)`)
+                  : tr("点击一键切换全局均值/实时", "Click to toggle avg/live globally"),
             },
-            h("span", { className: "t3p-kpi-lbl" }, labCacheMode === "avg" ? tr("均缓", "Avg Cache") : tr("缓存", "Cache")),
+            h("span", { className: "t3p-kpi-lbl" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, isLive ? tr("实缓", "Live Cache") : tr("均缓", "Avg Cache"), h("span", { className: "t3p-kpi-swap", "aria-hidden": "true" }, "⇄")),
             h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, shownCachePct !== null ? shownCachePct + "%" : "—")
           ),
           h(
@@ -307,7 +343,7 @@ function T3PContextLabTab({
         "div",
         { className: "t3p-stat-card" },
         h("div", { className: "t3p-stat-label" }, tr("预计可聊", "Est. turns")),
-        h("div", { className: "t3p-stat-val t3p-num" }, estTurnsLabel)
+        h("div", { className: "t3p-stat-val t3p-num", style: metrics.estTurnsLeft === 0 ? { color: "var(--t3p-warn)" } : undefined }, estTurnsLabel)
       ),
       h(
         "div",
@@ -354,14 +390,17 @@ function T3PContextLabTab({
     ),
     h(
       "div",
-      { className: "t3p-spark-click", onClick: () => setTrendMode((m) => (m === "cumulative" ? "delta" : "cumulative")) },
-      h(T3PSparkline, { h, points: history, maxTokens: metrics.maxTokens, compactAt: metrics.compactAt, tone: compacting ? "compacting" : metrics.tone, height: 60, width: 656, showAxis: true, mode: trendMode, hoveredIdx: scrubIdx, onHoverIdx: setScrubIdx })
+      { ref: trendRef, className: "t3p-spark-click", onClick: () => setTrendMode((m) => (m === "cumulative" ? "delta" : "cumulative")) },
+      h(T3PSparkline, { h, points: history, maxTokens: metrics.maxTokens, compactAt: metrics.compactAt, tone: compacting ? "compacting" : metrics.tone, height: 60, width: trendWidth, showAxis: true, mode: trendMode, hoveredIdx: scrubIdx, onHoverIdx: setScrubIdx })
     ),
     h(
       "div",
       { className: "t3p-sec-title" },
-      h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px" } }, h("span", { className: "t3p-swiss-inline" }, "03 /"), tr(`草稿保险库（${vaultEntries.length}）`, `Draft Vault (${vaultEntries.length})`)),
-      h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: onBackupNow }, tr("备份", "Backup"))
+      h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px" } }, h("span", { className: "t3p-swiss-inline" }, "03 /"), tr("草稿保险库", "Draft Vault"),
+        h("span", { className: "t3p-num t3p-vault-count", "data-t3p-vault-count": "1",
+          title: tr("按会话计数，置顶也占名额。每个会话保留最近 3 版。", "Includes pinned threads. Up to 3 versions per thread.") },
+          vaultEntries.length + "/" + T3P_VAULT_LIMIT)),
+      h("button", { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-vault-backup": "1", onClick: onBackupNow }, tr("备份", "Backup"))
     ),
     vaultEntries.length === 0
       ? h("div", { className: "t3p-empty" }, tr("切换会话或执行一键压缩前会自动备份非空草稿。", "Non-empty drafts are backed up automatically on thread switch or compact."))
@@ -388,6 +427,25 @@ function T3PContextLabTab({
                   },
                   isExp ? curVer.text : curVer.text.replace(/\s+/g, " ").trim()
                 ),
+                versions.length > 1
+                  ? h(
+                      "span",
+                      { className: "t3p-vault-vers" },
+                      versions.map((v, idx) =>
+                        h(
+                          "button",
+                          {
+                            key: idx,
+                            type: "button",
+                            className: "t3p-vault-ver" + (selIdx === idx ? " active" : ""),
+                            "data-t3p-vault-ver": idx,
+                            onClick: () => setVerSel((prev) => ({ ...prev, [key]: idx })),
+                          },
+                          `v${idx + 1}`
+                        )
+                      )
+                    )
+                  : null,
                 h(
                   "button",
                   {
@@ -408,26 +466,7 @@ function T3PContextLabTab({
                 h(
                   "div",
                   { className: "t3p-vault-meta t3p-num" },
-                  h("span", null, `${item.model || tr("会话", "Thread")} · ${curVer.text.length} ${tr("字", "chars")} · ${t3pFmtTime(curVer.at, tr)}`),
-                  versions.length > 1
-                    ? h(
-                        "span",
-                        { className: "t3p-vault-vers" },
-                        versions.map((v, idx) =>
-                          h(
-                            "button",
-                            {
-                              key: idx,
-                              type: "button",
-                              className: "t3p-vault-ver" + (selIdx === idx ? " active" : ""),
-                              "data-t3p-vault-ver": idx,
-                              onClick: () => setVerSel((prev) => ({ ...prev, [key]: idx })),
-                            },
-                            `v${idx + 1}`
-                          )
-                        )
-                      )
-                    : null
+                  h("span", null, `${item.model || tr("会话", "Thread")} · ${curVer.text.length} ${tr("字", "chars")} · ${t3pFmtTime(curVer.at, tr)}`)
                 ),
                 h(
                   "div",
@@ -449,7 +488,7 @@ function T3PContextLabTab({
   );
 }
 
-function T3PSnippetsTab({ host, snap, customSnippets, saveCustomSnippets, closeModal, notify, tr, isZh }) {
+function T3PSnippetsTab({ host, snap, customSnippets, saveCustomSnippets, triggerCompact, closeModal, notify, tr, isZh }) {
   const { React, h } = host;
   const searchRef = React.useRef(null);
   const [query, setQuery] = React.useState("");
@@ -514,9 +553,14 @@ function T3PSnippetsTab({ host, snap, customSnippets, saveCustomSnippets, closeM
   });
   const effSelIdx = visible.length ? Math.min(selIdx, visible.length - 1) : 0;
 
-  const onInsert = (item) => {
+  const onInsert = async (item) => {
     const text = t3pInterpolateSnippet(item.body, { ...metrics, model: modelLabel });
     try {
+      if (text.trim().toLowerCase() === "/compact" && typeof triggerCompact === "function") {
+        const res = await triggerCompact({ source: "snippet" });
+        if (res && res.ok) closeModal();
+        return;
+      }
       const ok = item.replaceAll
         ? host.composer && host.composer.setText && host.composer.setText(text)
         : host.composer && host.composer.insert && host.composer.insert(text);
@@ -757,12 +801,24 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
     return map;
   }, [rawProjects]);
 
+  const isPending = (t) =>
+    Boolean(t.needs || t.awaiting || t.hasPendingUserInput || t.pendingRequestCount > 0 || t.status === "waiting" || t.runStatus === "waiting");
+  const isFailed = (t) =>
+    Boolean(t.status === "failed" || t.runStatus === "failed" || t.error || t.lastError);
+  const isRunning = (t) =>
+    Boolean(
+      t.running ||
+        t.working ||
+        ["running", "starting", "preparing"].includes(t.status) ||
+        ["running", "starting", "preparing"].includes(t.runStatus)
+    );
+
   const sorted = React.useMemo(() => {
     const list = t3pNormalizeThreads(rawThreads).filter((t) => t && !t.archived && t.threadId);
     const rank = (t) => {
-      if (t.awaiting || t.hasPendingUserInput || t.pendingRequestCount > 0 || t.status === "waiting") return 0;
-      if (t.status === "failed" || t.error) return 1;
-      if (t.status === "running" || t.status === "starting" || t.status === "preparing" || t.working) return 2;
+      if (isPending(t)) return 0;
+      if (isFailed(t)) return 1;
+      if (isRunning(t)) return 2;
       return 3;
     };
     list.sort((a, b) => {
@@ -774,18 +830,14 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
     return list;
   }, [rawThreads]);
 
-  const pendingCount = sorted.filter(
-    (t) => t.awaiting || t.hasPendingUserInput || t.pendingRequestCount > 0 || t.status === "waiting" || t.status === "failed" || t.error
-  ).length;
-  const runningCount = sorted.filter(
-    (t) => t.status === "running" || t.status === "starting" || t.status === "preparing" || t.working
-  ).length;
+  const pendingCount = sorted.filter((t) => isPending(t) || isFailed(t)).length;
+  const runningCount = sorted.filter((t) => isRunning(t)).length;
   const projectCount = activeProjectId ? sorted.filter((t) => t.projectId === activeProjectId).length : 0;
 
   const q = query.trim().toLowerCase();
   const visible = sorted.filter((t) => {
-    const needs = t.awaiting || t.hasPendingUserInput || t.pendingRequestCount > 0 || t.status === "waiting" || t.status === "failed" || t.error;
-    const running = t.status === "running" || t.status === "starting" || t.status === "preparing" || t.working;
+    const needs = isPending(t) || isFailed(t);
+    const running = isRunning(t);
     if (filter === "attention" && !needs) return false;
     if (filter === "running" && !running) return false;
     if (filter === "project" && (!activeProjectId || t.projectId !== activeProjectId)) return false;
@@ -796,9 +848,9 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
   });
 
   const badgeOf = (t) => {
-    if (t.awaiting || t.hasPendingUserInput || t.pendingRequestCount > 0 || t.status === "waiting") return ["warn", tr("待处理", "Pending")];
-    if (t.status === "failed" || t.error) return ["danger", tr("报错", "Error")];
-    if (t.status === "running" || t.status === "starting" || t.status === "preparing" || t.working) return ["ok", tr("运行中", "Running")];
+    if (isPending(t)) return ["warn", tr("待处理", "Pending")];
+    if (isFailed(t)) return ["danger", tr("报错", "Error")];
+    if (isRunning(t)) return ["ok", tr("运行中", "Running")];
     return ["", tr("空闲", "Idle")];
   };
 
@@ -831,7 +883,7 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
           visible.slice(0, 40).map((t) => {
             const [cls, label] = badgeOf(t);
             const proj = projectsById[t.projectId] || "";
-            const cKey = typeof t3pCarrierKey === "function" ? t3pCarrierKey(t.driver, t.model || t.providerInstanceId) : "other";
+            const cKey = typeof t3pCarrierKey === "function" ? t3pCarrierKey(t.driver || t.instanceId || t.providerInstanceId || t.provider, t.model) : "other";
             const age = t.updatedAt ? t3pFmtTime(Date.parse(t.updatedAt), tr) : "";
             return h(
               "button",
@@ -852,7 +904,7 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
                 "div",
                 { className: "t3p-thread-info" },
                 h("div", { className: "t3p-thread-title" }, t.title || t.threadId),
-                h("div", { className: "t3p-thread-meta t3p-num" }, [proj, t.model || t.providerInstanceId || "", age].filter(Boolean).join(" · ") || tr("本地会话", "Local thread"))
+                h("div", { className: "t3p-thread-meta t3p-num" }, [proj, t.model || t.instanceId || t.providerInstanceId || "", age].filter(Boolean).join(" · ") || tr("本地会话", "Local thread"))
               ),
               h("span", { className: "t3p-pill " + cls }, label)
             );
@@ -1108,6 +1160,7 @@ function T3PPrismToolbox({
   vialSensitivity,
   accentTone,
   resolvedTone,
+  rimMode = "prism",
   carrierPulse,
   activeCarrier,
   rendererMode,
@@ -1119,6 +1172,9 @@ function T3PPrismToolbox({
   toolboxWide,
   toggleWide,
   snap,
+  telemetryMode = "avg",
+  toggleTelemetryMode,
+  triggerCompact,
   customSnippets,
   saveCustomSnippets,
   saveDraftSnapshot,
@@ -1229,9 +1285,9 @@ function T3PPrismToolbox({
     "div",
     { className: "t3p-modal-body" },
     activeTab === "context"
-      ? h(T3PContextLabTab, { host, isDock, snap, vialSensitivity, accentTone, resolvedTone, carrierPulse, activeCarrier, onRendererMode, restoreDraft, toggleVaultPin, deleteDraft, saveDraftSnapshot, notify, tr })
+      ? h(T3PContextLabTab, { host, isDock, snap, vialSensitivity, accentTone, resolvedTone, carrierPulse, activeCarrier, telemetryMode, toggleTelemetryMode, onRendererMode, restoreDraft, toggleVaultPin, deleteDraft, saveDraftSnapshot, notify, tr })
       : activeTab === "snippets" && modules.snippets
-      ? h(T3PSnippetsTab, { host, snap, customSnippets, saveCustomSnippets, closeModal, notify, tr, isZh })
+      ? h(T3PSnippetsTab, { host, snap, customSnippets, saveCustomSnippets, triggerCompact, closeModal, notify, tr, isZh })
       : activeTab === "threads" && modules.threads
       ? h(T3PThreadsTab, { host, activeProjectId: snap.active?.projectId || null, closeModal, tr })
       : activeTab === "radar" && modules.radar
@@ -1263,6 +1319,7 @@ function T3PPrismToolbox({
           style: { width: Math.min(dockWidth || 420, Math.max(320, (typeof window !== "undefined" ? window.innerWidth : 1020) - 20)) + "px" },
           "data-t3p-mode": "dock",
           "data-t3p-wide": "0",
+          "data-t3p-rim-mode": rimMode || "prism",
           "data-t3p-tone": effTone,
         },
         h("div", {
@@ -1322,6 +1379,7 @@ function T3PPrismToolbox({
           className: "t3p-modal" + (toolboxWide ? " is-wide" : ""),
           "data-t3p-mode": "modal",
           "data-t3p-wide": toolboxWide ? "1" : "0",
+          "data-t3p-rim-mode": rimMode || "prism",
           "data-t3p-tone": effTone,
         },
         h(

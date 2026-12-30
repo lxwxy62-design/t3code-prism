@@ -1,4 +1,4 @@
-// T3 Prism v0.12.0 — Clean-room MIT micro-enhancements (zero global theme hijacking).
+// T3 Prism v0.13.1 — Clean-room MIT micro-enhancements (zero global theme hijacking).
 // Interactive optical prism border engine, smooth caret, 5-step CSS.highlights ink feathering,
 // live stream TTFT/TPS meter, smart Turn Bar, selection mini-bar, focus guard & sticky code folding.
 
@@ -32,10 +32,22 @@ function t3pCreateSmoothCaret(options) {
   let tgtH = 18;
   let accent = "cobalt";
   let sensitivity = "normal";
+  let activeCaretEl = null;
+
+  const clearCaretAttr = (target) => {
+    const node = target || activeCaretEl;
+    if (node && node.removeAttribute) node.removeAttribute("data-t3p-caret-active");
+    if (!target || target === activeCaretEl) activeCaretEl = null;
+  };
 
   const hide = () => {
     visible = false;
     el.style.opacity = "0";
+    if (sleepTimer) {
+      window.clearTimeout(sleepTimer);
+      sleepTimer = 0;
+    }
+    clearCaretAttr();
     if (raf) {
       window.cancelAnimationFrame(raf);
       raf = 0;
@@ -129,10 +141,19 @@ function t3pCreateSmoothCaret(options) {
       el.style.height = tgtH.toFixed(1) + "px";
     }
     el.style.opacity = "1";
+    const focused = document.activeElement;
+    if (activeCaretEl && activeCaretEl !== focused) clearCaretAttr(activeCaretEl);
+    if (focused && focused.matches && focused.matches(T3P_EDITOR_SEL)) {
+      activeCaretEl = focused;
+      focused.setAttribute("data-t3p-caret-active", "1");
+    }
     if (!raf) raf = window.requestAnimationFrame(tick);
     if (sleepTimer) window.clearTimeout(sleepTimer);
     sleepTimer = window.setTimeout(() => {
-      if (!disposed) el.style.opacity = "0";
+      if (!disposed) {
+        el.style.opacity = "0";
+        clearCaretAttr();
+      }
       sleepTimer = 0;
     }, 650);
   };
@@ -562,6 +583,16 @@ function t3pCreateFocusGuard(options) {
   let persistTimer = 0;
   let lastEditor = null;
   let disposed = false;
+  const readKey = () =>
+    (options && typeof options.getThreadKey === "function" ? options.getThreadKey() : options?.threadKey) || "__global__";
+  let activeThreadKey = readKey();
+
+  const clearPersistTimer = () => {
+    if (persistTimer) {
+      window.clearTimeout(persistTimer);
+      persistTimer = 0;
+    }
+  };
 
   const onPointerDown = (ev) => {
     const t = ev.target;
@@ -594,13 +625,16 @@ function t3pCreateFocusGuard(options) {
 
   const onInput = (ev) => {
     if (disposed || !ev.target || !ev.target.matches || !ev.target.matches(T3P_EDITOR_SEL)) return;
-    if (persistTimer) window.clearTimeout(persistTimer);
+    clearPersistTimer();
+    const capturedKey = readKey();
+    const el = ev.target;
     persistTimer = window.setTimeout(() => {
       persistTimer = 0;
       if (disposed || !options || typeof options.onDraftPersist !== "function") return;
-      const el = ev.target;
+      const curKey = readKey();
+      if (curKey !== capturedKey || !el.isConnected) return;
       const txt = el.tagName === "TEXTAREA" || el.tagName === "INPUT" ? el.value : el.textContent;
-      if (typeof txt === "string" && txt.trim()) options.onDraftPersist(txt);
+      if (typeof txt === "string" && txt.trim()) options.onDraftPersist(txt, capturedKey);
     }, 700);
   };
 
@@ -612,11 +646,15 @@ function t3pCreateFocusGuard(options) {
   return {
     updateState(next) {
       working = Boolean(next && next.working);
+      if (next && next.threadKey && next.threadKey !== activeThreadKey) {
+        activeThreadKey = next.threadKey;
+        clearPersistTimer();
+      }
     },
     getLastEditor: () => lastEditor || t3pFindEditor(),
     dispose() {
       disposed = true;
-      if (persistTimer) window.clearTimeout(persistTimer);
+      clearPersistTimer();
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("focusout", onFocusOut, true);
@@ -686,12 +724,13 @@ function t3pCreateCodeFold(options) {
     timer = window.setTimeout(() => {
       timer = 0;
       scan();
-    }, 200);
+    }, 450);
   };
 
   if (typeof MutationObserver === "function") {
     mo = new MutationObserver(schedule);
-    mo.observe(document.body, { childList: true, subtree: true });
+    const scope = document.querySelector(T3P_CONV_SEL) || document.body;
+    mo.observe(scope, { childList: true, subtree: true });
   }
   scan();
 
@@ -867,7 +906,12 @@ function t3pCreatePrismBorderEngine() {
     const maxDist = 115;
     const mult = scaleOf();
     const nextLit = new Set();
-    const nodes = document.querySelectorAll(T3P_PRISM_INTERACTIVE_SEL);
+    const hasSurface = Boolean(
+      document.querySelector(".t3p-popover, .t3p-dock, .t3p-modal, .t3p-quick-snips, .t3p-speed-card, .t3p-settings, .t3p-selbar, .t3p-code-bar")
+    );
+    const nodes = hasSurface
+      ? document.querySelectorAll(T3P_PRISM_INTERACTIVE_SEL)
+      : document.querySelectorAll('[data-t3p-header-trigger="1"]');
 
     for (let k = 0; k < nodes.length; k += 1) {
       const el = nodes[k];
@@ -984,9 +1028,15 @@ function t3pCreateStreamAura(options) {
   const getComp = () => {
     if (options && typeof options.getComposer === "function") {
       const c = options.getComposer();
-      if (c && c.isConnected) return c;
+      if (c && c.isConnected) {
+        const inner = c.matches?.('[data-chat-composer-main-surface="true"]')
+          ? c
+          : c.querySelector?.('[data-chat-composer-main-surface="true"]');
+        if (inner && inner.isConnected) return inner;
+        return c;
+      }
     }
-    return document.querySelector('[data-chat-composer-main-surface="true"], .mock-composer');
+    return document.querySelector('[data-chat-composer-main-surface="true"], [data-slot="composer-host"], .mock-composer');
   };
 
   const sync = () => {
@@ -1033,6 +1083,7 @@ function t3pCreateStreamAura(options) {
 
 // ---------- V9: Live DOM Stream TTFT & TPS Meter (active ONLY while working & visible) ----------
 const T3P_STREAM_TEXT_SEL = '.chat-markdown, .mock-assistant-text, [data-message-role="assistant"], [data-turn-item-type="reasoning"]';
+const T3P_STREAM_TOOL_SEL = '[data-turn-item-type]:not([data-turn-item-type="assistant_message"]):not([data-turn-item-type="reasoning"]), [data-tool-call], .tool-activity-row';
 
 function t3pCreateStreamMeter(options) {
   const onTick = options && typeof options.onTick === "function" ? options.onTick : null;
@@ -1046,6 +1097,7 @@ function t3pCreateStreamMeter(options) {
   let lastLen = 0;
   let turnStartMs = 0;
   let firstChunkMs = null;
+  let toolSeenBeforeText = false;
   let ttftSec = null;
   let activeStreamSec = 0;
   let lastDeltaMs = 0;
@@ -1146,6 +1198,22 @@ function t3pCreateStreamMeter(options) {
           }
         } else if (rec.type === "childList" && rec.addedNodes) {
           for (const n of rec.addedNodes) {
+            if (
+              n.nodeType === 1 &&
+              firstChunkMs === null &&
+              !toolSeenBeforeText &&
+              (n.matches?.(T3P_STREAM_TOOL_SEL) || n.querySelector?.(T3P_STREAM_TOOL_SEL))
+            ) {
+              toolSeenBeforeText = true;
+              const diff = (Date.now() - turnStartMs) / 1000;
+              if (turnStartMs > 0 && diff >= 0.05 && diff <= 30) {
+                firstChunkMs = Date.now();
+                ttftSec = Number(diff.toFixed(2));
+              } else {
+                // Sentinel: tool started after >30s — prevent later post-tool reply from inflating TTFT.
+                firstChunkMs = -1;
+              }
+            }
             if (n.nodeType === 3 && n.parentElement?.closest?.(T3P_STREAM_TEXT_SEL)) {
               pendingTailText = String(n.nodeValue || "").slice(-240);
               hit = true;
@@ -1166,6 +1234,7 @@ function t3pCreateStreamMeter(options) {
     lastLen = measureTotalLen();
     turnStartMs = Date.now();
     firstChunkMs = null;
+    toolSeenBeforeText = false;
     ttftSec = null;
     activeStreamSec = 0;
     lastDeltaMs = 0;

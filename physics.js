@@ -1,5 +1,5 @@
-// T3 Prism v0.12.0 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
-// DB/stream telemetry hydration, persistent history/speed caches, configurable guard threshold & Draft Vault v2.
+// T3 Prism v0.13.1 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
+// DB/stream telemetry hydration, passive host limits normalizer, persistent caches & Draft Vault v2.
 // Clean-room MIT implementation. Loaded before shader.js, enhance.js, vial.js, toolbox.js, and web.js in strict mode.
 // Zero browser globals required so Node unit tests can evaluate this file directly via node:vm.
 
@@ -224,11 +224,17 @@ function t3pInferModelMaxTokens(model) {
 }
 
 function t3pCarrierKey(driver, model) {
-  const s = `${driver || ""} ${model || ""}`.toLowerCase();
-  if (/antigravity|gemini|neon|helium|hydrogen|carbon/.test(s)) return "antigravity";
-  if (/codex|gpt-|openai|astra|\bo[134]\b/.test(s)) return "codex";
-  if (/claude|sonnet|opus|haiku|anthropic/.test(s)) return "claude";
-  if (/dsh|deepseek|opencode|workbuddy/.test(s)) return "dsh";
+  const m = String(model || "").toLowerCase();
+  const d = String(driver || "").toLowerCase();
+  // Model-first resolution so e.g. Claude running inside Antigravity stays Claude Orange.
+  if (/claude|sonnet|opus|haiku/.test(m)) return "claude";
+  if (/deepseek|qwen|kimi|moonshot|glm|zhipu|minimax/.test(m)) return "dsh";
+  if (/codex|gpt-|gpt\d|astra|\bo[134]\b/.test(m)) return "codex";
+  if (/gemini|neon|helium|hydrogen|carbon|antigravity/.test(m)) return "antigravity";
+  if (/claude|anthropic/.test(d)) return "claude";
+  if (/dsh|opencode|workbuddy|\bacp\b/.test(d)) return "dsh";
+  if (/codex|openai/.test(d)) return "codex";
+  if (/antigravity|\bagy\b|gemini|google/.test(d)) return "antigravity";
   return "other";
 }
 
@@ -236,9 +242,10 @@ function t3pResolveCarrierTone(accentPref, driver, model) {
   const pref = String(accentPref || "auto").toLowerCase();
   if (["cobalt", "platinum", "amber", "indigo", "iris", "mono"].includes(pref)) return pref;
   const key = t3pCarrierKey(driver, model);
-  if (key === "codex") return "platinum";
+  if (key === "dsh") return "cobalt";
   if (key === "claude") return "amber";
-  if (key === "dsh") return "indigo";
+  if (key === "codex") return "platinum";
+  if (key === "antigravity") return "iris";
   return "cobalt";
 }
 
@@ -309,6 +316,8 @@ function t3pCreateSpeedTracker() {
         savedTokens: 0,
         latestSavedTokens: null,
         uncachedRecompute: null,
+        cacheTotalInput: 0,
+        cacheTotalCached: 0,
         rounds: 0,
         lastModel: "",
         lastHydratedOrdinal: 0,
@@ -367,6 +376,8 @@ function t3pCreateSpeedTracker() {
     s.latestCacheHitPct = hit;
     s.savedTokens += Math.round(clampedCached);
     s.latestSavedTokens = Math.round(clampedCached);
+    s.cacheTotalInput += Math.round(inTok);
+    s.cacheTotalCached += Math.round(clampedCached);
     s.uncachedRecompute = Math.max(0, Math.round(inTok - clampedCached));
     s.cacheSamples.push(hit);
     if (s.cacheSamples.length > 24) s.cacheSamples.shift();
@@ -582,6 +593,8 @@ function t3pCreateSpeedTracker() {
         cacheSamples: s.cacheSamples.slice(-16),
         latestCacheHitPct: s.latestCacheHitPct,
         savedTokens: Math.round(s.savedTokens || 0),
+        cacheTotalInput: Math.round(s.cacheTotalInput || 0),
+        cacheTotalCached: Math.round(s.cacheTotalCached || 0),
         rounds: Math.round(s.rounds || 0),
         lastHydratedOrdinal: Math.round(s.lastHydratedOrdinal || 0),
         telemetrySource: s.telemetrySource || "none",
@@ -603,6 +616,12 @@ function t3pCreateSpeedTracker() {
         s.latestCacheHitPct = row.latestCacheHitPct;
       }
       if (s.savedTokens === 0 && t3pFinite(row.savedTokens) !== null) s.savedTokens = row.savedTokens;
+      if (s.cacheTotalInput === 0 && t3pFinite(row.cacheTotalInput) !== null && row.cacheTotalInput > 0) {
+        s.cacheTotalInput = Math.round(row.cacheTotalInput);
+      }
+      if (s.cacheTotalCached === 0 && t3pFinite(row.cacheTotalCached) !== null && row.cacheTotalCached >= 0) {
+        s.cacheTotalCached = Math.round(row.cacheTotalCached);
+      }
       if (s.rounds === 0 && t3pFinite(row.rounds) !== null) s.rounds = row.rounds;
       if (s.lastHydratedOrdinal === 0 && t3pFinite(row.lastHydratedOrdinal) !== null) {
         s.lastHydratedOrdinal = row.lastHydratedOrdinal;
@@ -639,9 +658,12 @@ function t3pCreateSpeedTracker() {
     }
     const windowTps = t3pWeightedTps(s.validTurns.slice(-5)) ?? s.latestTps;
     const sessionTps = t3pWeightedTps(s.validTurns) ?? s.latestTps;
-    const avgCacheHitPct = s.cacheSamples.length
-      ? Math.round(s.cacheSamples.reduce((a, b) => a + b, 0) / s.cacheSamples.length)
-      : s.latestCacheHitPct;
+    const avgCacheHitPct =
+      s.cacheTotalInput > 0
+        ? Math.round(t3pClamp((s.cacheTotalCached / s.cacheTotalInput) * 100, 0, 100))
+        : s.cacheSamples.length
+        ? Math.round(s.cacheSamples.reduce((a, b) => a + b, 0) / s.cacheSamples.length)
+        : s.latestCacheHitPct;
     const ttftTier =
       s.ttftSec === null ? "none" : s.ttftSec < 1.0 ? "fast" : s.ttftSec <= 3.0 ? "mid" : "slow";
     return {
@@ -751,6 +773,8 @@ function t3pTrimSpeedCache(cache, maxThreads = 20) {
       cacheSamples,
       latestCacheHitPct: t3pFinite(row.latestCacheHitPct) !== null ? Math.round(t3pClamp(row.latestCacheHitPct, 0, 100)) : null,
       savedTokens: t3pFinite(row.savedTokens) !== null && row.savedTokens >= 0 ? Math.round(row.savedTokens) : 0,
+      cacheTotalInput: t3pFinite(row.cacheTotalInput) !== null && row.cacheTotalInput >= 0 ? Math.round(row.cacheTotalInput) : 0,
+      cacheTotalCached: t3pFinite(row.cacheTotalCached) !== null && row.cacheTotalCached >= 0 ? Math.round(row.cacheTotalCached) : 0,
       rounds: t3pFinite(row.rounds) !== null && row.rounds >= 0 ? Math.round(row.rounds) : 0,
       lastHydratedOrdinal: t3pFinite(row.lastHydratedOrdinal) !== null && row.lastHydratedOrdinal >= 0 ? Math.round(row.lastHydratedOrdinal) : 0,
       telemetrySource: typeof row.telemetrySource === "string" ? row.telemetrySource.slice(0, 12) : "none",
@@ -779,16 +803,22 @@ function t3pRecordHistoryPoint(prevHistory, prevCompactions, opts) {
   if (opts?.error && tail && rounded > tail.tokens) {
     return { history: hist, compactions: comps, changed: false, compacted: false };
   }
+  const pendingBase = t3pFinite(opts?.pendingCompactBase);
+  const refBase = pendingBase !== null && pendingBase > 0 ? pendingBase : tail ? tail.tokens : null;
   const bigDrop = tail && tail.tokens >= 20000 && rounded <= tail.tokens * 0.65;
   const finishDrop = Boolean(opts?.wasCompacting && !opts?.compacting && tail && rounded < tail.tokens * 0.85);
-  const compacted = Boolean(bigDrop || finishDrop);
+  const delayedDrop = Boolean(opts?.pendingCompactDrop && refBase !== null && rounded < refBase * 0.85);
+  const compacted = Boolean(bigDrop || finishDrop || delayedDrop);
   const nextPoint = compacted ? { tokens: rounded, at: now, compacted: true } : { tokens: rounded, at: now };
   const nextHistory = [...hist, nextPoint].slice(-40);
   let nextComps = comps;
-  if (compacted && tail) {
-    const savedTokens = Math.max(0, Math.round(tail.tokens - rounded));
-    const savedPct = tail.tokens > 0 ? Math.round((savedTokens / tail.tokens) * 100) : 0;
-    nextComps = [...comps, { before: tail.tokens, after: rounded, savedTokens, savedPct, at: now }].slice(-8);
+  if (compacted && (tail || delayedDrop)) {
+    const beforeTok = delayedDrop && refBase !== null ? refBase : tail ? tail.tokens : rounded;
+    if (beforeTok > 0) {
+      const savedTokens = Math.max(0, Math.round(beforeTok - rounded));
+      const savedPct = Math.round((savedTokens / beforeTok) * 100);
+      nextComps = [...comps, { before: beforeTok, after: rounded, savedTokens, savedPct, at: now }].slice(-8);
+    }
   }
   return { history: nextHistory, compactions: nextComps, changed: true, compacted };
 }
@@ -879,6 +909,10 @@ function t3pComputeContextMetrics(context, history, draftText, opts) {
       pct !== null &&
       ((thNum !== null && pct >= thNum) || (compactPct !== null && pct >= compactPct - 2))
   );
+  // Silent background auto-compact respects ONLY the user's explicit guardThreshold line (e.g. 90% never fires early at 83%).
+  const autoCompactReached = Boolean(
+    !guardOff && hasData && pct !== null && thNum !== null && pct >= thNum
+  );
 
   let tone = "idle";
   if (hasData) {
@@ -962,6 +996,7 @@ function t3pComputeContextMetrics(context, history, draftText, opts) {
     draftFill,
     critical,
     shouldGuard,
+    autoCompactReached,
     guardThreshold: thNum,
     compactAt: compactAt !== null ? Math.round(compactAt) : null,
     compactPct,
@@ -1051,13 +1086,13 @@ function t3pAdviseContext(metrics, speed, routeInfo, carrierPulse, activeCarrier
       ),
     };
   }
-  if (metrics.estTurnsLeft !== null && metrics.estTurnsLeft === 0) {
+  if ((metrics.pct === null || metrics.pct >= 60) && metrics.estTurnsLeft !== null && metrics.estTurnsLeft === 0) {
     return {
       level: "warn",
       text: say("余量不足 1 轮，建议先压缩或精简输出", "<1 turn left at current pace — compact or keep tight"),
     };
   }
-  if (metrics.estTurnsLeft !== null && metrics.estTurnsLeft <= 4) {
+  if ((metrics.pct === null || metrics.pct >= 60) && metrics.estTurnsLeft !== null && metrics.estTurnsLeft <= 4) {
     return {
       level: "warn",
       text: say(`按当前增速约还可聊 ${metrics.estTurnsLeft} 轮，建议精简输出`, `~${metrics.estTurnsLeft} turns left at current pace — keep replies tight`),
@@ -1421,6 +1456,8 @@ function t3pCreateWaterSim(columns = T3P_DEFAULT_COLUMNS) {
   return { splash, slosh, stir, poke, emitDroplet, spawnBubbles, setTargetLevel, step, isSettled, getState };
 }
 
+const T3P_VAULT_LIMIT = 5;
+
 function t3pNormalizeVaultEntry(entry) {
   if (!entry || typeof entry !== "object") return null;
   const rawText = typeof entry.text === "string" ? entry.text : "";
@@ -1438,7 +1475,7 @@ function t3pNormalizeVaultEntry(entry) {
   if (!versions.length) return null;
   const deduped = [];
   for (const v of versions) {
-    if (!deduped.length || deduped[deduped.length - 1].text !== v.text) deduped.push(v);
+    if (!deduped.some((old) => old.text === v.text)) deduped.push(v);
     if (deduped.length >= 3) break;
   }
   return {
@@ -1450,7 +1487,7 @@ function t3pNormalizeVaultEntry(entry) {
   };
 }
 
-function t3pTruncateVault(vault, maxEntries = 12) {
+function t3pTruncateVault(vault, maxEntries = T3P_VAULT_LIMIT) {
   if (!vault || typeof vault !== "object") return {};
   const entries = [];
   for (const [key, raw] of Object.entries(vault)) {
@@ -1461,35 +1498,377 @@ function t3pTruncateVault(vault, maxEntries = 12) {
     if (a[1].pinned !== b[1].pinned) return a[1].pinned ? -1 : 1;
     return (Number(b[1].at) || 0) - (Number(a[1].at) || 0);
   });
-  return Object.fromEntries(entries.slice(0, maxEntries));
+  return Object.fromEntries(entries.slice(0, Math.min(T3P_VAULT_LIMIT, Math.max(0, maxEntries))));
 }
 
-function t3pSaveVaultVersion(vault, key, text, model, maxEntries = 12) {
-  const cleaned = String(text || "").slice(0, 20000);
-  if (!cleaned.trim() || cleaned.trim() === "/compact") return { vault: t3pTruncateVault(vault, maxEntries), saved: false };
+function t3pSaveVaultVersion(vault, key, text, model, maxEntries = T3P_VAULT_LIMIT) {
+  const current = t3pTruncateVault(vault, maxEntries);
+  const cleaned = String(text || "");
+  if (!cleaned.trim() || cleaned.trim() === "/compact") return { vault: current, saved: false, reason: "empty" };
+  if (cleaned.length > 20000) return { vault: current, saved: false, reason: "too-long" };
   const targetKey = key || "__global__";
-  const prev = vault && vault[targetKey] ? t3pNormalizeVaultEntry(vault[targetKey]) : null;
-  if (prev && prev.versions[0] && prev.versions[0].text === cleaned) {
-    return { vault: t3pTruncateVault(vault, maxEntries), saved: false };
-  }
-  const now = Date.now();
-  const nextVersions = [{ text: cleaned, at: now }, ...(prev ? prev.versions : []).filter((v) => v.text !== cleaned)].slice(0, 3);
+  const prev = Object.hasOwn(current, targetKey) ? current[targetKey] : null;
+  if (prev && prev.text === cleaned) return { vault: current, saved: false, reason: "unchanged" };
+
+  // A new save must win ties, including multiple changes within the same millisecond.
+  const now = Math.max(Date.now(), ...Object.values(current).map((v) => v.at + 1));
   const nextEntry = {
     text: cleaned,
-    model: String(model || (prev && prev.model) || ""),
+    model: String(model || prev?.model || ""),
     at: now,
-    pinned: Boolean(prev && prev.pinned),
-    versions: nextVersions,
+    pinned: !!prev?.pinned,
+    versions: [{ text: cleaned, at: now }, ...(prev?.versions || []).filter((v) => v.text !== cleaned)].slice(0, 3),
   };
-  return {
-    vault: t3pTruncateVault({ ...(vault || {}), [targetKey]: nextEntry }, maxEntries),
-    saved: true,
-  };
+  const next = t3pTruncateVault({ ...current, [targetKey]: nextEntry }, maxEntries);
+  if (!Object.hasOwn(next, targetKey)) return { vault: current, saved: false, reason: "full" };
+  return { vault: next, saved: true };
 }
 
-function t3pToggleVaultPin(vault, key, maxEntries = 12) {
+function t3pToggleVaultPin(vault, key, maxEntries = T3P_VAULT_LIMIT) {
   if (!vault || !vault[key]) return t3pTruncateVault(vault, maxEntries);
   const prev = t3pNormalizeVaultEntry(vault[key]);
   if (!prev) return t3pTruncateVault(vault, maxEntries);
   return t3pTruncateVault({ ...vault, [key]: { ...prev, pinned: !prev.pinned } }, maxEntries);
+}
+
+function t3pFmtQuotaEta(diffMs, tr) {
+  const say = typeof tr === "function" ? tr : (zh) => zh;
+  const ms = t3pFinite(diffMs);
+  if (ms === null) return "";
+  if (ms <= 0) return say("即将刷新", "Soon");
+  const totalMin = Math.max(1, Math.round(ms / 60000));
+  if (totalMin >= 1440) {
+    const days = Math.floor(totalMin / 1440);
+    const hours = Math.floor((totalMin % 1440) / 60);
+    return hours > 0 ? `${days}d${hours}h` : `${days}d`;
+  }
+  if (totalMin >= 60) {
+    const hours = Math.floor(totalMin / 60);
+    const mins = totalMin % 60;
+    return mins > 0 ? `${hours}h${mins}m` : `${hours}h`;
+  }
+  return `${totalMin}m`;
+}
+
+function t3pClassifyLimitWindowKind(w) {
+  const k = String(w?.kind || "").toLowerCase();
+  const id = String(w?.id || "").toLowerCase();
+  const lbl = String(w?.label || "").toLowerCase();
+  const hay = `${k} ${id} ${lbl}`;
+  if (/weekly|7\s*d|周|week/.test(hay)) return "weekly";
+  if (/5\s*h|5\s*小时|five[_-]?hour|rolling|session|primary|hour/.test(hay)) return "5h";
+  return "other";
+}
+
+function t3pSeverityOfWindow(remPct, pace) {
+  if (remPct <= 15) return "low";
+  if (remPct <= 35 || pace === "ahead") return "tight";
+  if (remPct < 100) return "ok";
+  return "idle";
+}
+
+function t3pWorstLimitSeverity(windows) {
+  const rank = { idle: 0, ok: 1, tight: 2, low: 3 };
+  let best = "idle";
+  for (const w of windows) {
+    const sev = w?.severity || "idle";
+    if ((rank[sev] || 0) > (rank[best] || 0)) best = sev;
+  }
+  return best;
+}
+
+function t3pBuildLimitWindow(raw, nowMs) {
+  const rawRem = t3pFinite(raw?.remainingPercent);
+  const remPct =
+    rawRem !== null
+      ? Math.round(t3pClamp(rawRem, 0, 100))
+      : t3pFinite(raw?.usedPercent) !== null
+      ? Math.round(t3pClamp(100 - raw.usedPercent, 0, 100))
+      : null;
+  if (remPct === null) return null;
+
+  const accounts = Array.isArray(raw?.accounts) ? raw.accounts : [];
+  let chosenAcc = null;
+  for (const a of accounts) {
+    if (!a || a.zeroCap) continue;
+    if (!chosenAcc) {
+      chosenAcc = a;
+      continue;
+    }
+    const ar = t3pFinite(a.remainingPercent);
+    const cr = t3pFinite(chosenAcc.remainingPercent);
+    if (ar !== null && (cr === null || ar < cr)) chosenAcc = a;
+  }
+  const rawExp = chosenAcc ? t3pFinite(chosenAcc.timeLeftPercent) : null;
+  const expectedPct = rawExp !== null ? Math.round(t3pClamp(rawExp, 0, 100)) : null;
+
+  let resetsAtMs = null;
+  for (const a of accounts) {
+    if (!a || typeof a.resetsAt !== "string") continue;
+    const ms = Date.parse(a.resetsAt);
+    if (Number.isFinite(ms) && ms > 0 && (resetsAtMs === null || ms < resetsAtMs)) resetsAtMs = ms;
+  }
+  if (resetsAtMs === null && typeof raw?.refill?.at === "string") {
+    const rm = Date.parse(raw.refill.at);
+    if (Number.isFinite(rm) && rm > 0) resetsAtMs = rm;
+  }
+
+  let pace = ["ahead", "on", "under"].includes(raw?.pace) ? raw.pace : null;
+  if (!pace && expectedPct !== null) {
+    pace = remPct <= expectedPct - 8 ? "ahead" : remPct >= expectedPct + 8 ? "under" : "on";
+  }
+  const kind = t3pClassifyLimitWindowKind(raw);
+  const rawLabel = typeof raw?.label === "string" ? raw.label.trim() : "";
+  const severity = t3pSeverityOfWindow(remPct, pace);
+  return {
+    id: String(raw?.id || `${kind}-${remPct}`),
+    kind,
+    customLabel: kind === "other" && rawLabel ? rawLabel : "",
+    rawLabel,
+    remPct,
+    expectedPct,
+    resetsAtMs,
+    etaMs: resetsAtMs !== null ? resetsAtMs - nowMs : null,
+    pace: pace || "on",
+    severity,
+  };
+}
+
+function t3pPickTwoPrimaryWindows(list) {
+  const order = { "5h": 0, weekly: 1, other: 2 };
+  return [...list]
+    .sort((a, b) => (order[a.kind] ?? 2) - (order[b.kind] ?? 2))
+    .slice(0, 2);
+}
+
+function t3pShortTabLabel(driver, name, is3p) {
+  if (is3p) return "Claude";
+  const d = String(driver || "").toLowerCase();
+  const n = String(name || "").toLowerCase();
+  if (/dsh|opencode|deepseek/.test(`${d} ${n}`)) return "DSH";
+  if (d === "antigravity" || /antigravity|gemini/.test(n)) return "Gemini";
+  if (d === "claude" || /claude|anthropic/.test(n)) return "Claude";
+  if (d === "codex" || /codex|openai|gpt/.test(n)) return "Codex";
+  return String(name || driver || "Quota").trim().slice(0, 10) || "Quota";
+}
+
+function t3pNormalizeLimitGroups(limitsData, carrierPulse, nowMs) {
+  const now = t3pFinite(nowMs) !== null ? nowMs : Date.now();
+  const out = [];
+  const rawGroups = limitsData && Array.isArray(limitsData.groups) ? limitsData.groups : [];
+
+  for (const g of rawGroups) {
+    if (!g || typeof g !== "object") continue;
+    const driver = typeof g.driver === "string" ? g.driver.toLowerCase() : "";
+    const gName = String(g.name || g.id || driver || "Quota").trim();
+    const rawWins = Array.isArray(g.windows)
+      ? g.windows.filter((w) => {
+          if (!w || typeof w !== "object") return false;
+          const hay = `${w.id || ""} ${w.label || ""}`;
+          return w.kind !== "balance" && !/余额|balance|credit/i.test(hay);
+        })
+      : [];
+    if (!rawWins.length) continue;
+
+    if (driver === "antigravity") {
+      const gemWins = [];
+      const clWins = [];
+      for (const w of rawWins) {
+        const hay = `${w.id || ""} ${w.label || ""}`;
+        const built = t3pBuildLimitWindow(w, now);
+        if (!built) continue;
+        if (/3p[-_]|agy_3p_/i.test(hay) || /claude|gpt/i.test(hay)) clWins.push(built);
+        else gemWins.push(built);
+      }
+      if (gemWins.length) {
+        const picked = t3pPickTwoPrimaryWindows(gemWins);
+        out.push({
+          id: "antigravity:gemini",
+          driver: "antigravity",
+          poolKey: "gemini",
+          rawName: gName,
+          title: "Gemini",
+          tabLabel: "Gemini",
+          status: t3pWorstLimitSeverity(picked),
+          windows: picked,
+          source: "host",
+        });
+      }
+      if (clWins.length) {
+        const picked = t3pPickTwoPrimaryWindows(clWins);
+        out.push({
+          id: "antigravity:claude",
+          driver: "antigravity",
+          poolKey: "claude",
+          rawName: gName,
+          title: "Claude",
+          tabLabel: "Claude",
+          status: t3pWorstLimitSeverity(picked),
+          windows: picked,
+          source: "host",
+        });
+      }
+      continue;
+    }
+
+    const builtWins = rawWins.map((w) => t3pBuildLimitWindow(w, now)).filter(Boolean);
+    if (!builtWins.length) continue;
+    const picked = t3pPickTwoPrimaryWindows(builtWins);
+    const tabLabel = t3pShortTabLabel(driver, gName, false);
+    out.push({
+      id: String(g.id || driver || tabLabel.toLowerCase()),
+      driver,
+      poolKey: String(tabLabel || g.id || "").toLowerCase(),
+      rawName: gName,
+      title: tabLabel,
+      tabLabel,
+      status: t3pWorstLimitSeverity(picked),
+      windows: picked,
+      source: "host",
+    });
+  }
+
+  if (!out.length && carrierPulse && carrierPulse.carriers && typeof carrierPulse.carriers === "object") {
+    for (const [key, info] of Object.entries(carrierPulse.carriers)) {
+      const rem = t3pFinite(info?.remPct);
+      if (rem === null) continue;
+      const remPct = Math.round(t3pClamp(rem, 0, 100));
+      const label = String(info?.label || key).trim();
+      const sev = t3pSeverityOfWindow(remPct, "on");
+      const tabLabel = t3pShortTabLabel(key, label, false);
+      out.push({
+        id: `pulse:${key}`,
+        driver: String(key).toLowerCase(),
+        poolKey: String(tabLabel || key || "").toLowerCase(),
+        rawName: label,
+        title: tabLabel,
+        tabLabel,
+        status: sev,
+        windows: [
+          {
+            id: `pulse-win-${key}`,
+            kind: "5h",
+            customLabel: "",
+            rawLabel: "5h",
+            remPct,
+            expectedPct: null,
+            resetsAtMs: null,
+            etaMs: null,
+            pace: "on",
+            severity: sev,
+          },
+        ],
+        source: "pulse",
+      });
+    }
+  }
+
+  const dedupMap = new Map();
+  for (const g of out) {
+    const key = String(g.tabLabel || g.id || "").toLowerCase();
+    const prev = dedupMap.get(key);
+    if (!prev) {
+      dedupMap.set(key, g);
+      continue;
+    }
+    const prevNative = Boolean(prev.driver);
+    const curNative = Boolean(g.driver);
+    if (curNative && !prevNative) {
+      dedupMap.set(key, g);
+    } else if (curNative === prevNative && g.windows.length > prev.windows.length) {
+      dedupMap.set(key, g);
+    }
+  }
+  const tabOrder = { gemini: 0, claude: 1, codex: 2, dsh: 3 };
+  return [...dedupMap.values()]
+    .map((g, idx) => ({ g, idx, rank: tabOrder[String(g.tabLabel || "").toLowerCase()] ?? 9 }))
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+    .map((item) => item.g);
+}
+
+function t3pPickActiveLimitGroup(groups, selectedId, driver, model) {
+  if (!Array.isArray(groups) || !groups.length) return null;
+  if (selectedId) {
+    const exact = groups.find((g) => g && g.id === selectedId);
+    if (exact) return exact;
+  }
+  const d = String(driver || "").toLowerCase();
+  const m = String(model || "").toLowerCase();
+  if (/claude|sonnet|opus|haiku/.test(m)) {
+    const agCl = groups.find((g) => g.id === "antigravity:claude");
+    if (d.includes("antigravity") && agCl) return agCl;
+    const cl = groups.find((g) => g.driver === "claude" || /claude/i.test(g.tabLabel));
+    if (cl) return cl;
+  }
+  if (/gemini|neon|helium|hydrogen|carbon/.test(m) || d.includes("antigravity")) {
+    const gem = groups.find((g) => g.id === "antigravity:gemini" || g.driver === "antigravity");
+    if (gem) return gem;
+  }
+  if (/codex|gpt|astra|\bo[134]\b/.test(`${d} ${m}`)) {
+    const cx = groups.find((g) => g.driver === "codex" || /codex/i.test(g.tabLabel));
+    if (cx) return cx;
+  }
+  if (/dsh|deepseek/.test(`${d} ${m}`)) {
+    const dsh = groups.find((g) => /dsh|deepseek/i.test(`${g.driver} ${g.tabLabel}`));
+    if (dsh) return dsh;
+  }
+  return groups[0];
+}
+
+// ---------- Silent Background Auto-Compaction helpers (pure, zero side effects) ----------
+function t3pIsCompactUnsupportedError(err) {
+  const parts = [];
+  const seen = new Set();
+  const PRIMITIVE_KEYS = ["name", "_tag", "code", "type", "message", "reason", "detail", "title", "summary"];
+  const NESTED_KEYS = ["error", "cause", "data", "details", "errors", "originalError", "inner"];
+  const visit = (v, depth) => {
+    if (!v || depth > 6) return;
+    if (typeof v === "string") {
+      parts.push(v);
+      return;
+    }
+    if (typeof v !== "object") return;
+    if (seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      const lim = Math.min(v.length, 16);
+      for (let i = 0; i < lim; i += 1) visit(v[i], depth + 1);
+      return;
+    }
+    for (const k of PRIMITIVE_KEYS) {
+      const val = v[k];
+      if (val != null && typeof val !== "object" && typeof val !== "function") parts.push(String(val));
+    }
+    for (const k of NESTED_KEYS) {
+      if (v[k] && typeof v[k] === "object") visit(v[k], depth + 1);
+      else if (typeof v[k] === "string") parts.push(v[k]);
+    }
+  };
+  visit(err, 0);
+  const msg = parts.join(" ");
+  return /ProviderCompactionUnsupportedError|does not support \/compact|unsupported compaction/i.test(msg);
+}
+
+function t3pShouldAutoCompact(opts = {}) {
+  if (!opts || opts.enabled !== true) return { allow: false, reason: "disabled" };
+  if (opts.shouldGuard !== true) return { allow: false, reason: "below-threshold" };
+  if (opts.compacting) return { allow: false, reason: "compacting" };
+  if (opts.working) return { allow: false, reason: "working" };
+  if (opts.justFinishedTurn !== true) return { allow: false, reason: "not-turn-end" };
+  if (!opts.hasThreadId) return { allow: false, reason: "no-thread" };
+  if (!opts.hasModel) return { allow: false, reason: "no-model" };
+  if (opts.unsupported) return { allow: false, reason: "unsupported" };
+  const used = t3pFinite(opts.usedTokens);
+  if (used === null || used <= 0) return { allow: false, reason: "no-tokens" };
+  const nowMs = t3pFinite(opts.nowMs) ?? Date.now();
+  const lastAt = t3pFinite(opts.lastCompactAt) ?? 0;
+  const cooldownMs = t3pFinite(opts.cooldownMs) ?? 600000;
+  if (lastAt > 0 && nowMs - lastAt < cooldownMs) return { allow: false, reason: "cooldown" };
+  const blockedAt = t3pFinite(opts.blockedAtTokens) ?? 0;
+  const max = t3pFinite(opts.maxTokens) ?? 0;
+  if (blockedAt > 0 && max > 0) {
+    const minNext = blockedAt + Math.round(max * 0.05);
+    if (used < minNext) return { allow: false, reason: "plateau" };
+  }
+  return { allow: true, reason: "ready" };
 }
