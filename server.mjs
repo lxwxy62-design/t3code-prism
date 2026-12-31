@@ -1,4 +1,4 @@
-// Read-only background system radar & thread telemetry for T3 Prism v0.14.0 (apiVersion 11, entries.server).
+// Read-only background system radar & thread telemetry for T3 Prism v0.15.0 (apiVersion 11, entries.server).
 // On-demand ONLY: zero background timers, zero mutations, zero message text or secret reads.
 // MCP config exposes ONLY server names and enabled flags — never env, headers, args, or commands.
 import { execFile } from "node:child_process";
@@ -288,140 +288,138 @@ const SQLITE_WORKER_SOURCE = `
   });
 `;
 
-let sqliteWorker = null;
+let sqliteWorkerState = null;
 let sqliteWorkerSeq = 0;
-let sqliteIdleTimer = null;
-const sqlitePending = new Map();
 
-function clearSqliteIdleTimer() {
-  if (sqliteIdleTimer) {
-    clearTimeout(sqliteIdleTimer);
-    sqliteIdleTimer = null;
+function clearSqliteIdleTimer(ws) {
+  if (ws && ws.idleTimer) {
+    clearTimeout(ws.idleTimer);
+    ws.idleTimer = null;
   }
 }
 
-export function terminateSqliteWorker() {
-  clearSqliteIdleTimer();
-  const w = sqliteWorker;
-  sqliteWorker = null;
-  for (const [, pending] of sqlitePending) {
+export function terminateSqliteWorker(targetWs = sqliteWorkerState) {
+  const ws = targetWs;
+  if (!ws) return;
+  if (sqliteWorkerState === ws) sqliteWorkerState = null;
+  ws.closed = true;
+  clearSqliteIdleTimer(ws);
+  for (const [, pending] of ws.pending) {
     clearTimeout(pending.timer);
     pending.reject(new Error("sqlite worker terminated"));
   }
-  sqlitePending.clear();
-  if (w) {
+  ws.pending.clear();
+  if (ws.worker) {
     try {
-      void w.terminate();
+      void ws.worker.terminate();
     } catch {}
   }
 }
 
-function scheduleSqliteIdle() {
-  clearSqliteIdleTimer();
-  if (sqlitePending.size > 0 || !sqliteWorker) return;
-  if (typeof sqliteWorker.unref === "function") sqliteWorker.unref();
-  sqliteIdleTimer = setTimeout(() => {
-    if (sqlitePending.size === 0) terminateSqliteWorker();
+function scheduleSqliteIdle(ws) {
+  if (!ws || ws.closed || sqliteWorkerState !== ws) return;
+  clearSqliteIdleTimer(ws);
+  if (ws.pending.size > 0) return;
+  if (typeof ws.worker.unref === "function") ws.worker.unref();
+  ws.idleTimer = setTimeout(() => {
+    if (!ws.closed && sqliteWorkerState === ws && ws.pending.size === 0) {
+      terminateSqliteWorker(ws);
+    }
   }, WORKER_IDLE_MS);
-  if (typeof sqliteIdleTimer.unref === "function") sqliteIdleTimer.unref();
+  if (typeof ws.idleTimer.unref === "function") ws.idleTimer.unref();
 }
 
 function ensureSqliteWorker() {
-  if (sqliteWorker) return sqliteWorker;
+  if (sqliteWorkerState && !sqliteWorkerState.closed) return sqliteWorkerState;
   const w = new Worker(SQLITE_WORKER_SOURCE, { eval: true });
+  const ws = { worker: w, pending: new Map(), idleTimer: null, closed: false };
   w.on("message", (msg) => {
-    const p = msg && sqlitePending.get(msg.id);
+    const p = msg && ws.pending.get(msg.id);
     if (!p) return;
-    sqlitePending.delete(msg.id);
+    ws.pending.delete(msg.id);
     clearTimeout(p.timer);
     if (msg.ok) p.resolve(msg.value);
     else p.reject(new Error(msg.error || "sqlite worker error"));
-    scheduleSqliteIdle();
+    scheduleSqliteIdle(ws);
   });
   w.on("error", (err) => {
-    if (sqliteWorker === w) terminateSqliteWorker();
-    else {
-      for (const [, p] of sqlitePending) {
-        clearTimeout(p.timer);
-        p.reject(err);
-      }
-      sqlitePending.clear();
+    if (sqliteWorkerState === ws) sqliteWorkerState = null;
+    ws.closed = true;
+    clearSqliteIdleTimer(ws);
+    for (const [, p] of ws.pending) {
+      clearTimeout(p.timer);
+      p.reject(err);
     }
+    ws.pending.clear();
+    try { void w.terminate(); } catch {}
   });
   w.on("exit", () => {
-    if (sqliteWorker === w) sqliteWorker = null;
-    clearSqliteIdleTimer();
-    for (const [, p] of sqlitePending) {
+    if (sqliteWorkerState === ws) sqliteWorkerState = null;
+    ws.closed = true;
+    clearSqliteIdleTimer(ws);
+    for (const [, p] of ws.pending) {
       clearTimeout(p.timer);
-      p.reject(new Error("sqlite worker exited"));
+      const err = new Error("sqlite worker exited");
+      err.code = "WORKER_EXITED";
+      p.reject(err);
     }
-    sqlitePending.clear();
+    ws.pending.clear();
   });
   if (typeof w.unref === "function") w.unref();
-  sqliteWorker = w;
-  return w;
+  sqliteWorkerState = ws;
+  return ws;
 }
 
 function runSqliteWorkerJob(payload) {
   return new Promise((resolve, reject) => {
-    let w;
+    let ws;
     try {
-      w = ensureSqliteWorker();
+      ws = ensureSqliteWorker();
     } catch (err) {
       reject(err);
       return;
     }
-    if (typeof w.ref === "function") w.ref();
-    clearSqliteIdleTimer();
+    if (typeof ws.worker.ref === "function") ws.worker.ref();
+    clearSqliteIdleTimer(ws);
     const id = ++sqliteWorkerSeq;
     const timer = setTimeout(() => {
-      sqlitePending.delete(id);
-      reject(new Error("sqlite worker timeout"));
-      terminateSqliteWorker();
+      ws.pending.delete(id);
+      const err = new Error("sqlite worker timeout");
+      err.code = "WORKER_TIMEOUT";
+      reject(err);
+      terminateSqliteWorker(ws);
     }, WORKER_REQ_TIMEOUT_MS);
-    sqlitePending.set(id, { resolve, reject, timer });
+    ws.pending.set(id, { resolve, reject, timer });
     try {
-      w.postMessage({ ...payload, id });
+      ws.worker.postMessage({ ...payload, id });
     } catch (err) {
-      sqlitePending.delete(id);
+      ws.pending.delete(id);
       clearTimeout(timer);
       reject(err);
-      scheduleSqliteIdle();
+      scheduleSqliteIdle(ws);
     }
   });
 }
 
-async function readTelemetryFallbackSync(dbPath, threadId) {
-  let db = null;
+async function runSqliteWorkerWithRetry(payload) {
   try {
-    const { DatabaseSync } = await import("node:sqlite");
-    db = new DatabaseSync(dbPath, { readOnly: true });
-    db.exec("PRAGMA query_only = ON;");
-    db.exec("PRAGMA busy_timeout = 1000;");
-    const turnRows = db.prepare(TELEMETRY_QUERIES.turns).all(threadId).reverse();
-    if (turnRows.length === 0) return { turnRows: [], msgRows: [], toolCountRows: [] };
-    let minStartedAt = "";
-    for (const tr of turnRows) {
-      if (typeof tr?.started_at === "string" && tr.started_at) {
-        if (!minStartedAt || tr.started_at < minStartedAt) minStartedAt = tr.started_at;
-      }
+    return await runSqliteWorkerJob(payload);
+  } catch (err) {
+    // Retry once on unexpected worker exit/crash, strictly off the main event loop.
+    // Never fall back to synchronous main-thread DatabaseSync (avoids blocking T3).
+    if (err && err.code === "WORKER_EXITED") {
+      return await runSqliteWorkerJob(payload);
     }
-    const msgRows = minStartedAt ? db.prepare(TELEMETRY_QUERIES.messages).all(threadId, minStartedAt) : [];
-    const toolCountRows = db.prepare(TELEMETRY_QUERIES.turnItems).all(threadId);
-    return { turnRows, msgRows, toolCountRows };
-  } finally {
-    try {
-      if (db && typeof db.close === "function") db.close();
-    } catch {}
+    throw err;
   }
 }
 const PLUGIN_VERSION = (() => {
   try {
     const manifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "plugin.json");
     const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8").replace(/^\uFEFF/, ""));
-    return typeof parsed?.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.14.0";
+    return typeof parsed?.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.15.0";
   } catch {
-    return "0.14.0";
+    return "0.15.0";
   }
 })();
 
@@ -552,30 +550,10 @@ async function discoverT3ProjectRoots(home) {
   const dbPath = path.join(home, ".t3", "userdata", "statev2.sqlite");
   if (!fs.existsSync(dbPath)) return [];
   try {
-    const res = await runSqliteWorkerJob({ kind: "roots", dbPath });
+    const res = await runSqliteWorkerWithRetry({ kind: "roots", dbPath });
     return Array.isArray(res) ? res : [];
   } catch {
-    let db = null;
-    try {
-      const { DatabaseSync } = await import("node:sqlite");
-      db = new DatabaseSync(dbPath, { readOnly: true });
-      db.exec("PRAGMA query_only = ON;");
-      db.exec("PRAGMA busy_timeout = 1000;");
-      const rows = db
-        .prepare(
-          "SELECT title, workspace_root FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL ORDER BY updated_at DESC LIMIT 30"
-        )
-        .all();
-      return rows
-        .map((r) => (typeof r?.workspace_root === "string" ? r.workspace_root.trim() : ""))
-        .filter(Boolean);
-    } catch {
-      return [];
-    } finally {
-      try {
-        if (db && typeof db.close === "function") db.close();
-      } catch {}
-    }
+    return null;
   }
 }
 
@@ -624,12 +602,7 @@ export async function readThreadTelemetry(dbPath, rawThreadId) {
     return { ok: false, threadId: "", turns: [], historyPoints: [], summary: null };
   }
   try {
-    let raw;
-    try {
-      raw = await runSqliteWorkerJob({ kind: "telemetry", dbPath, threadId, queries: TELEMETRY_QUERIES });
-    } catch {
-      raw = await readTelemetryFallbackSync(dbPath, threadId);
-    }
+    const raw = await runSqliteWorkerWithRetry({ kind: "telemetry", dbPath, threadId, queries: TELEMETRY_QUERIES });
     if (!raw || !Array.isArray(raw.turnRows) || raw.turnRows.length === 0) {
       return {
         ok: true,
@@ -646,14 +619,15 @@ export async function readThreadTelemetry(dbPath, rawThreadId) {
       };
     }
     return buildTelemetryPayload(threadId, raw.turnRows, raw.msgRows || [], raw.toolCountRows || []);
-  } catch {
-    return { ok: false, threadId, turns: [], historyPoints: [], summary: null };
+  } catch (err) {
+    return { ok: false, threadId, turns: [], historyPoints: [], summary: null, error: String(err?.code || err?.message || "worker_error") };
   }
 }
 
 export async function activate(t3x) {
   const telemetryCache = new Map();
   const inFlightTelemetry = new Map();
+  const FORCE_TELEMETRY_TTL_MS = 500;
   let rootsCache = { at: 0, value: [] };
   let rootsInFlight = null;
 
@@ -665,8 +639,11 @@ export async function activate(t3x) {
     if (rootsInFlight) return rootsInFlight;
     rootsInFlight = discoverT3ProjectRoots(home)
       .then((res) => {
-        rootsCache = { at: Date.now(), value: res };
-        return res;
+        if (Array.isArray(res)) {
+          rootsCache = { at: Date.now(), value: res };
+          return res;
+        }
+        return rootsCache.value;
       })
       .finally(() => {
         rootsInFlight = null;
@@ -717,15 +694,29 @@ export async function activate(t3x) {
     if (!rawId || rawId.length > 256) {
       return { ok: false, threadId: "", turns: [], historyPoints: [], summary: null };
     }
+    const force = params?.force === true;
     const now = Date.now();
     const cached = telemetryCache.get(rawId);
-    if (cached && now - cached.at < TELEMETRY_TTL_MS) {
+    const effectiveTtl = force ? FORCE_TELEMETRY_TTL_MS : TELEMETRY_TTL_MS;
+    if (cached && now - cached.at < effectiveTtl) {
       return cached.value;
     }
-    if (inFlightTelemetry.has(rawId)) {
-      return inFlightTelemetry.get(rawId);
+    const existing = inFlightTelemetry.get(rawId);
+    if (existing) {
+      if (!force || now - existing.startedAt < FORCE_TELEMETRY_TTL_MS) {
+        return existing.promise;
+      }
+      try {
+        await existing.promise;
+      } catch {}
+      const postCached = telemetryCache.get(rawId);
+      if (postCached && Date.now() - postCached.at < FORCE_TELEMETRY_TTL_MS) {
+        return postCached.value;
+      }
+      if (inFlightTelemetry.has(rawId)) return inFlightTelemetry.get(rawId).promise;
     }
     const dbPath = path.join(os.homedir(), ".t3", "userdata", "statev2.sqlite");
+    const startedAt = Date.now();
     const promise = readThreadTelemetry(dbPath, rawId)
       .then((value) => {
         if (value && value.ok) {
@@ -736,13 +727,17 @@ export async function activate(t3x) {
             if (oldestKey === undefined) break;
             telemetryCache.delete(oldestKey);
           }
+          return value;
         }
+        const stale = telemetryCache.get(rawId);
+        if (stale && stale.value) return { ...stale.value, stale: true };
         return value;
       })
       .finally(() => {
-        inFlightTelemetry.delete(rawId);
+        const cur = inFlightTelemetry.get(rawId);
+        if (cur && cur.promise === promise) inFlightTelemetry.delete(rawId);
       });
-    inFlightTelemetry.set(rawId, promise);
+    inFlightTelemetry.set(rawId, { promise, startedAt });
     return promise;
   });
 

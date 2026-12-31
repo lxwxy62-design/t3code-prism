@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.15.0 (2026-12-31)
+
+- **Scheme-A Original Optical Vessel & Horizon Ridge (`shader.js`, `vial.js`, `prism.css`)**:
+  - Replaced the rounded test-tube silhouette with an original **flat-bottom thick-base crystal tumbler** (`平底厚壁晶柱杯`, `10.5px` refractive solid floor slab, asymmetric corner SDF, crisp cast caustics) and moved calibrated percentage ticks (`25% / 50% / 75%` + crimson dashed `85%` guard line) cleanly outside the **left** wall with zero clipping.
+  - Upgraded the mini toolbar cup (`15×21px`) to match the flat-bottom crystal foot silhouette.
+  - Replaced the 6-color rainbow composer border with a **centered 2px top brand optical horizon ridge** (`ridge`, legacy `prism` mapped cleanly), synced to active carrier brand hues (DeepSeek Blue / Claude Orange / Codex Green / Gemini Violet / Guard Crimson) while keeping the **100% solid opaque composer lock** across every backdrop.
+  - Replaced the hollow triangle `△` entry icon with an original dual-bevel crystal-cup SVG icon.
+- **4 Atmospheric Canvas Backdrops + Optional Local Wallpaper Scrim (`enhance.js`, `settings.js`, `web.js`, `prism.css`)**:
+  - Added 0fps pure-CSS atmospheric backdrops (`paper` Warm Porcelain default curing stark white backgrounds, `aurora` brand-tinted mist, `grid` optical dot-matrix slate, `native` pure white/obsidian) with 3 intensity levels (`soft / standard / vivid`).
+  - Added optional client-side **local image wallpaper** upload (PNG/JPG/WebP/GIF/AVIF, auto-downscaled `<= 1920px`, base64-validated) with interactive **eye-care scrim slider (`40%–95%`, default `80%`)**; composer, popovers, and drawer remain 100% solid opaque.
+- **Global `命中率` Terminology & Quota Dedup (`vial.js`, `toolbox.js`, `physics.js`)**:
+  - Unified `缓存 / 均缓 / 实缓` to **`命中率`** (`Hit Rate`) across the composer bar, Big Card KPI, standalone Speed Card, Context Lab, and Settings preview.
+  - Renamed `实体试管` to **`晶柱杯`** (`Crystal`).
+  - Hardened `t3pNormalizeLimitGroups` ID & `tabLabel` deduplication so duplicate pool pills cannot appear side-by-side.
+- **Top Segmented Pill Drawer & Refactored 4-Group Settings (`toolbox.js`, `settings.js`, `prism.css`)**:
+  - Removed the `44px` right vertical icon rail, `01 /`..`05 /` slash headers, and duplicate header module-menu popover.
+  - Switched the Dock to a **top segmented pill navigation bar** (`概览 / 指令 / 会话 / 雷达 / 设置`) with full `1–5` keyboard shortcuts, hold-to-peek eye, and drag-resize.
+  - Consolidated Settings into **4 clean groups** (`背景与光学外观`, `底栏、晶杯与大卡片`, `自动压缩与工作流`, `模块与系统`) with visual backdrop tiles, inline merged controls, collapsible `区块排序`, **10 deduplicated standalone module switches**, and collapsible `高级选项`.
+  - Opening Dock from the top-right header trigger cleanly closes any open composer popover to prevent overlap.
+- **Linux CI Fix (`scripts/safe_install.py`, `tests/test_safe_install.py`)**:
+  - Introduced `_is_windows()` helper so Linux CI tests no longer mock `os.name = "nt"` and trigger `WindowsPath` instantiation errors.
+
 ## v0.14.0 (2026-12-30)
 
 - **P0 Zero-SCAN Worker-Thread SQLite Telemetry (`server.mjs` + `web.js`)**:

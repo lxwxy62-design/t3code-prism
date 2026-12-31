@@ -1,5 +1,5 @@
-// T3 Prism v0.13.1 — Obsidian Prism unified dual-entry flow, 15x21 frameless crystal cup,
-// dual-window passive host quota block, Cache-first bar, DB/stream telemetry & 280ms big card (MIT).
+// T3 Prism v0.15.0 — Scheme-A flat-bottom crystal cup, global Hit Rate terminology,
+// dual-window passive host quota block, DB/stream telemetry & 280ms big card (MIT).
 
 function T3PIcon({ h, name, size = 14, color = "currentColor" }) {
   const strokeProps = {
@@ -16,7 +16,21 @@ function T3PIcon({ h, name, size = 14, color = "currentColor" }) {
   };
   switch (name) {
     case "prism":
-      return h("svg", strokeProps, h("polygon", { points: "12 3 21 19 3 19" }), h("line", { x1: 12, y1: 3, x2: 12, y2: 19 }), h("line", { x1: 12, y1: 12, x2: 17.5, y2: 19 }));
+      return h(
+        "svg",
+        strokeProps,
+        h("path", { d: "M4.8 5.2 8.2 3.2h7.6l3.4 2-.9 13.5-3.3 2.1H9l-3.3-2.1Z" }),
+        h("path", { d: "m4.8 5.2 3.4 1.9h7.6l3.4-1.9M8.2 7.1l.8 13.7m6.8-13.7-.8 13.7" }),
+        h("path", { d: "m5.5 12.2 3.1 1.6h6.8l3.1-1.6-.6 6.1-2.9 1.6H9l-2.9-1.6Z", fill: "currentColor", fillOpacity: "0.28", stroke: "none" })
+      );
+    case "backdrop":
+      return h(
+        "svg",
+        strokeProps,
+        h("rect", { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2.5 }),
+        h("circle", { cx: 8.5, cy: 9.5, r: 1.6 }),
+        h("path", { d: "m4 17 5-4.5 3.5 3 2.5-2.2 5 3.7" })
+      );
     case "zap":
       return h("svg", strokeProps, h("polygon", { points: "13 2 4 14 11 14 10 22 20 10 13 10 13 2" }));
     case "compact":
@@ -192,12 +206,20 @@ function T3PVialCanvas(props) {
     const m = p.metrics;
     const hW = p.heroW || 96;
     const hH = p.heroH || 220;
+    const rawGuard = p.guardThreshold;
+    let effectiveCompactPct = m && Number.isFinite(m.compactPct) ? m.compactPct : -1;
+    if (rawGuard === "off") {
+      effectiveCompactPct = -1;
+    } else if (rawGuard !== undefined && rawGuard !== null && rawGuard !== "") {
+      const gn = Number(rawGuard);
+      if (Number.isFinite(gn) && gn >= 50 && gn <= 98) effectiveCompactPct = gn;
+    }
     return {
       isDark: Boolean(p.isDark),
       hasData: Boolean(m && m.hasData),
       working: Boolean(p.working),
       maxTokens: m && m.maxTokens ? m.maxTokens : 200000,
-      compactPct: m && Number.isFinite(m.compactPct) ? m.compactPct : -1,
+      compactPct: effectiveCompactPct,
       draftFill: m && m.draftFill !== null ? m.draftFill : -1,
       draftFocus: Boolean(p.draftFocus),
       critical: Boolean(m && m.critical && !p.compacting),
@@ -293,6 +315,7 @@ function T3PVialCanvas(props) {
     draftFocus,
     accentTone,
     vialStyle,
+    props.guardThreshold,
     working,
     compacting,
     sensitivity,
@@ -981,7 +1004,7 @@ function T3PVialPopovers({
   const avgCache = speed.avgCacheHitPct ?? latestCache;
   const shownCachePct = isLive ? (latestCache ?? avgCache) : (avgCache ?? latestCache);
   const altCachePct = isLive ? avgCache : latestCache;
-  const cacheHeadLabel = isLive ? tr("缓存 · 实时", "Cache · Live") : tr("缓存 · 均值", "Cache · Avg");
+  const cacheHeadLabel = isLive ? tr("命中率 · 实时", "Hit Rate · Live") : tr("命中率 · 均值", "Hit Rate · Avg");
   const cacheSubLabel =
     altCachePct !== null
       ? isLive
@@ -1407,7 +1430,7 @@ function T3PVialPopovers({
             h("dd", { className: "t3p-mono is-pick", "data-active": !isLive ? "1" : "0", onClick: () => setTelemetryMode && setTelemetryMode("avg") }, speed.sessionTps ? t3pFmtRate(speed.sessionTps) : "—"),
             h("dt", null, tr("首字延迟", "TTFT")),
             h("dd", { className: "t3p-mono" }, speed.ttftSec !== null ? t3pFmtSec(speed.ttftSec) : "—"),
-            h("dt", null, tr("缓存命中", "Cache hit")),
+            h("dt", null, tr("命中率", "Hit rate")),
             h("dd", { className: "t3p-mono", "data-warn": speed.latestBreak ? "1" : "0" }, shownCachePct !== null ? `${shownCachePct}%` : "—")
           )
         )
@@ -1441,7 +1464,7 @@ function T3PVialPopovers({
                 h(
                   "div",
                   { className: "t3p-pop-well-slot" },
-                  h(T3PVialCanvas, { h, React, metrics, working, compacting, sensitivity: vialSensitivity, variant: "hero", heroW: 92, heroH: 186, vialStyle: effStyle, isDark, accentTone: effTone, stirSignal: stirTick, sloshImpulse, hoveredSlice, draftFocus, interactive: true, onRendererMode })
+                  h(T3PVialCanvas, { h, React, metrics, working, compacting, sensitivity: vialSensitivity, variant: "hero", heroW: 92, heroH: 186, vialStyle: effStyle, guardThreshold, isDark, accentTone: effTone, stirSignal: stirTick, sloshImpulse, hoveredSlice, draftFocus, interactive: true, onRendererMode })
                 ),
                 h("div", { className: "t3p-pop-well-ft t3p-mono" + (compacting ? " is-comp" : metrics.critical ? " is-crit" : "") }, footWord)
               )
@@ -1503,11 +1526,11 @@ function T3PVialPopovers({
                           className: "t3p-mode-pill",
                           "data-t3p-vial-mode-toggle": "1",
                           onClick: toggleCardViewMode,
-                          "aria-label": effCardMode === "vial" ? tr("极简长条", "Bar view") : tr("实体试管", "Vial view"),
-                          title: effCardMode === "vial" ? tr("切换为极简长条卡", "Switch to compact bar view") : tr("切换为实体试管卡", "Switch to glass vial view"),
+                          "aria-label": effCardMode === "vial" ? tr("极简长条", "Bar view") : tr("晶柱杯", "Crystal view"),
+                          title: effCardMode === "vial" ? tr("切换为极简长条卡", "Switch to compact bar view") : tr("切换为晶柱杯卡", "Switch to crystal cup view"),
                         },
                         h("span", { className: "t3p-mode-dot", "aria-hidden": "true" }),
-                        h("span", null, effCardMode === "vial" ? tr("实体试管", "Vial") : tr("极简长条", "Bar"))
+                        h("span", null, effCardMode === "vial" ? tr("晶柱杯", "Crystal") : tr("极简长条", "Bar"))
                       )
                     : null,
                   h("button", { type: "button", className: "t3p-icon-btn t3p-close-btn", "data-t3p-pop-close": "1", onClick: () => setOpen(false), "aria-label": tr("关闭", "Close"), title: tr("关闭 (Esc)", "Close (Esc)") }, h(T3PIcon, { h, name: "close", size: 14 }))
@@ -1614,7 +1637,7 @@ function T3PVialPopovers({
                   h(
                     "div",
                     { className: "t3p-q-rows" },
-                    activeQuotaGroup.windows.map((w) => {
+                    activeQuotaGroup.windows.map((w, wIdx) => {
                       const etaText =
                         w.etaMs !== null && typeof t3pFmtQuotaEta === "function"
                           ? t3pFmtQuotaEta(w.etaMs, tr)
@@ -1631,7 +1654,7 @@ function T3PVialPopovers({
                       return h(
                         "div",
                         {
-                          key: w.id,
+                          key: `${w.id}:${wIdx}`,
                           className: "t3p-q-row",
                           "data-t3p-qwin": w.kind,
                           title: tip,
@@ -1855,7 +1878,7 @@ function T3PVialToolbarWidget({
                       ? tr(`实时缓存命中率 ${shownCachePct}% · 点击一键切回全局均值`, `Live cache hit ${shownCachePct}% · Click to switch all to average`)
                       : tr(`平均缓存命中率 ${shownCachePct}% · 点击一键切换全局实时`, `Average cache hit ${shownCachePct}% · Click to switch all to live`),
                 },
-                h("span", { className: "t3p-bar-dim" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, isLive ? tr("缓存", "Cache") : tr("均缓", "Avg Cache")),
+                h("span", { className: "t3p-bar-dim" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, tr("命中率", "Hit Rate")),
                 h("strong", null, shownCachePct + "%")
               )
             : null,

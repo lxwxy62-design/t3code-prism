@@ -1,4 +1,4 @@
-// T3 Prism v0.13.1 — Clean-room MIT micro-enhancements (zero global theme hijacking).
+// T3 Prism v0.15.0 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
 // Interactive optical prism border engine, smooth caret, 5-step CSS.highlights ink feathering,
 // live stream TTFT/TPS meter, smart Turn Bar, selection mini-bar, focus guard & sticky code folding.
 
@@ -22,6 +22,7 @@ function t3pCreateSmoothCaret(options) {
   document.body.appendChild(el);
 
   let raf = 0;
+  let pendingRaf = 0;
   let sleepTimer = 0;
   let disposed = false;
   let visible = false;
@@ -51,6 +52,10 @@ function t3pCreateSmoothCaret(options) {
     if (raf) {
       window.cancelAnimationFrame(raf);
       raf = 0;
+    }
+    if (pendingRaf) {
+      window.cancelAnimationFrame(pendingRaf);
+      pendingRaf = 0;
     }
   };
 
@@ -159,8 +164,13 @@ function t3pCreateSmoothCaret(options) {
   };
 
   const onEvt = () => {
+    if (disposed) return;
     if (options && typeof options.shouldRun === "function" && !options.shouldRun()) return;
-    window.requestAnimationFrame(update);
+    if (pendingRaf) return;
+    pendingRaf = window.requestAnimationFrame(() => {
+      pendingRaf = 0;
+      update();
+    });
   };
 
   document.addEventListener("input", onEvt, true);
@@ -581,6 +591,7 @@ function t3pCreateFocusGuard(options) {
   let working = false;
   let userLeft = false;
   let persistTimer = 0;
+  let focusTimer = 0;
   let lastEditor = null;
   let disposed = false;
   const readKey = () =>
@@ -615,7 +626,9 @@ function t3pCreateFocusGuard(options) {
     if (!working || userLeft || disposed) return;
     if (!ev.target || !ev.target.matches || !ev.target.matches(T3P_EDITOR_SEL)) return;
     const editor = ev.target;
-    window.setTimeout(() => {
+    if (focusTimer) window.clearTimeout(focusTimer);
+    focusTimer = window.setTimeout(() => {
+      focusTimer = 0;
       if (disposed || !working || userLeft) return;
       if (document.activeElement === document.body && editor.isConnected) {
         try { editor.focus({ preventScroll: true }); } catch {}
@@ -655,6 +668,10 @@ function t3pCreateFocusGuard(options) {
     dispose() {
       disposed = true;
       clearPersistTimer();
+      if (focusTimer) {
+        window.clearTimeout(focusTimer);
+        focusTimer = 0;
+      }
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("focusout", onFocusOut, true);
@@ -1280,6 +1297,80 @@ function t3pCreateStreamMeter(options) {
       working = false;
       detach();
       document.removeEventListener("visibilitychange", onVis);
+    },
+  };
+}
+
+// ---------- V15: Atmospheric Canvas Backdrop & Optional Local Wallpaper Scrim (0fps idle) ----------
+const T3P_SAFE_WALLPAPER_RE = /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/;
+
+function t3pCreateCanvasBackdrop() {
+  let bgEl = null;
+  let lastImg = "";
+
+  const clearAttrs = () => {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    const root = document.documentElement;
+    root.removeAttribute("data-t3p-backdrop");
+    root.removeAttribute("data-t3p-backdrop-intensity");
+    root.removeAttribute("data-t3p-backdrop-tone");
+    root.style.removeProperty("--t3p-scrim-alpha");
+  };
+
+  const removeBgEl = () => {
+    if (bgEl && bgEl.parentNode) bgEl.parentNode.removeChild(bgEl);
+    bgEl = null;
+    lastImg = "";
+  };
+
+  const apply = (opts) => {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    const root = document.documentElement;
+    const rawBg = opts && opts.backdrop;
+    const backdrop = ["paper", "aurora", "grid", "native", "wallpaper"].includes(rawBg) ? rawBg : "paper";
+    const intensity = ["soft", "standard", "vivid"].includes(opts && opts.intensity) ? opts.intensity : "standard";
+    const tone = opts && opts.accentTone ? String(opts.accentTone) : "cobalt";
+    const rawScrim = Number(opts && opts.scrim);
+    const scrim = Number.isFinite(rawScrim) ? Math.round(t3pClamp(rawScrim, 40, 95)) : 80;
+    const rawData = typeof (opts && opts.wallpaperData) === "string" ? opts.wallpaperData.trim() : "";
+    const validImg = rawData.length <= 1_400_000 && T3P_SAFE_WALLPAPER_RE.test(rawData) ? rawData : "";
+
+    if (backdrop === "native") {
+      clearAttrs();
+      removeBgEl();
+      return;
+    }
+
+    const effective = backdrop === "wallpaper" && !validImg ? "paper" : backdrop;
+    root.setAttribute("data-t3p-backdrop", effective);
+    root.setAttribute("data-t3p-backdrop-intensity", intensity);
+    root.setAttribute("data-t3p-backdrop-tone", tone);
+    root.style.setProperty("--t3p-scrim-alpha", (scrim / 100).toFixed(2));
+
+    if (effective === "wallpaper" && validImg && document.body) {
+      if (!bgEl || !bgEl.isConnected) {
+        bgEl = document.createElement("div");
+        bgEl.className = "t3p-canvas-bg";
+        bgEl.setAttribute("data-t3p-canvas-bg", "1");
+        bgEl.setAttribute("aria-hidden", "true");
+        document.body.prepend(bgEl);
+      }
+      if (lastImg !== validImg) {
+        bgEl.style.backgroundImage = `url("${validImg}")`;
+        lastImg = validImg;
+      }
+    } else {
+      removeBgEl();
+    }
+  };
+
+  return {
+    updateState(next) {
+      apply(next || {});
+    },
+    dispose() {
+      clearAttrs();
+      removeBgEl();
     },
   };
 }

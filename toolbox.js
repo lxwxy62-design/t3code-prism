@@ -1,5 +1,5 @@
-// T3 Prism v0.13.1 — Unified Prism Dock control center (5 tabs incl. searchable Settings),
-// Cache-first Context Lab KPI strip, titlebar-safe inset, hold-to-peek & Vault v2 (MIT).
+// T3 Prism v0.15.0 — Scheme-A Top-Pill Control Dock (5 tabs incl. refactored Settings),
+// Hit-Rate Context Lab KPI strip, titlebar-safe inset, hold-to-peek & Vault v2 (MIT).
 
 function t3pFmtTime(ts, tr) {
   const num = Number(ts);
@@ -56,7 +56,7 @@ function T3PContextLabTab({
   vialSensitivity,
   accentTone,
   resolvedTone,
-  rimMode = "prism",
+  rimMode = "ridge",
   carrierPulse,
   activeCarrier,
   telemetryMode = "avg",
@@ -112,8 +112,8 @@ function T3PContextLabTab({
   }, [host, threadKey]);
 
   const metrics = React.useMemo(
-    () => t3pComputeContextMetrics(state?.context || null, history, draftText, { model: modelLabel, telemetry: threadTelemetry }),
-    [state?.context, history, draftText, modelLabel, threadTelemetry]
+    () => t3pComputeContextMetrics(state?.context || null, history, draftText, { model: modelLabel, guardThreshold: snap?.guardThreshold, telemetry: threadTelemetry }),
+    [state?.context, history, draftText, modelLabel, snap?.guardThreshold, threadTelemetry]
   );
 
   const isLive = telemetryMode === "live";
@@ -190,7 +190,7 @@ function T3PContextLabTab({
   return h(
     "div",
     { "data-t3p-tab-view": "context" },
-    h("div", { className: "t3p-swiss-label" }, tr("01 / 光学遥测", "01 / Optical Telemetry")),
+    h("div", { className: "t3p-swiss-label" }, tr("光学遥测", "Optical Telemetry")),
     h(
       "div",
       { className: "t3p-ctx-hero" },
@@ -212,6 +212,7 @@ function T3PContextLabTab({
           variant: "hero",
           heroW: isDock ? 76 : 96,
           heroH: isDock ? 174 : 220,
+          guardThreshold: snap?.guardThreshold,
           isDark,
           accentTone: effTone,
           stirSignal: 0,
@@ -272,10 +273,10 @@ function T3PContextLabTab({
                 altCachePct !== null
                   ? isLive
                     ? tr(`实时缓存 ${shownCachePct ?? "—"}% · 均值 ${altCachePct}%（点击一键切回全局均值）`, `Live ${shownCachePct ?? "—"}% · avg ${altCachePct}% (click to switch all to average)`)
-                    : tr(`Token 加权均缓 ${shownCachePct ?? "—"}% · 实时 ${altCachePct}%（点击一键切换全局实时）`, `Token-weighted avg ${shownCachePct ?? "—"}% · live ${altCachePct}% (click to switch all to live)`)
+                    : tr(`Token 加权命中率 ${shownCachePct ?? "—"}% · 实时 ${altCachePct}%（点击一键切换全局实时）`, `Token-weighted avg hit rate ${shownCachePct ?? "—"}% · live ${altCachePct}% (click to switch all to live)`)
                   : tr("点击一键切换全局均值/实时", "Click to toggle avg/live globally"),
             },
-            h("span", { className: "t3p-kpi-lbl" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, isLive ? tr("实缓", "Live Cache") : tr("均缓", "Avg Cache"), h("span", { className: "t3p-kpi-swap", "aria-hidden": "true" }, "⇄")),
+            h("span", { className: "t3p-kpi-lbl" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, tr("命中率", "Hit Rate"), h("span", { className: "t3p-kpi-swap", "aria-hidden": "true" }, "⇄")),
             h("span", { className: "t3p-kpi-val t3p-mono t3p-num" }, shownCachePct !== null ? shownCachePct + "%" : "—")
           ),
           h(
@@ -358,8 +359,7 @@ function T3PContextLabTab({
       h(
         "span",
         { style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
-        h("span", { className: "t3p-swiss-inline" }, "02 /"),
-        tr("趋势与缓存", "Trend & Cache"),
+        tr("趋势与命中", "Trend & Hit Rate"),
         lastCompact ? h("span", { className: "t3p-compact-chip t3p-mono t3p-num" }, tr(`压缩省 ${lastCompact.savedPct}%`, `-${lastCompact.savedPct}%`)) : null
       ),
       h(
@@ -396,7 +396,7 @@ function T3PContextLabTab({
     h(
       "div",
       { className: "t3p-sec-title" },
-      h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px" } }, h("span", { className: "t3p-swiss-inline" }, "03 /"), tr("草稿保险库", "Draft Vault"),
+      h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px" } }, tr("草稿保险库", "Draft Vault"),
         h("span", { className: "t3p-num t3p-vault-count", "data-t3p-vault-count": "1",
           title: tr("按会话计数，置顶也占名额。每个会话保留最近 3 版。", "Includes pinned threads. Up to 3 versions per thread.") },
           vaultEntries.length + "/" + T3P_VAULT_LIMIT)),
@@ -1160,7 +1160,7 @@ function T3PPrismToolbox({
   vialSensitivity,
   accentTone,
   resolvedTone,
-  rimMode = "prism",
+  rimMode = "ridge",
   carrierPulse,
   activeCarrier,
   rendererMode,
@@ -1188,7 +1188,6 @@ function T3PPrismToolbox({
   shortcutLabel,
 }) {
   const { React, h } = host;
-  const [modMenuOpen, setModMenuOpen] = React.useState(false);
   const [dockTop, setDockTop] = React.useState(10);
   const [peeking, setPeeking] = React.useState(false);
   const resizeRef = React.useRef({ active: false, startX: 0, startW: 420 });
@@ -1213,7 +1212,7 @@ function T3PPrismToolbox({
   }, [open, dockMode]);
 
   const tabDefs = [
-    ["context", tr("上下文", "Context"), "flask", true],
+    ["context", tr("概览", "Overview"), "prism", true],
     ["snippets", tr("指令", "Snippets"), "zap", Boolean(modules.snippets)],
     ["threads", tr("会话", "Threads"), "threads", Boolean(modules.threads)],
     ["radar", tr("雷达", "Radar"), "radar", Boolean(modules.radar)],
@@ -1222,10 +1221,7 @@ function T3PPrismToolbox({
   const visibleTabs = tabDefs.filter((x) => x[3]);
 
   React.useEffect(() => {
-    if (!open) {
-      setModMenuOpen(false);
-      return;
-    }
+    if (!open) return;
     const stillVisible = visibleTabs.some((t) => t[0] === activeTab);
     if (!stillVisible) setActiveTab("context");
   }, [open, activeTab, visibleTabs.length, setActiveTab]);
@@ -1234,8 +1230,7 @@ function T3PPrismToolbox({
     if (!open) return;
     const onKey = (ev) => {
       if (ev.key === "Escape") {
-        if (modMenuOpen) setModMenuOpen(false);
-        else closeModal();
+        closeModal();
         return;
       }
       const tag = (ev.target && ev.target.tagName ? ev.target.tagName : "").toLowerCase();
@@ -1258,34 +1253,18 @@ function T3PPrismToolbox({
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerup", onUp, true);
     };
-  }, [open, modMenuOpen, visibleTabs, setActiveTab, closeModal, setDockWidth]);
+  }, [open, visibleTabs, setActiveTab, closeModal, setDockWidth]);
 
   if (!open) return null;
 
   const isDock = dockMode !== "modal";
   const effTone = resolvedTone || accentTone || "cobalt";
-  const moduleRows = [
-    ["vial", tr("流体上下文瓶", "Context Vial")],
-    ["rim", tr("输入框棱镜光边", "Composer Prism Rim")],
-    ["guard", tr("上下文预警条", "Guard Banner")],
-    ["caret", tr("丝滑惯性光标", "Smooth Caret")],
-    ["feather", tr("墨水渐显吐字", "Ink Stream Feather")],
-    ["focusGuard", tr("流式防抢焦点", "Focus Guard")],
-    ["turnbar", tr("轮次导航条", "Turn Bar")],
-    ["selbar", tr("划词浮条", "Selection Bar")],
-    ["codefold", tr("长代码折叠", "Code Fold")],
-    ["snippets", tr("快捷指令", "Snippets")],
-    ["threads", tr("会话雷达", "Thread Radar")],
-    ["radar", tr("系统体检", "System Radar")],
-    ["effortSlider", tr("光感推理滑块", "Effort Slider")],
-  ];
-
   const activeTabDef = visibleTabs.find((t) => t[0] === activeTab) || visibleTabs[0];
   const bodyEl = h(
     "div",
     { className: "t3p-modal-body" },
     activeTab === "context"
-      ? h(T3PContextLabTab, { host, isDock, snap, vialSensitivity, accentTone, resolvedTone, carrierPulse, activeCarrier, telemetryMode, toggleTelemetryMode, onRendererMode, restoreDraft, toggleVaultPin, deleteDraft, saveDraftSnapshot, notify, tr })
+      ? h(T3PContextLabTab, { host, isDock, snap, vialSensitivity, accentTone, resolvedTone, rimMode, carrierPulse, activeCarrier, telemetryMode, toggleTelemetryMode, onRendererMode, restoreDraft, toggleVaultPin, deleteDraft, saveDraftSnapshot, notify, tr })
       : activeTab === "snippets" && modules.snippets
       ? h(T3PSnippetsTab, { host, snap, customSnippets, saveCustomSnippets, triggerCompact, closeModal, notify, tr, isZh })
       : activeTab === "threads" && modules.threads
@@ -1296,30 +1275,16 @@ function T3PPrismToolbox({
       ? renderSettings({ inDock: true })
       : null
   );
-  const modMenuEl = modMenuOpen
-    ? h(
-        "div",
-        { className: "t3p-mod-menu", "data-t3p-mod-menu": "1" },
-        moduleRows.map(([key, label]) =>
-          h(
-            "div",
-            { key, className: "t3p-mod-row" },
-            h("span", null, label),
-            h("button", { type: "button", role: "switch", "aria-checked": modules[key] ? "true" : "false", "aria-label": label, className: "t3p-switch" + (modules[key] ? " on" : ""), "data-t3p-mod-toggle": key, onClick: () => toggleModule(key) })
-          )
-        )
-      )
-    : null;
 
   const panelEl = isDock
     ? h(
         "div",
         {
           className: "t3p-dock" + (peeking ? " is-peeking" : ""),
-          style: { width: Math.min(dockWidth || 420, Math.max(320, (typeof window !== "undefined" ? window.innerWidth : 1020) - 20)) + "px" },
+          style: { width: Math.min(dockWidth || 440, Math.max(320, (typeof window !== "undefined" ? window.innerWidth : 1020) - 20)) + "px" },
           "data-t3p-mode": "dock",
           "data-t3p-wide": "0",
-          "data-t3p-rim-mode": rimMode || "prism",
+          "data-t3p-rim-mode": rimMode || "ridge",
           "data-t3p-tone": effTone,
         },
         h("div", {
@@ -1327,7 +1292,7 @@ function T3PPrismToolbox({
           "data-t3p-dock-resize": "1",
           title: tr("拖动调整抽屉宽度", "Drag to resize drawer"),
           onPointerDown: (ev) => {
-            resizeRef.current = { active: true, startX: ev.clientX || 0, startW: dockWidth || 420 };
+            resizeRef.current = { active: true, startX: ev.clientX || 0, startW: dockWidth || 440 };
           },
         }),
         h(
@@ -1336,42 +1301,45 @@ function T3PPrismToolbox({
           h(
             "div",
             { className: "t3p-dock-head" },
-            h("span", { className: "t3p-dock-title" }, activeTabDef ? activeTabDef[1] : tr("棱镜", "Prism")),
+            h(
+              "div",
+              { className: "t3p-brand" },
+              h("span", { className: "t3p-dock-brand-icon", "aria-hidden": "true" }, h(T3PIcon, { h, name: "prism", size: 16 })),
+              h("span", { className: "t3p-dock-title" }, activeTabDef ? activeTabDef[1] : tr("棱镜", "Prism"))
+            ),
             h(
               "div",
               { className: "t3p-dock-acts" },
               h("span", { className: "t3p-kbd t3p-head-kbd" }, shortcutLabel),
-              h("button", { type: "button", className: "t3p-icon-btn", "data-t3p-dock-toggle": "1", "aria-label": tr("居中弹窗", "Center modal"), title: tr("切换为居中弹窗", "Switch to centered modal"), onClick: toggleDockMode }, h(T3PIcon, { h, name: "center", size: 15 })),
-              h("button", { type: "button", className: "t3p-icon-btn", "data-t3p-dock-peek": "1", "aria-label": tr("按住透视", "Hold to peek"), title: tr("按住透视预览背后聊天界面", "Hold to peek behind drawer"), onPointerDown: () => setPeeking(true), onPointerUp: () => setPeeking(false), onPointerLeave: () => setPeeking(false), onPointerCancel: () => setPeeking(false) }, h(T3PIcon, { h, name: "eye", size: 15 })),
-              h("button", { type: "button", className: "t3p-icon-btn", "data-t3p-mod-btn": "1", "aria-label": tr("模块开关", "Modules"), title: tr("模块开关", "Modules"), onClick: () => setModMenuOpen((v) => !v) }, h(T3PIcon, { h, name: "sliders", size: 15 })),
+              h("button", { type: "button", className: "t3p-icon-btn", "data-t3p-dock-toggle": "1", "aria-label": tr("居中弹窗", "Center modal"), title: tr("切换为居中弹窗", "Switch to centered modal"), onClick: toggleDockMode }, h(T3PIcon, { h, name: "center", size: 14.5 })),
+              h("button", { type: "button", className: "t3p-icon-btn", "data-t3p-dock-peek": "1", "aria-label": tr("按住透视", "Hold to peek"), title: tr("按住透视预览背后聊天界面", "Hold to peek behind drawer"), onPointerDown: () => setPeeking(true), onPointerUp: () => setPeeking(false), onPointerLeave: () => setPeeking(false), onPointerCancel: () => setPeeking(false) }, h(T3PIcon, { h, name: "eye", size: 14.5 })),
               h("button", { type: "button", className: "t3p-icon-btn t3p-close-btn", "data-t3p-dock-close": "1", onClick: closeModal, "aria-label": tr("关闭", "Close"), title: tr("关闭 (Esc)", "Close (Esc)") }, h(T3PIcon, { h, name: "close", size: 15 }))
             )
           ),
-          bodyEl
-        ),
-        h(
-          "aside",
-          { className: "t3p-dock-rail", role: "tablist", "aria-label": tr("棱镜导航", "Prism rail"), "data-t3p-dock-rail": "1" },
-          h("div", { className: "t3p-rail-brand" }, h(T3PIcon, { h, name: "prism", size: 17 })),
-          visibleTabs.map(([key, label, iconName]) =>
-            h(
-              "button",
-              {
-                key,
-                type: "button",
-                role: "tab",
-                "aria-selected": activeTab === key ? "true" : "false",
-                "aria-label": label,
-                title: label,
-                className: "t3p-rail-btn" + (activeTab === key ? " active" : ""),
-                "data-t3p-tab": key,
-                onClick: () => setActiveTab(key),
-              },
-              h(T3PIcon, { h, name: iconName, size: 17 })
+          h(
+            "nav",
+            { className: "t3p-dock-nav", role: "tablist", "aria-label": tr("棱镜导航", "Prism navigation"), "data-t3p-dock-nav": "1" },
+            visibleTabs.map(([key, label, iconName]) =>
+              h(
+                "button",
+                {
+                  key,
+                  type: "button",
+                  role: "tab",
+                  "aria-selected": activeTab === key ? "true" : "false",
+                  "aria-label": label,
+                  title: label,
+                  className: "t3p-dock-nav-btn" + (activeTab === key ? " active" : ""),
+                  "data-t3p-tab": key,
+                  onClick: () => setActiveTab(key),
+                },
+                h(T3PIcon, { h, name: iconName, size: 13 }),
+                h("span", null, label)
+              )
             )
-          )
-        ),
-        modMenuEl
+          ),
+          bodyEl
+        )
       )
     : h(
         "div",
@@ -1379,7 +1347,7 @@ function T3PPrismToolbox({
           className: "t3p-modal" + (toolboxWide ? " is-wide" : ""),
           "data-t3p-mode": "modal",
           "data-t3p-wide": toolboxWide ? "1" : "0",
-          "data-t3p-rim-mode": rimMode || "prism",
+          "data-t3p-rim-mode": rimMode || "ridge",
           "data-t3p-tone": effTone,
         },
         h(
@@ -1411,11 +1379,9 @@ function T3PPrismToolbox({
             { className: "t3p-head-right" },
             h("button", { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-dock-toggle": "1", title: tr("切换为右侧抽屉", "Switch to right dock"), onClick: toggleDockMode }, h(T3PIcon, { h, name: "dock", size: 12 }), tr("贴边", "Dock")),
             h("button", { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-wide-btn": "1", onClick: toggleWide }, toolboxWide ? tr("紧凑", "Compact") : tr("宽幅", "Wide")),
-            h("button", { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-mod-btn": "1", onClick: () => setModMenuOpen((v) => !v) }, h(T3PIcon, { h, name: "sliders", size: 12 }), tr("模块", "Mods")),
             h("button", { type: "button", className: "t3p-icon-btn t3p-close-btn", "data-t3p-modal-close": "1", onClick: closeModal, "aria-label": tr("关闭", "Close"), title: tr("关闭 (Esc)", "Close (Esc)") }, h(T3PIcon, { h, name: "close", size: 14 }))
           )
         ),
-        modMenuEl,
         bodyEl
       );
 

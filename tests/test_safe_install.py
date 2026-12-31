@@ -486,7 +486,7 @@ class SafeInstallTests(unittest.TestCase):
             calls.append(int(kwargs.get("creationflags", 0)))
             return mock.Mock(pid=4242)
 
-        with mock.patch.object(safe_install.os, "name", "nt"), mock.patch.object(
+        with mock.patch.object(safe_install, "_is_windows", return_value=True), mock.patch.object(
             safe_install.subprocess, "Popen", side_effect=fake_popen_ok
         ):
             pid = safe_install.spawn_detached_worker(["python", "worker.py"])
@@ -502,7 +502,7 @@ class SafeInstallTests(unittest.TestCase):
                 raise PermissionError("Breakaway denied")
             return mock.Mock(pid=5151)
 
-        with mock.patch.object(safe_install.os, "name", "nt"), mock.patch.object(
+        with mock.patch.object(safe_install, "_is_windows", return_value=True), mock.patch.object(
             safe_install.subprocess, "Popen", side_effect=fake_popen_fallback
         ):
             pid = safe_install.spawn_detached_worker(["python", "worker.py"])
@@ -642,7 +642,7 @@ class SafeInstallTests(unittest.TestCase):
             other = Path(td) / "Other" / "T3 Code Extensions.exe"
             exe.write_bytes(b"exe")
 
-            with mock.patch.object(safe_install.os, "name", "nt"):
+            with mock.patch.object(safe_install, "_is_windows", return_value=True):
                 # Non-zero exit code
                 with mock.patch.object(
                     safe_install.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="", stderr="boom")
@@ -808,7 +808,7 @@ class SafeInstallTests(unittest.TestCase):
             status.write_text(
                 json.dumps({
                     "updatedAt": (relaunch_dt + dt.timedelta(seconds=2)).isoformat().replace("+00:00", "Z"),
-                    "extensions": {"t3-prism": {"state": "running", "version": "0.14.0"}},
+                    "extensions": {"t3-prism": {"state": "running", "version": "0.15.0"}},
                 }),
                 encoding="utf-8",
             )
@@ -816,14 +816,14 @@ class SafeInstallTests(unittest.TestCase):
             with mock.patch.object(safe_install, "get_t3_processes", return_value=stale_proc):
                 self.assertFalse(
                     safe_install.wait_for_restart_verify(
-                        status, relaunch_dt, "0.14.0", root / "v1.log", timeout_s=0.1, exe_path=root / "T3 Code Extensions.exe"
+                        status, relaunch_dt, "0.15.0", root / "v1.log", timeout_s=0.1, exe_path=root / "T3 Code Extensions.exe"
                     )
                 )
             fresh_proc = [{"Id": 2, "StartEpoch": relaunch_dt.timestamp() + 0.5}]
             with mock.patch.object(safe_install, "get_t3_processes", return_value=fresh_proc):
                 self.assertTrue(
                     safe_install.wait_for_restart_verify(
-                        status, relaunch_dt, "0.14.0", root / "v2.log", timeout_s=0.1, exe_path=root / "T3 Code Extensions.exe"
+                        status, relaunch_dt, "0.15.0", root / "v2.log", timeout_s=0.1, exe_path=root / "T3 Code Extensions.exe"
                     )
                 )
 
@@ -838,7 +838,7 @@ class SafeInstallTests(unittest.TestCase):
                 [{"Id": 0, "Path": str(exe.resolve()), "StartEpoch": 1.0}],
                 [{"Id": True, "Path": str(exe.resolve()), "StartEpoch": 1.0}],
             )
-            with mock.patch.object(safe_install.os, "name", "nt"):
+            with mock.patch.object(safe_install, "_is_windows", return_value=True):
                 for payload in cases:
                     with self.subTest(payload=payload), mock.patch.object(
                         safe_install.subprocess,
@@ -973,11 +973,237 @@ class SafeInstallTests(unittest.TestCase):
                     asar_path=source,
                     state_db=root / "missing.sqlite",
                     status_path=root / "status.json",
-                    expected_version="0.14.0",
+                    expected_version="0.15.0",
                     run_node_check=False,
                     exe_path=target_exe,
                 )
             self.assertEqual(seen_exes, [target_exe])
+
+    def test_atomic_backup_swap_and_rollback_on_verify_failure(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="t3p_test_atomic_") as td:
+            root = Path(td)
+            source = root / "server.asar"
+            staged = root / "server.asar.staged"
+            orig_bytes = b"ORIGINAL_LIVE_ASAR_BYTES"
+            new_bytes = b"NEW_STAGED_ASAR_BYTES"
+            source.write_bytes(orig_bytes)
+            staged.write_bytes(new_bytes)
+            orig_sha = safe_install.sha256_bytes(orig_bytes)
+            new_sha = safe_install.sha256_bytes(new_bytes)
+
+            # 1) Failure during staged swap leaves live ASAR intact (backup was copied, not moved)
+            args_fail_swap = _make_apply_worker_args(
+                root, source=source, staged=staged, source_sha256=orig_sha, staged_sha256=new_sha
+            )
+            real_replace = safe_install.os.replace
+
+            def fail_live_replace(src, dst):
+                if Path(dst) == source.resolve() or Path(dst) == source:
+                    raise OSError("simulated replace error")
+                return real_replace(src, dst)
+
+            with mock.patch.object(safe_install, "get_t3_processes", side_effect=[[{"Id": 1}], []]), \
+                 mock.patch.object(safe_install, "close_t3_processes", return_value=True), \
+                 mock.patch.object(safe_install.os, "replace", side_effect=fail_live_replace), \
+                 mock.patch.object(safe_install, "relaunch_t3") as relaunch_mock:
+                rc1 = safe_install.run_worker(args_fail_swap)
+            self.assertEqual(rc1, 5)
+            self.assertEqual(source.read_bytes(), orig_bytes, "Live ASAR must remain untouched when atomic replace fails")
+            self.assertTrue(staged.is_file(), "Staged ASAR must remain intact after failed swap")
+            relaunch_mock.assert_called_once()
+
+            # 2) Post-relaunch verify failure rolls back live ASAR to verified backup and relaunches T3
+            args_rb = _make_apply_worker_args(
+                root, source=source, staged=staged, source_sha256=orig_sha, staged_sha256=new_sha
+            )
+            args_rb.log_path = str(root / "worker_rb.log")
+            with mock.patch.object(safe_install, "get_t3_processes", side_effect=[[{"Id": 1}], [], []]), \
+                 mock.patch.object(safe_install, "close_t3_processes", return_value=True), \
+                 mock.patch.object(safe_install, "relaunch_t3") as relaunch_rb, \
+                 mock.patch.object(safe_install, "wait_for_restart_verify", return_value=False):
+                rc2 = safe_install.run_worker(args_rb)
+            self.assertEqual(rc2, 6)
+            self.assertEqual(source.read_bytes(), orig_bytes, "Failed restart verify must roll back live ASAR to backup")
+            self.assertEqual(relaunch_rb.call_count, 2)
+            rb_log = (root / "worker_rb.log").read_text(encoding="utf-8")
+            self.assertIn("RESTART_VERIFY_FAILED: rolling back", rb_log)
+            self.assertIn("ROLLBACK_OK", rb_log)
+
+            # 3) relaunch_t3 raising OSError after swap MUST still roll back live ASAR
+            staged.write_bytes(new_bytes)
+            args_os = _make_apply_worker_args(
+                root, source=source, staged=staged, source_sha256=orig_sha, staged_sha256=new_sha
+            )
+            args_os.log_path = str(root / "worker_os.log")
+            with mock.patch.object(safe_install, "get_t3_processes", side_effect=[[{"Id": 1}], [], []]), \
+                 mock.patch.object(safe_install, "close_t3_processes", return_value=True), \
+                 mock.patch.object(safe_install, "relaunch_t3", side_effect=[OSError("launch failed"), None]) as relaunch_os:
+                rc3 = safe_install.run_worker(args_os)
+            self.assertEqual(rc3, 6)
+            self.assertEqual(source.read_bytes(), orig_bytes, "relaunch OSError after swap must roll back live ASAR")
+            self.assertEqual(relaunch_os.call_count, 2)
+            os_log = (root / "worker_os.log").read_text(encoding="utf-8")
+            self.assertIn("RESTART_OR_VERIFY_EXCEPTION", os_log)
+            self.assertIn("ROLLBACK_OK", os_log)
+
+            # 4) status.json with extensions: null must NOT crash verify or doctor; triggers rollback
+            staged.write_bytes(new_bytes)
+            null_status = root / "null_status.json"
+            relaunch_dt = dt.datetime.now(dt.timezone.utc)
+            null_status.write_text(
+                json.dumps({"updatedAt": (relaunch_dt + dt.timedelta(seconds=2)).isoformat().replace("+00:00", "Z"), "extensions": None}),
+                encoding="utf-8",
+            )
+            with mock.patch.object(safe_install, "get_t3_processes", return_value=[{"Id": 5, "StartEpoch": relaunch_dt.timestamp() + 0.5}]):
+                self.assertFalse(
+                    safe_install.wait_for_restart_verify(null_status, relaunch_dt, "0.15.0", root / "null_v.log", timeout_s=0.05)
+                )
+            flags, _, loaded = safe_install.evaluate_doctor_flags(
+                procs=[], asar_mtime=0.0, disk_version="0.15.0", status_data={"extensions": None}
+            )
+            self.assertIsNone(loaded)
+            args_null = _make_apply_worker_args(
+                root, source=source, staged=staged, source_sha256=orig_sha, staged_sha256=new_sha
+            )
+            args_null.status_json = str(null_status)
+            args_null.log_path = str(root / "worker_null.log")
+            with mock.patch.object(safe_install, "get_t3_processes", side_effect=[[{"Id": 1}], [], [{"Id": 5, "StartEpoch": relaunch_dt.timestamp() + 5}], []]), \
+                 mock.patch.object(safe_install, "close_t3_processes", return_value=True), \
+                 mock.patch.object(safe_install, "relaunch_t3") as relaunch_null, \
+                 mock.patch.object(safe_install.time, "monotonic", side_effect=[0.0, 0.0, 100.0, 100.0]):
+                rc4 = safe_install.run_worker(args_null)
+            self.assertEqual(rc4, 6)
+            self.assertEqual(source.read_bytes(), orig_bytes, "extensions: null status must roll back live ASAR")
+            self.assertIn("ROLLBACK_OK", (root / "worker_null.log").read_text(encoding="utf-8"))
+            self.assertEqual(relaunch_null.call_count, 2)
+
+    def test_swap_sha_readback_error_unwritable_log_and_prune_permission_error(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="t3p_test_r3edge_") as td:
+            root = Path(td)
+            source = root / "server.asar"
+            staged = root / "server.asar.staged"
+            orig_bytes = b"ORIGINAL_BYTES_R3"
+            new_bytes = b"NEW_STAGED_BYTES_R3"
+            orig_sha = safe_install.sha256_bytes(orig_bytes)
+            new_sha = safe_install.sha256_bytes(new_bytes)
+
+            # 1) Persistent SHA readback failure on live ASAR after swap still rolls back (rc=5)
+            source.write_bytes(orig_bytes)
+            staged.write_bytes(new_bytes)
+            args_sha = _make_apply_worker_args(root, source=source, staged=staged, source_sha256=orig_sha, staged_sha256=new_sha)
+            args_sha.log_path = str(root / "worker_sha.log")
+            real_sha256 = safe_install.sha256_file
+            swapped_once = [False]
+
+            def flaky_sha256(p: Path) -> str:
+                if Path(p).resolve() == source.resolve() and swapped_once[0]:
+                    raise OSError("persistent readback error")
+                return real_sha256(p)
+
+            real_replace = safe_install.os.replace
+
+            def track_replace(src, dst):
+                res = real_replace(src, dst)
+                if Path(dst).resolve() == source.resolve():
+                    swapped_once[0] = True
+                return res
+
+            with mock.patch.object(safe_install, "get_t3_processes", side_effect=[[{"Id": 1}], []]), \
+                 mock.patch.object(safe_install, "close_t3_processes", return_value=True), \
+                 mock.patch.object(safe_install.os, "replace", side_effect=track_replace), \
+                 mock.patch.object(safe_install, "sha256_file", side_effect=flaky_sha256), \
+                 mock.patch.object(safe_install, "relaunch_t3") as relaunch_sha:
+                rc1 = safe_install.run_worker(args_sha)
+            self.assertEqual(rc1, 5)
+            self.assertEqual(source.read_bytes(), orig_bytes, "Persistent readback failure must still roll back live ASAR")
+            relaunch_sha.assert_called_once()
+
+            # 2) Unwritable log during rollback must NOT block close_t3_processes or rollback (rc=6)
+            source.write_bytes(orig_bytes)
+            staged.write_bytes(new_bytes)
+            args_log = _make_apply_worker_args(root, source=source, staged=staged, source_sha256=orig_sha, staged_sha256=new_sha)
+            args_log.log_path = str(root / "worker_log.log")
+            real_append = safe_install._append_log
+            block_log = [False]
+
+            def fail_append_after_swap(lp, msg):
+                if block_log[0]:
+                    raise PermissionError("log read-only")
+                return real_append(lp, msg)
+
+            relaunch_calls = [0]
+
+            def fake_relaunch(exe, lp):
+                relaunch_calls[0] += 1
+                if relaunch_calls[0] == 1:
+                    block_log[0] = True
+                    raise OSError("launch boom")
+
+            with mock.patch.object(safe_install, "get_t3_processes", return_value=[]), \
+                 mock.patch.object(safe_install, "_append_log", side_effect=fail_append_after_swap), \
+                 mock.patch.object(safe_install, "relaunch_t3", side_effect=fake_relaunch):
+                # Use real close_t3_processes against empty process list so _safe_append_log is exercised
+                rc2 = safe_install.run_worker(args_log)
+            self.assertEqual(rc2, 6)
+            self.assertTrue(block_log[0])
+            self.assertEqual(relaunch_calls[0], 2)
+            self.assertEqual(source.read_bytes(), orig_bytes, "Unwritable log must not abort rollback")
+
+            # 3) prune_backups PermissionError after verified restart must return 0 & NOT roll back
+            source.write_bytes(orig_bytes)
+            staged.write_bytes(new_bytes)
+            args_prune = _make_apply_worker_args(root, source=source, staged=staged, source_sha256=orig_sha, staged_sha256=new_sha)
+            args_prune.log_path = str(root / "worker_prune.log")
+            with mock.patch.object(safe_install, "get_t3_processes", side_effect=[[{"Id": 1}], []]), \
+                 mock.patch.object(safe_install, "close_t3_processes", return_value=True) as close_p, \
+                 mock.patch.object(safe_install, "relaunch_t3") as relaunch_p, \
+                 mock.patch.object(safe_install, "wait_for_restart_verify", return_value=True), \
+                 mock.patch.object(safe_install, "prune_backups", side_effect=PermissionError("locked backup")):
+                rc3 = safe_install.run_worker(args_prune)
+            self.assertEqual(rc3, 0, "Backup pruning failure after verified restart must not roll back")
+            self.assertEqual(source.read_bytes(), new_bytes, "Verified new ASAR must remain active")
+            self.assertEqual(close_p.call_count, 1)
+            self.assertEqual(relaunch_p.call_count, 1)
+
+            # 4) os.fsync OSError must abort _atomic_copy_replace (no ROLLBACK_OK, temp file removed, dst untouched)
+            dst_fs = root / "dst_fsync.asar"
+            bak_fs = root / "bak_fsync.asar"
+            dst_fs.write_bytes(new_bytes)
+            bak_fs.write_bytes(orig_bytes)
+            with mock.patch.object(safe_install.os, "fsync", side_effect=OSError("disk flush failed")):
+                with self.assertRaises(OSError):
+                    safe_install._atomic_copy_replace(bak_fs, dst_fs, orig_sha, verify_after_replace=False)
+            self.assertEqual(dst_fs.read_bytes(), new_bytes, "Failed fsync must never replace destination")
+            self.assertEqual([p for p in root.iterdir() if ".swap." in p.name], [], "Temp swap file must be cleaned up on fsync failure")
+
+            source.write_bytes(orig_bytes)
+            staged.write_bytes(new_bytes)
+            args_fs = _make_apply_worker_args(root, source=source, staged=staged, source_sha256=orig_sha, staged_sha256=new_sha)
+            args_fs.log_path = str(root / "worker_fsync.log")
+            real_fsync = safe_install.os.fsync
+            fail_fsync = [False]
+
+            def flaky_fsync(fd):
+                if fail_fsync[0]:
+                    raise OSError("rollback fsync failed")
+                return real_fsync(fd)
+
+            rb_calls = [0]
+
+            def trigger_rb_fsync_fail(exe, lp):
+                rb_calls[0] += 1
+                if rb_calls[0] == 1:
+                    fail_fsync[0] = True
+                    raise OSError("launch boom")
+
+            with mock.patch.object(safe_install, "get_t3_processes", return_value=[]), \
+                 mock.patch.object(safe_install, "os", safe_install.os), \
+                 mock.patch.object(safe_install.os, "fsync", side_effect=flaky_fsync), \
+                 mock.patch.object(safe_install, "relaunch_t3", side_effect=trigger_rb_fsync_fail):
+                rc4 = safe_install.run_worker(args_fs)
+            self.assertEqual(rc4, 6)
+            fs_log = (root / "worker_fsync.log").read_text(encoding="utf-8")
+            self.assertNotIn("ROLLBACK_OK", fs_log, "Rollback with failed fsync must never log ROLLBACK_OK")
 
 
 if __name__ == "__main__":

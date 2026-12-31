@@ -1,4 +1,4 @@
-// T3 Prism v0.13.1 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
+// T3 Prism v0.15.0 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
 // DB/stream telemetry hydration, passive host limits normalizer, persistent caches & Draft Vault v2.
 // Clean-room MIT implementation. Loaded before shader.js, enhance.js, vial.js, toolbox.js, and web.js in strict mode.
 // Zero browser globals required so Node unit tests can evaluate this file directly via node:vm.
@@ -1621,7 +1621,7 @@ function t3pBuildLimitWindow(raw, nowMs) {
   const rawLabel = typeof raw?.label === "string" ? raw.label.trim() : "";
   const severity = t3pSeverityOfWindow(remPct, pace);
   return {
-    id: String(raw?.id || `${kind}-${remPct}`),
+    id: String(raw?.id || (rawLabel ? `${kind}-${rawLabel}` : `${kind}-${remPct}`)),
     kind,
     customLabel: kind === "other" && rawLabel ? rawLabel : "",
     rawLabel,
@@ -1681,7 +1681,6 @@ function t3pNormalizeLimitGroups(limitsData, carrierPulse, nowMs) {
         else gemWins.push(built);
       }
       if (gemWins.length) {
-        const picked = t3pPickTwoPrimaryWindows(gemWins);
         out.push({
           id: "antigravity:gemini",
           driver: "antigravity",
@@ -1689,13 +1688,12 @@ function t3pNormalizeLimitGroups(limitsData, carrierPulse, nowMs) {
           rawName: gName,
           title: "Gemini",
           tabLabel: "Gemini",
-          status: t3pWorstLimitSeverity(picked),
-          windows: picked,
+          status: t3pWorstLimitSeverity(gemWins),
+          windows: gemWins,
           source: "host",
         });
       }
       if (clWins.length) {
-        const picked = t3pPickTwoPrimaryWindows(clWins);
         out.push({
           id: "antigravity:claude",
           driver: "antigravity",
@@ -1703,8 +1701,8 @@ function t3pNormalizeLimitGroups(limitsData, carrierPulse, nowMs) {
           rawName: gName,
           title: "Claude",
           tabLabel: "Claude",
-          status: t3pWorstLimitSeverity(picked),
-          windows: picked,
+          status: t3pWorstLimitSeverity(clWins),
+          windows: clWins,
           source: "host",
         });
       }
@@ -1713,7 +1711,6 @@ function t3pNormalizeLimitGroups(limitsData, carrierPulse, nowMs) {
 
     const builtWins = rawWins.map((w) => t3pBuildLimitWindow(w, now)).filter(Boolean);
     if (!builtWins.length) continue;
-    const picked = t3pPickTwoPrimaryWindows(builtWins);
     const tabLabel = t3pShortTabLabel(driver, gName, false);
     out.push({
       id: String(g.id || driver || tabLabel.toLowerCase()),
@@ -1722,8 +1719,8 @@ function t3pNormalizeLimitGroups(limitsData, carrierPulse, nowMs) {
       rawName: gName,
       title: tabLabel,
       tabLabel,
-      status: t3pWorstLimitSeverity(picked),
-      windows: picked,
+      status: t3pWorstLimitSeverity(builtWins),
+      windows: builtWins,
       source: "host",
     });
   }
@@ -1763,27 +1760,89 @@ function t3pNormalizeLimitGroups(limitsData, carrierPulse, nowMs) {
     }
   }
 
+  const winKeyOf = (w) => {
+    const k = String(w && w.kind ? w.kind : "").trim().toLowerCase();
+    if (k && k !== "other") return k;
+    const idPart = String(w?.id || "").trim().toLowerCase();
+    const lblPart = String(w?.rawLabel || w?.customLabel || "").trim().toLowerCase();
+    if (idPart || lblPart) return `${idPart}\u0000${lblPart}`;
+    return "other";
+  };
+
   const dedupMap = new Map();
   for (const g of out) {
-    const key = String(g.tabLabel || g.id || "").toLowerCase();
-    const prev = dedupMap.get(key);
-    if (!prev) {
-      dedupMap.set(key, g);
+    const key = String(g.tabLabel || g.id || "").trim().toLowerCase();
+    const curNative = Boolean(g.driver);
+    let bucket = dedupMap.get(key);
+    if (!bucket) {
+      const winMap = new Map();
+      for (const w of g.windows || []) {
+        if (!w) continue;
+        const wk = winKeyOf(w);
+        if (!winMap.has(wk)) winMap.set(wk, { win: w, native: curNative });
+      }
+      dedupMap.set(key, { base: g, native: curNative, winMap });
       continue;
     }
-    const prevNative = Boolean(prev.driver);
-    const curNative = Boolean(g.driver);
-    if (curNative && !prevNative) {
-      dedupMap.set(key, g);
-    } else if (curNative === prevNative && g.windows.length > prev.windows.length) {
-      dedupMap.set(key, g);
+    if (curNative && !bucket.native) {
+      bucket.base = g;
+      bucket.native = true;
+    } else if (curNative === bucket.native && (g.windows || []).length > bucket.winMap.size) {
+      bucket.base = g;
+    }
+    for (const w of g.windows || []) {
+      if (!w) continue;
+      const wk = winKeyOf(w);
+      const prevWin = bucket.winMap.get(wk);
+      if (!prevWin || (curNative && !prevWin.native)) {
+        bucket.winMap.set(wk, { win: w, native: curNative });
+      }
     }
   }
   const tabOrder = { gemini: 0, claude: 1, codex: 2, dsh: 3 };
-  return [...dedupMap.values()]
+  const merged = [...dedupMap.values()].map((bucket) => {
+    const pickedWins = t3pPickTwoPrimaryWindows([...bucket.winMap.values()].map((e) => e.win));
+    const seenWinIds = new Set();
+    const mergedWins = pickedWins.map((w, idx) => {
+      const baseId = String(w.id || w.kind || "win").trim();
+      let uniqId = baseId;
+      if (seenWinIds.has(uniqId)) {
+        uniqId = `${baseId}:${idx}`;
+        let n = 2;
+        while (seenWinIds.has(uniqId)) {
+          uniqId = `${baseId}:${idx}-${n}`;
+          n += 1;
+        }
+      }
+      seenWinIds.add(uniqId);
+      return uniqId === w.id ? w : { ...w, id: uniqId };
+    });
+    return {
+      ...bucket.base,
+      windows: mergedWins,
+      status: t3pWorstLimitSeverity(mergedWins),
+    };
+  });
+  const sorted = merged
     .map((g, idx) => ({ g, idx, rank: tabOrder[String(g.tabLabel || "").toLowerCase()] ?? 9 }))
     .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
     .map((item) => item.g);
+  const usedIds = new Set();
+  return sorted.map((g, idx) => {
+    let nextId = String(g.id || "").trim() || `pool:${g.poolKey || idx}`;
+    if (usedIds.has(nextId)) {
+      const baseId = `${nextId}:${g.poolKey || idx}`;
+      let cand = baseId;
+      let n = 2;
+      while (usedIds.has(cand)) {
+        cand = `${baseId}-${n}`;
+        n += 1;
+      }
+      nextId = cand;
+    }
+    usedIds.add(nextId);
+    return nextId === g.id ? g : { ...g, id: nextId };
+  });
 }
 
 function t3pPickActiveLimitGroup(groups, selectedId, driver, model) {

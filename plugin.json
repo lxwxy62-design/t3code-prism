@@ -2,8 +2,8 @@
   "id": "t3-prism",
   "apiVersion": 11,
   "name": "T3 棱镜工具箱",
-  "version": "0.14.0",
-  "description": "T3 Code 原生纯白/中性灰与 100% 不透明输入面：模型原色统一联动（DeepSeek 蓝 / Claude 橙 / Codex 绿 / Gemini 紫 / 告警绯红）、纯英文星光推理滑块、静默后台自动压缩（默认 85% 回合结束触发）、0fps 光边与 5 条草稿保险库。",
+  "version": "0.15.0",
+  "description": "T3 Code 方案 A 原创升级：平底厚壁晶柱杯、4 套画布氛围背景（默认宣纸暖瓷）+ 可选本地壁纸护眼遮罩、100% 不透明输入面与顶部单色折光脊、全界面命中率统一、顶部胶囊抽屉与 4 组精简设置、纯英文星光推理滑块、后台自动压缩及零 SCAN 异步遥测。",
   "author": "Lim nuli",
   "repository": "https://github.com/lxwxy62-design/t3code-prism",
   "license": "MIT",
@@ -16,7 +16,7 @@
   "locales": {
     "en": {
       "name": "T3 Prism",
-      "description": "Native T3 white/zinc opaque suite: unified carrier colors (DeepSeek Blue / Claude Orange / Codex Green / Gemini Violet / Guard Crimson), English Starlight Effort Slider, silent background auto-compaction (default ON at 85%), 0fps rim & 5-thread Draft Vault."
+      "description": "T3 Prism Scheme-A suite: flat-bottom crystal cup, 4 canvas backdrops + optional wallpaper scrim, 100% opaque composer with top brand ridge, unified Hit Rate, top-pill drawer, 4-group Settings, English Effort Slider, auto-compact & zero-SCAN telemetry."
     }
   }
 }

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import struct
@@ -17,6 +18,58 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any
+
+
+def _atomic_copy_replace(
+    src: Path,
+    dst: Path,
+    expected_sha256: str,
+    verify_after_replace: bool = True,
+) -> str:
+    """Copy src to a same-volume exclusive temp file, verify SHA-256, and atomically os.replace onto dst."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    for _ in range(16):
+        cand = dst.parent / f".{dst.name}.swap.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+        try:
+            fd = os.open(str(cand), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            tmp_path = cand
+            break
+        except FileExistsError:
+            continue
+    if tmp_path is None:
+        raise RuntimeError(f"Could not allocate unique same-volume swap temp file in {dst.parent}")
+    try:
+        hasher = hashlib.sha256()
+        with os.fdopen(fd, "wb") as out_f, src.open("rb") as in_f:
+            while True:
+                chunk = in_f.read(1024 * 1024)
+                if not chunk:
+                    break
+                out_f.write(chunk)
+                hasher.update(chunk)
+            out_f.flush()
+            os.fsync(out_f.fileno())
+        copied_sha = hasher.hexdigest()
+        tmp_sha = sha256_file(tmp_path)
+        if tmp_sha != copied_sha or (expected_sha256 and tmp_sha != expected_sha256):
+            raise RuntimeError(
+                f"SHA mismatch on flushed temp file: tmp={tmp_sha} copied={copied_sha} expected={expected_sha256}"
+            )
+        os.replace(str(tmp_path), str(dst))
+        tmp_path = None
+        if not verify_after_replace:
+            return tmp_sha
+        live_sha = sha256_file(dst)
+        if expected_sha256 and live_sha != expected_sha256:
+            raise RuntimeError(f"SHA mismatch after atomic replace: live={live_sha} expected={expected_sha256}")
+        return live_sha
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME_FILES = (
@@ -657,8 +710,12 @@ def validate_install_targets(
     return errors
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def get_t3_processes(exe_path: Path | None = None, strict: bool = False) -> list[dict[str, Any]]:
-    if os.name != "nt":
+    if not _is_windows():
         return []
     proc_name = exe_path.stem if (exe_path is not None and exe_path.stem.strip()) else T3_PROCESS_NAME
     ps_name = proc_name.replace("'", "''")
@@ -862,7 +919,8 @@ def evaluate_doctor_flags(
             flags.append("STALE_ASAR_CACHE")
     loaded_version: str | None = None
     if isinstance(status_data, dict):
-        prism_info = status_data.get("extensions", {}).get("t3-prism")
+        ext_map = status_data.get("extensions")
+        prism_info = ext_map.get("t3-prism") if isinstance(ext_map, dict) else None
         if isinstance(prism_info, dict) and prism_info.get("version") is not None:
             loaded_version = str(prism_info["version"])
             if disk_version and loaded_version != disk_version:
@@ -947,10 +1005,10 @@ def close_t3_processes(
     try:
         procs = get_t3_processes(exe_path=exe_path, strict=True)
     except RuntimeError as exc:
-        _append_log(log_path, f"CLOSE_ABORT_PROCESS_QUERY_FAILED: {exc}")
+        _safe_append_log(log_path, f"CLOSE_ABORT_PROCESS_QUERY_FAILED: {exc}")
         return False
     if not procs:
-        _append_log(log_path, "No running target T3 Code Extensions processes found.")
+        _safe_append_log(log_path, "No running target T3 Code Extensions processes found.")
         return True
 
     target_pids = sorted({int(p["Id"]) for p in procs if p.get("Id") is not None})
@@ -966,7 +1024,7 @@ def close_t3_processes(
         if exe_path is not None
         else "if ($p)"
     )
-    _append_log(log_path, f"Closing {len(target_pids)} target T3 Code Extensions processes gracefully (PIDs: {pid_csv})...")
+    _safe_append_log(log_path, f"Closing {len(target_pids)} target T3 Code Extensions processes gracefully (PIDs: {pid_csv})...")
     subprocess.run(
         [
             "powershell",
@@ -982,21 +1040,21 @@ def close_t3_processes(
         try:
             cur_procs = get_t3_processes(exe_path=exe_path, strict=True)
         except RuntimeError as exc:
-            _append_log(log_path, f"CLOSE_ABORT_PROCESS_QUERY_FAILED: {exc}")
+            _safe_append_log(log_path, f"CLOSE_ABORT_PROCESS_QUERY_FAILED: {exc}")
             return False
         if not cur_procs:
-            _append_log(log_path, "All target T3 Code Extensions processes exited gracefully.")
+            _safe_append_log(log_path, "All target T3 Code Extensions processes exited gracefully.")
             return True
         time.sleep(0.5)
 
     try:
         remaining = sorted({int(p["Id"]) for p in get_t3_processes(exe_path=exe_path, strict=True) if p.get("Id") is not None})
     except RuntimeError as exc:
-        _append_log(log_path, f"CLOSE_ABORT_PROCESS_QUERY_FAILED: {exc}")
+        _safe_append_log(log_path, f"CLOSE_ABORT_PROCESS_QUERY_FAILED: {exc}")
         return False
     if remaining:
         rem_csv = ",".join(str(pid) for pid in remaining)
-        _append_log(log_path, f"Graceful close timed out; terminating remaining target PIDs: {rem_csv}...")
+        _safe_append_log(log_path, f"Graceful close timed out; terminating remaining target PIDs: {rem_csv}...")
         force_check = (
             "if ($p -and $p.Path -and ([System.IO.Path]::GetFullPath($p.Path) -ieq $targetNorm))"
             if exe_path is not None
@@ -1017,14 +1075,14 @@ def close_t3_processes(
         try:
             cur_procs = get_t3_processes(exe_path=exe_path, strict=True)
         except RuntimeError as exc:
-            _append_log(log_path, f"CLOSE_ABORT_PROCESS_QUERY_FAILED: {exc}")
+            _safe_append_log(log_path, f"CLOSE_ABORT_PROCESS_QUERY_FAILED: {exc}")
             return False
         if not cur_procs:
-            _append_log(log_path, "All target T3 Code Extensions processes stopped.")
+            _safe_append_log(log_path, "All target T3 Code Extensions processes stopped.")
             return True
         time.sleep(0.5)
 
-    _append_log(log_path, "ERROR: Target T3 Code Extensions processes still running after force stop.")
+    _safe_append_log(log_path, "ERROR: Target T3 Code Extensions processes still running after force stop.")
     return False
 
 
@@ -1039,7 +1097,7 @@ def relaunch_t3(exe_path: Path, log_path: Path) -> None:
     _safe_append_log(log_path, f"Relaunching {exe_path} ...")
     if not exe_path.is_file():
         raise FileNotFoundError(f"T3 executable not found: {exe_path}")
-    if os.name == "nt":
+    if _is_windows():
         creationflags = (
             getattr(subprocess, "DETACHED_PROCESS", 0)
             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -1084,7 +1142,8 @@ def wait_for_restart_verify(
         status_data = read_status_json(status_path)
         if fresh_procs and isinstance(status_data, dict):
             updated_dt = parse_iso_utc(status_data.get("updatedAt"))
-            prism_info = status_data.get("extensions", {}).get("t3-prism")
+            ext_map = status_data.get("extensions")
+            prism_info = ext_map.get("t3-prism") if isinstance(ext_map, dict) else None
             if (
                 updated_dt is not None
                 and updated_dt >= relaunch_started_utc
@@ -1092,7 +1151,7 @@ def wait_for_restart_verify(
                 and prism_info.get("state") == "running"
                 and (expected_version is None or str(prism_info.get("version")) == expected_version)
             ):
-                _append_log(
+                _safe_append_log(
                     log_path,
                     f"RESTART_VERIFIED_OK pids={[p.get('Id') for p in fresh_procs]} "
                     f"statusUpdatedAt={status_data.get('updatedAt')} t3-prism={prism_info.get('version')}",
@@ -1100,10 +1159,12 @@ def wait_for_restart_verify(
                 return True
         time.sleep(1.5)
     status_data = read_status_json(status_path)
-    _append_log(
+    ext_map = status_data.get("extensions") if isinstance(status_data, dict) else None
+    prism_dbg = ext_map.get("t3-prism") if isinstance(ext_map, dict) else None
+    _safe_append_log(
         log_path,
-        f"RESTART_VERIFY_TIMEOUT statusUpdatedAt={status_data.get('updatedAt') if status_data else None} "
-        f"t3-prism={status_data.get('extensions', {}).get('t3-prism') if isinstance(status_data, dict) else None}",
+        f"RESTART_VERIFY_TIMEOUT statusUpdatedAt={status_data.get('updatedAt') if isinstance(status_data, dict) else None} "
+        f"t3-prism={prism_dbg}",
     )
     return False
 
@@ -1154,7 +1215,7 @@ class InstallLock:
             if os.fstat(fd).st_size == 0:
                 os.write(fd, b"0")
             os.lseek(fd, 0, os.SEEK_SET)
-            if os.name == "nt":
+            if _is_windows():
                 import msvcrt
 
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
@@ -1174,7 +1235,7 @@ class InstallLock:
         fd = self._fd
         self._fd = None
         try:
-            if os.name == "nt":
+            if _is_windows():
                 import msvcrt
 
                 os.lseek(fd, 0, os.SEEK_SET)
@@ -1388,6 +1449,27 @@ def _run_worker_locked(
         ensure_not_running_for_direct_write(asar_path, exe_path=exe_path)
 
         backup_path: Path | None = None
+        swapped = False
+
+        def _rollback_swapped_asar(reason: str) -> None:
+            nonlocal swapped
+            if not (swapped and args.mode == "apply" and backup_path is not None and backup_path.is_file()):
+                return
+            _safe_append_log(log_path, f"{reason}: rolling back live server.asar from {backup_path}")
+            try:
+                if close_t3_processes(log_path, exe_path=exe_path):
+                    ensure_not_running_for_direct_write(asar_path, exe_path=exe_path)
+                    rb_sha = _atomic_copy_replace(
+                        backup_path, asar_path, expected_source_sha256, verify_after_replace=False
+                    )
+                    swapped = False
+                    _safe_append_log(log_path, f"ROLLBACK_OK live_sha256={rb_sha}")
+                    relaunch_t3(exe_path, log_path)
+                else:
+                    _safe_append_log(log_path, f"ERROR: Could not stop T3 for rollback; backup preserved at {backup_path}")
+            except Exception as rb_exc:
+                _safe_append_log(log_path, f"ERROR during rollback: {rb_exc}")
+
         if args.mode == "apply":
             inputs_ok, inputs_detail = verify_apply_inputs(
                 asar_path=asar_path,
@@ -1408,43 +1490,66 @@ def _run_worker_locked(
             stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
             backup_path = backup_dir / f"server-pre-{old_ver}-{stamp}.asar.bak"
             _safe_append_log(log_path, f"Backing up live server.asar -> {backup_path}")
-            shutil.move(str(asar_path), str(backup_path))
+            _atomic_copy_replace(asar_path, backup_path, expected_source_sha256)
             try:
-                shutil.move(str(staged_path), str(asar_path))
-                live_sha = sha256_file(asar_path)
-                if live_sha != staged_sha:
-                    raise RuntimeError(f"SHA mismatch after swap: live={live_sha} staged={staged_sha}")
+                live_sha = _atomic_copy_replace(staged_path, asar_path, staged_sha)
+                swapped = True
                 _safe_append_log(log_path, f"SWAP_OK live_sha256={live_sha}")
-            except Exception as exc:
-                _safe_append_log(log_path, f"ERROR during swap ({exc}); rolling back from {backup_path}")
                 try:
-                    if asar_path.exists():
-                        asar_path.unlink()
-                    shutil.move(str(backup_path), str(asar_path))
+                    staged_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            except Exception as exc:
+                _safe_append_log(log_path, f"ERROR during swap ({exc}); checking rollback from {backup_path}")
+                try:
+                    cur_sha = sha256_file(asar_path) if asar_path.is_file() else ""
+                except OSError:
+                    cur_sha = ""
+                try:
+                    if not expected_source_sha256 or cur_sha != expected_source_sha256:
+                        _atomic_copy_replace(
+                            backup_path, asar_path, expected_source_sha256, verify_after_replace=False
+                        )
+                        _safe_append_log(log_path, f"ROLLBACK_OK live_sha256={expected_source_sha256}")
                 except Exception as rb_exc:
                     _safe_append_log(log_path, f"ERROR during rollback: {rb_exc}")
                 _recover_relaunch()
                 return 5
 
         relaunch_started = utc_now()
-        relaunch_t3(exe_path, log_path)
-        t3_stopped = False
-        ok = wait_for_restart_verify(
-            status_path=status_path,
-            relaunch_started_utc=relaunch_started,
-            expected_version=expected_version,
-            log_path=log_path,
-            timeout_s=45.0,
-            exe_path=exe_path,
-        )
-        if ok and backup_path is not None:
-            removed = prune_backups(backup_dir, keep=1, keep_path=backup_path)
-            if removed:
-                _safe_append_log(log_path, f"Pruned older backups: {removed}")
-        return 0 if ok else 6
+        try:
+            relaunch_t3(exe_path, log_path)
+            t3_stopped = False
+            ok = wait_for_restart_verify(
+                status_path=status_path,
+                relaunch_started_utc=relaunch_started,
+                expected_version=expected_version,
+                log_path=log_path,
+                timeout_s=45.0,
+                exe_path=exe_path,
+            )
+        except Exception as exc:
+            _safe_append_log(log_path, f"RESTART_OR_VERIFY_EXCEPTION: {exc}")
+            _rollback_swapped_asar("RESTART_OR_VERIFY_FAILED")
+            return 6
+        if not ok:
+            _rollback_swapped_asar("RESTART_VERIFY_FAILED")
+            return 6
+        swapped = False
+        if backup_path is not None:
+            try:
+                removed = prune_backups(backup_dir, keep=1, keep_path=backup_path)
+                if removed:
+                    _safe_append_log(log_path, f"Pruned older backups: {removed}")
+            except Exception as prune_exc:
+                _safe_append_log(log_path, f"WARN: failed to prune older backups: {prune_exc}")
+        return 0
     except Exception as exc:
         _safe_append_log(log_path, f"WORKER_EXCEPTION: {exc}")
-        _recover_relaunch()
+        if locals().get("swapped"):
+            _rollback_swapped_asar("WORKER_EXCEPTION")
+        else:
+            _recover_relaunch()
         return 1
 
 
@@ -1456,7 +1561,7 @@ def spawn_detached_worker(cmd: list[str]) -> int:
         "close_fds": True,
         "cwd": str(ROOT),
     }
-    if os.name == "nt":
+    if _is_windows():
         base_flags = (
             getattr(subprocess, "DETACHED_PROCESS", 0)
             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)

@@ -849,7 +849,7 @@ test("t3-prism stays strictly independent from quota panel and passes manifest c
   const manifest = JSON.parse(await fs.readFile(path.join(ROOT, "plugin.json"), "utf8"));
   assert.equal(manifest.id, "t3-prism");
   assert.equal(manifest.apiVersion, 11);
-  assert.equal(manifest.version, "0.14.0");
+  assert.equal(manifest.version, "0.15.0");
   assert.deepEqual(manifest.entries.web, ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "effort.js", "settings.js", "web.js"]);
   assert.ok(manifest.description.length <= 300);
   assert.ok(manifest.locales.en.description.length <= 300);
@@ -864,4 +864,731 @@ test("t3-prism stays strictly independent from quota panel and passes manifest c
   assert.ok(!/\u53cd\u4ee3|reverse[\s-]*proxy|\bproxied\b/i.test(allCode));
   assert.ok(!allCode.includes('data-t3p-action": "handoff"'));
   assert.ok(!allCode.includes('data-t3p-guard-action": "handoff"'));
+});
+
+test("Scheme-A flat-bottom crystal tumbler geometry & left outside tick clearance", async () => {
+  const shaderCode = await fs.readFile(path.join(ROOT, "shader.js"), "utf8");
+  const ctx = vm.createContext({ Math, Number, String, Array, Object, Boolean, RegExp, Float32Array, Uint8Array, Date, Map });
+  vm.runInContext(`${shaderCode}\n;globalThis.__geo = T3P_GEO;`, ctx);
+  const geo = ctx.__geo;
+  assert.ok(geo.CX > 50, `Expected vessel shifted right for left outside ticks, got CX=${geo.CX}`);
+  assert.ok(geo.FLOOR_OUT - geo.FLOOR_IN >= 8, `Expected heavy flat glass base slab >=8px, got ${geo.FLOOR_OUT - geo.FLOOR_IN}`);
+  assert.ok(geo.CX - geo.R_OUT >= 34, `Expected generous left tick margin >=34px, got ${geo.CX - geo.R_OUT}`);
+  assert.ok(geo.RC_BOT_OUT <= 5, `Expected flat-bottom corner radius <=5px, got ${geo.RC_BOT_OUT}`);
+  assert.ok(!shaderCode.includes("Obsidian Prism"), "Legacy Obsidian Prism comments must be removed from shader.js");
+});
+
+test("server.mjs never falls back to sync SQLite, honors force refresh, and isolates worker restarts", async () => {
+  const serverCode = await fs.readFile(path.join(ROOT, "server.mjs"), "utf8");
+  assert.ok(!serverCode.includes("readTelemetryFallbackSync"), "Sync main-thread SQLite fallback must be removed");
+  assert.ok(!/catch\s*\{\s*let db = null;[\s\S]{0,160}DatabaseSync/.test(serverCode), "discoverT3ProjectRoots must not fall back to main-thread DatabaseSync");
+
+  const { DatabaseSync } = await import("node:sqlite");
+  const { terminateSqliteWorker } = await import("../server.mjs");
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "t3p-force-"));
+  const origHome = os.homedir();
+  const fakeHome = path.join(tmp, "home");
+  const dbDir = path.join(fakeHome, ".t3", "userdata");
+  await fs.mkdir(dbDir, { recursive: true });
+  const dbPath = path.join(dbDir, "statev2.sqlite");
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    CREATE TABLE orchestration_v2_projection_provider_turns (
+      provider_turn_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+      status TEXT NOT NULL, started_at TEXT, completed_at TEXT, payload_json TEXT NOT NULL
+    );
+    CREATE TABLE orchestration_v2_projection_messages (
+      message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL
+    );
+    CREATE TABLE orchestration_v2_projection_turn_items (
+      turn_item_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, provider_turn_id TEXT, type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'completed'
+    );
+    CREATE INDEX orchestration_v2_projection_provider_turns_thread_idx
+      ON orchestration_v2_projection_provider_turns(thread_id);
+    CREATE INDEX orchestration_v2_projection_messages_thread_created_idx
+      ON orchestration_v2_projection_messages(thread_id, created_at, message_id);
+    CREATE INDEX orchestration_v2_projection_turn_items_thread_type_idx
+      ON orchestration_v2_projection_turn_items(thread_id, type, status);
+  `);
+  const insTurn = db.prepare("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?, ?, ?, ?, ?, ?, ?)");
+  insTurn.run("t1", "th-force", 1, "completed", "2026-12-30T08:00:00.000Z", "2026-12-30T08:00:05.000Z", JSON.stringify({ model: "gemini-4-neon", turnTokenUsage: { inputTokens: 1000, cachedInputTokens: 500, outputTokens: 100 } }));
+
+  const prevUserProfile = process.env.USERPROFILE;
+  const prevHome = process.env.HOME;
+  process.env.USERPROFILE = fakeHome;
+  process.env.HOME = fakeHome;
+  try {
+    const handlers = new Map();
+    const stop = await activate({ handle: (name, fn) => handlers.set(name, fn) });
+    const handler = handlers.get("thread-telemetry");
+    const r1 = await handler({ threadId: "th-force" });
+    assert.equal(r1.summary.latestOrdinal, 1);
+
+    // Add turn 2 immediately (within 8s cache TTL)
+    insTurn.run("t2", "th-force", 2, "completed", "2026-12-30T08:01:00.000Z", "2026-12-30T08:01:05.000Z", JSON.stringify({ model: "gemini-4-neon", turnTokenUsage: { inputTokens: 2000, cachedInputTokens: 1500, outputTokens: 200 } }));
+    const rCached = await handler({ threadId: "th-force" });
+    assert.equal(rCached.summary.latestOrdinal, 1, "Non-forced call within 8s TTL should hit cache");
+
+    // Wait >500ms so forced refresh bypasses 8s TTL cleanly
+    await new Promise((r) => setTimeout(r, 550));
+    const rForced = await handler({ threadId: "th-force", force: true });
+    assert.equal(rForced.summary.latestOrdinal, 2, "Forced refresh must bypass 8s TTL");
+
+    // Terminate active worker and ensure a fresh worker handles the next call cleanly
+    terminateSqliteWorker();
+    await new Promise((r) => setTimeout(r, 550));
+    const rAfterRestart = await handler({ threadId: "th-force", force: true });
+    assert.equal(rAfterRestart.ok, true);
+    assert.equal(rAfterRestart.summary.latestOrdinal, 2);
+    stop();
+  } finally {
+    db.close();
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = prevUserProfile;
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    assert.equal(typeof origHome, "string");
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("t3pNormalizeLimitGroups merges complementary 5h and weekly windows across duplicate groups", async () => {
+  const { t3pNormalizeLimitGroups } = await loadPhysics();
+  const now = 1_798_620_000_000;
+  const isoIn = (ms) => new Date(now + ms).toISOString();
+  const merged = t3pNormalizeLimitGroups(
+    {
+      groups: [
+        {
+          id: "codex",
+          driver: "codex",
+          name: "Codex",
+          windows: [{ id: "5h:a", kind: "5h", label: "5h", remainingPercent: 80, pace: "on", accounts: [{ id: "c1", remainingPercent: 80, resetsAt: isoIn(3600000) }] }],
+        },
+        {
+          id: "relay-codex",
+          driver: null,
+          name: "Relay · Codex",
+          windows: [{ id: "weekly:b", kind: "weekly", label: "Weekly", remainingPercent: 45, pace: "ahead", accounts: [{ id: "r1", remainingPercent: 45, resetsAt: isoIn(86400000) }] }],
+        },
+        {
+          id: "codex",
+          driver: "codex",
+          name: "Codex",
+          windows: [{ id: "5h:dup", kind: "5h", label: "5h", remainingPercent: 77, pace: "on", accounts: [{ id: "c2", remainingPercent: 77, resetsAt: isoIn(3600000) }] }],
+        },
+      ],
+    },
+    null,
+    now
+  );
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].driver, "codex");
+  assert.equal(merged[0].windows.length, 2, "Complementary 5h and weekly windows must be preserved");
+  assert.deepEqual(Array.from(merged[0].windows, (w) => w.kind), ["5h", "weekly"]);
+  assert.equal(merged[0].windows[0].remPct, 80);
+  assert.equal(merged[0].windows[1].remPct, 45);
+});
+
+test("web.js importConfigJson validates schema/modules/lengths and migrates legacy disabled modules", async () => {
+  const physCode = await fs.readFile(path.join(ROOT, "physics.js"), "utf8");
+  const webCode = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
+  const store = new Map();
+  let capturedActions = null;
+  const noop = () => {};
+  const host = {
+    React: { useState: (v) => [typeof v === "function" ? v() : v, noop], useEffect: noop, useMemo: (f) => f(), useRef: (v) => ({ current: v }), useCallback: (f) => f },
+    h: (type, props, ...children) => ({ type, props, children }),
+    storage: {
+      get: (k, fb) => (store.has(k) ? store.get(k) : fb),
+      set: (k, v) => { store.set(k, v); },
+      subscribe: () => noop,
+    },
+    register: noop,
+    commands: { register: noop },
+    settings: (fn) => { capturedActions = fn({ inDock: false }).props.actions; },
+    lang: () => "zh",
+    useLang: () => "zh",
+    onDispose: noop,
+  };
+  const ctx = vm.createContext({
+    host,
+    console,
+    Math, Number, String, Array, Object, Boolean, RegExp, Float32Array, Date, Map, Set, JSON, Promise, Error,
+    setTimeout, clearTimeout,
+    window: { addEventListener: noop, removeEventListener: noop, setTimeout, clearTimeout, dispatchEvent: noop },
+    document: { documentElement: { classList: { contains: () => false }, getAttribute: () => null } },
+    T3PSettingsView: (p) => ({ props: p }),
+    T3PIcon: () => null,
+    T3PVialCanvas: () => null,
+    T3PContextGuardBanner: () => null,
+    T3PVialToolbarWidget: () => null,
+    T3PVialPopovers: () => null,
+  });
+  vm.runInContext(`${physCode}\n${webCode}`, ctx);
+  assert.ok(capturedActions && typeof capturedActions.importConfigJson === "function");
+
+  assert.throws(() => capturedActions.importConfigJson('{"schema":"bad-v9","accentTone":"cobalt"}'), /schema/i);
+  assert.throws(() => capturedActions.importConfigJson('{"modules":["rim"]}'), /modules/i);
+  assert.throws(() => capturedActions.importConfigJson('{"unknownOnly":123}'), /recognized/i);
+  assert.equal(store.has("accentTone"), false, "Rejected import must not mutate state");
+
+  capturedActions.importConfigJson(JSON.stringify({
+    schema: "t3-prism-config-v1",
+    modules: { rim: false, guard: false, vial: false },
+    customSnippets: [{ id: "s".repeat(120), title: "Long Title", desc: "d".repeat(150), body: "b".repeat(5000) }],
+  }));
+  assert.equal(store.get("rimMode"), "off");
+  assert.equal(store.get("guardThreshold"), "off");
+  assert.equal(store.get("autoCompact"), false);
+  assert.equal(store.get("toolbarTelemetry"), false);
+  assert.equal(store.get("modules").rim, true);
+  assert.equal(store.get("modules").guard, true);
+  assert.equal(store.get("modules").vial, true);
+  const snips = store.get("customSnippets");
+  assert.equal(snips.length, 1);
+  assert.equal(snips[0].id.length, 64);
+  assert.equal(snips[0].desc.length, 90);
+  assert.equal(snips[0].body.length, 4000);
+});
+
+test("review #2 regressions: full legacy import, snippet ID dedup, guard/autoCompact coupling, wallpaper override, quota merge & rapid A->B->A telemetry", async () => {
+  // 1) P2-4 & P2-5: duplicate ID different label + 3-way merge native priority + distinct custom 'other' windows
+  const { t3pNormalizeLimitGroups, t3pPickActiveLimitGroup } = await loadPhysics();
+  const now = 1_798_620_000_000;
+  const isoIn = (ms) => new Date(now + ms).toISOString();
+  const multi = t3pNormalizeLimitGroups(
+    {
+      groups: [
+        {
+          id: "shared-id",
+          driver: "codex",
+          name: "Codex",
+          windows: [
+            { id: "5h:native", kind: "5h", label: "5h", remainingPercent: 80, pace: "on", accounts: [{ id: "c1", remainingPercent: 80, resetsAt: isoIn(3600000) }] },
+          ],
+        },
+        {
+          id: "relay-codex",
+          driver: null,
+          name: "Relay · Codex",
+          windows: [
+            { id: "weekly:relay", kind: "weekly", label: "Weekly", remainingPercent: 20, pace: "ahead", accounts: [{ id: "r1", remainingPercent: 20, resetsAt: isoIn(86400000) }] },
+          ],
+        },
+        {
+          id: "codex-native-week",
+          driver: "codex",
+          name: "Codex",
+          windows: [
+            { id: "weekly:native", kind: "weekly", label: "Weekly", remainingPercent: 90, pace: "under", accounts: [{ id: "c2", remainingPercent: 90, resetsAt: isoIn(86400000) }] },
+          ],
+        },
+        {
+          id: "shared-id",
+          driver: null,
+          name: "DSH · Custom",
+          windows: [
+            { id: "custom-a", kind: "other", label: "Plan A", remainingPercent: 70, pace: "on", accounts: [{ id: "d1", remainingPercent: 70, resetsAt: isoIn(7200000) }] },
+            { id: "custom-b", kind: "other", label: "Plan B", remainingPercent: 55, pace: "on", accounts: [{ id: "d2", remainingPercent: 55, resetsAt: isoIn(14400000) }] },
+          ],
+        },
+      ],
+    },
+    null,
+    now
+  );
+  assert.equal(multi.length, 2);
+  assert.notEqual(multi[0].id, multi[1].id, "Groups sharing raw id must get unique disambiguated ids");
+  assert.equal(t3pPickActiveLimitGroup(multi, multi[1].id, "codex", "gpt-6.3-astra").id, multi[1].id);
+  const cx = multi.find((g) => g.tabLabel === "Codex");
+  const wk = cx.windows.find((w) => w.kind === "weekly");
+  assert.equal(wk.remPct, 90, "Native weekly 90% must overwrite earlier relay weekly 20%");
+  const dsh = multi.find((g) => g.tabLabel !== "Codex");
+  assert.equal(dsh.windows.length, 2, "Distinct custom 'other' windows must not collapse together");
+
+  // 2) Load web.js in isolated vm to verify P1-2, P1-3, P2-1, P2-2, P2-6
+  const physCode = await fs.readFile(path.join(ROOT, "physics.js"), "utf8");
+  const webCode = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
+  const makeHarness = ({ hostStore = new Map(), localStore = new Map(), hostSetThrows = false, disableLocal = false, onServerCall = null } = {}) => {
+    const noop = () => {};
+    let capturedActions = null;
+    let overlayFn = null;
+    const localStorageMock = disableLocal
+      ? undefined
+      : {
+          getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
+          setItem: (k, v) => { localStore.set(k, String(v)); },
+          removeItem: (k) => { localStore.delete(k); },
+        };
+    const host = {
+      React: { useState: (v) => [typeof v === "function" ? v() : v, noop], useEffect: (fn) => { fn(); }, useMemo: (f) => f(), useRef: (v) => ({ current: v }), useCallback: (f) => f },
+      h: (type, props, ...children) => ({ type, props, children }),
+      storage: {
+        get: (k, fb) => (hostStore.has(k) ? hostStore.get(k) : fb),
+        set: (k, v) => {
+          if (hostSetThrows && k === "wallpaperData") throw new Error("host quota exceeded");
+          hostStore.set(k, v);
+        },
+        subscribe: () => noop,
+      },
+      server: {
+        call: onServerCall ? onServerCall : async () => ({ ok: true, summary: { latestOrdinal: 1 }, historyPoints: [] }),
+      },
+      register: (slot, fn) => { if (slot === "chat.overlay") overlayFn = fn; },
+      commands: { register: noop },
+      settings: (fn) => { capturedActions = fn({ inDock: false }).props.actions; },
+      lang: () => "zh",
+      useLang: () => "zh",
+      onDispose: noop,
+    };
+    const ctx = vm.createContext({
+      host,
+      localStorage: localStorageMock,
+      console,
+      Math, Number, String, Array, Object, Boolean, RegExp, Float32Array, Date, Map, Set, JSON, Promise, Error,
+      setTimeout, clearTimeout,
+      window: { addEventListener: noop, removeEventListener: noop, setTimeout, clearTimeout, dispatchEvent: noop },
+      document: { documentElement: { classList: { contains: () => false }, getAttribute: () => null } },
+      T3PSettingsView: (p) => ({ props: p }),
+      T3PIcon: () => null,
+      T3PVialCanvas: () => null,
+      T3PContextGuardBanner: () => null,
+      T3PVialToolbarWidget: () => null,
+      T3PVialPopovers: () => null,
+    });
+    vm.runInContext(`${physCode}\n${webCode}`, ctx);
+    return { actions: capturedActions, hostStore, localStore, overlayFn };
+  };
+
+  // P1-2 & P2-6: Full v0.14 legacy export + colliding 64-char snippet IDs
+  const h1 = makeHarness();
+  const samePrefix = "p".repeat(64);
+  h1.actions.importConfigJson(JSON.stringify({
+    schema: "t3-prism-config-v1",
+    modules: { rim: false, guard: false, vial: false },
+    rimMode: "prism",
+    guardThreshold: "85",
+    autoCompact: true,
+    toolbarTelemetry: true,
+    customSnippets: [
+      { id: samePrefix + "-one", title: "One", body: "Body 1" },
+      { id: samePrefix + "-two", title: "Two", body: "Body 2" },
+    ],
+  }));
+  assert.equal(h1.hostStore.get("rimMode"), "off", "Legacy modules.rim=false must override rimMode in full export");
+  assert.equal(h1.hostStore.get("guardThreshold"), "off", "Legacy modules.guard=false must override guardThreshold in full export");
+  assert.equal(h1.hostStore.get("autoCompact"), false, "Legacy modules.guard=false must override autoCompact in full export");
+  assert.equal(h1.hostStore.get("toolbarTelemetry"), false, "Legacy modules.vial=false must override toolbarTelemetry in full export");
+  assert.equal(h1.hostStore.get("modules").rim, true);
+  assert.equal(h1.hostStore.get("modules").guard, true);
+  assert.equal(h1.hostStore.get("modules").vial, true);
+  const importedSnips = h1.hostStore.get("customSnippets");
+  assert.equal(importedSnips.length, 2);
+  assert.notEqual(importedSnips[0].id, importedSnips[1].id, "Truncated snippet IDs must stay unique");
+  assert.ok(importedSnips[0].id.length <= 64 && importedSnips[1].id.length <= 64);
+
+  // P2-1: guardThreshold <-> autoCompact coupling
+  h1.actions.setAutoCompact(true);
+  assert.equal(h1.hostStore.get("guardThreshold"), "85", "Enabling autoCompact when guard is off must restore 85%");
+  assert.equal(h1.hostStore.get("autoCompact"), true);
+  h1.actions.setGuardThreshold("off");
+  assert.equal(h1.hostStore.get("autoCompact"), false, "Disabling guardThreshold must disable autoCompact");
+
+  // P2-2: Wallpaper override survives stale host & honest persisted:false when both storages fail
+  const oldImg = "data:image/png;base64,iVBORw0KGgo=";
+  const newImg = "data:image/png;base64,AAAAIGZ0eXA=";
+  const wpHost = new Map([["wallpaperData", oldImg]]);
+  const wpLocal = new Map();
+  const hWp = makeHarness({ hostStore: wpHost, localStore: wpLocal, hostSetThrows: true });
+  assert.equal(hWp.actions.setWallpaperData(newImg).persisted, true);
+  assert.equal(wpLocal.get("t3p:wallpaperOverride"), "local");
+  const hWpReload = makeHarness({ hostStore: wpHost, localStore: wpLocal, hostSetThrows: true });
+  assert.equal(hWpReload.localStore.get("t3p:wallpaperData"), newImg);
+  // Clear when host fails keeps "cleared" override so oldImg cannot resurrect
+  assert.equal(hWpReload.actions.setWallpaperData("").persisted, true);
+  assert.equal(wpLocal.get("t3p:wallpaperOverride"), "cleared");
+  const hWpFailBoth = makeHarness({ hostStore: new Map([["wallpaperData", oldImg]]), disableLocal: true, hostSetThrows: true });
+  assert.equal(hWpFailBoth.actions.setWallpaperData("").persisted, false, "Clear failing both storages must report persisted:false");
+
+  // P1-3: Rapid A -> B -> A thread switch retains forced turn-end refresh
+  const calls = [];
+  const hTel = makeHarness({
+    onServerCall: async (method, params) => {
+      if (method === "thread-telemetry") calls.push({ threadId: params.threadId, force: params.force });
+      return { ok: true, summary: { latestOrdinal: calls.length === 1 ? 1 : 2 }, historyPoints: [] };
+    },
+  });
+  hTel.overlayFn({ threadKey: "kA", threadId: "th-A", working: true, context: { usedTokens: 1000, maxTokens: 200000 } });
+  hTel.overlayFn({ threadKey: "kA", threadId: "th-A", working: false, context: { usedTokens: 2000, maxTokens: 200000 } });
+  await new Promise((r) => setTimeout(r, 40));
+  hTel.overlayFn({ threadKey: "kB", threadId: "th-B", working: false, context: { usedTokens: 1000, maxTokens: 200000 } });
+  await new Promise((r) => setTimeout(r, 40));
+  hTel.overlayFn({ threadKey: "kA", threadId: "th-A", working: false, context: { usedTokens: 2000, maxTokens: 200000 } });
+  await new Promise((r) => setTimeout(r, 620));
+  const aCalls = calls.filter((c) => c.threadId === "th-A");
+  assert.ok(aCalls.some((c) => c.force === true), `Expected forced refresh for th-A after A->B->A: ${JSON.stringify(calls)}`);
+});
+
+test("review #3 regressions: host.storage false/Promise(false), subscribe guard coupling, id-less custom windows & dedup-before-slice", async () => {
+  // P2-3 & P2-4: id-less custom 'other' windows with same 70% remaining + [5h, 5h, weekly] dedup before slice
+  const { t3pNormalizeLimitGroups } = await loadPhysics();
+  const now = 1_798_620_000_000;
+  const isoIn = (ms) => new Date(now + ms).toISOString();
+  const res = t3pNormalizeLimitGroups(
+    {
+      groups: [
+        {
+          id: "custom-pool",
+          driver: null,
+          name: "Custom",
+          windows: [
+            { kind: "other", label: "Plan Alpha", remainingPercent: 70, pace: "on", accounts: [{ id: "a", remainingPercent: 70, resetsAt: isoIn(3600000) }] },
+            { kind: "other", label: "Plan Beta", remainingPercent: 70, pace: "on", accounts: [{ id: "b", remainingPercent: 70, resetsAt: isoIn(7200000) }] },
+          ],
+        },
+        {
+          id: "codex-dup",
+          driver: "codex",
+          name: "Codex",
+          windows: [
+            { id: "5h:1", kind: "5h", label: "5h A", remainingPercent: 80, pace: "on", accounts: [{ id: "c1", remainingPercent: 80, resetsAt: isoIn(3600000) }] },
+            { id: "5h:2", kind: "5h", label: "5h B", remainingPercent: 75, pace: "on", accounts: [{ id: "c2", remainingPercent: 75, resetsAt: isoIn(3600000) }] },
+            { id: "weekly:1", kind: "weekly", label: "Weekly", remainingPercent: 60, pace: "on", accounts: [{ id: "c3", remainingPercent: 60, resetsAt: isoIn(86400000) }] },
+          ],
+        },
+      ],
+    },
+    null,
+    now
+  );
+  const custom = res.find((g) => g.tabLabel === "Custom");
+  assert.equal(custom.windows.length, 2, "Id-less custom windows with different labels & equal 70% must both survive");
+  const codex = res.find((g) => g.tabLabel === "Codex");
+  assert.deepEqual(Array.from(codex.windows, (w) => w.kind), ["5h", "weekly"], "Dedup must run before slicing top 2 windows");
+
+  // P2-1 & P2-2: host.storage.set returning false or Promise.resolve(false) preserves wallpaper override; subscribe enforces guard<->autoCompact
+  const physCode = await fs.readFile(path.join(ROOT, "physics.js"), "utf8");
+  const webCode = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
+  const runCase = async (setReturn) => {
+    const noop = () => {};
+    const subs = new Map();
+    const localStore = new Map();
+    let captured = null;
+    const host = {
+      React: { useState: (v) => [typeof v === "function" ? v() : v, noop], useEffect: noop, useMemo: (f) => f(), useRef: (v) => ({ current: v }), useCallback: (f) => f },
+      h: (type, props, ...children) => ({ type, props, children }),
+      storage: {
+        get: (k, fb) => (k === "wallpaperData" ? "data:image/png;base64,OLD=" : fb),
+        set: () => setReturn,
+        subscribe: (k, cb) => { subs.set(k, cb); return noop; },
+      },
+      register: noop,
+      commands: { register: noop },
+      settings: (fn) => { captured = fn({ inDock: false }); },
+      lang: () => "zh",
+      useLang: () => "zh",
+      onDispose: noop,
+    };
+    const ctx = vm.createContext({
+      host,
+      localStorage: {
+        getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
+        setItem: (k, v) => { localStore.set(k, String(v)); },
+        removeItem: (k) => { localStore.delete(k); },
+      },
+      console,
+      Math, Number, String, Array, Object, Boolean, RegExp, Float32Array, Date, Map, Set, JSON, Promise, Error,
+      setTimeout, clearTimeout,
+      window: { addEventListener: noop, removeEventListener: noop, setTimeout, clearTimeout, dispatchEvent: noop },
+      document: { documentElement: { classList: { contains: () => false }, getAttribute: () => null } },
+      T3PSettingsView: (p) => ({ props: p }),
+      T3PIcon: () => null,
+      T3PVialCanvas: () => null,
+      T3PContextGuardBanner: () => null,
+      T3PVialToolbarWidget: () => null,
+      T3PVialPopovers: () => null,
+    });
+    vm.runInContext(`${physCode}\n${webCode}`, ctx);
+    const r = captured.props.actions.setWallpaperData("");
+    await new Promise((res2) => setTimeout(res2, 20));
+    subs.get("guardThreshold")("off");
+    const afterOff = captured.props.useStore().autoCompact;
+    subs.get("autoCompact")(true);
+    const afterOnWhileOff = captured.props.useStore().autoCompact;
+    return { override: localStore.get("t3p:wallpaperOverride"), persisted: r.persisted, afterOff, afterOnWhileOff };
+  };
+  const syncFalse = await runCase(false);
+  assert.equal(syncFalse.override, "cleared", "Sync false must preserve cleared override");
+  assert.equal(syncFalse.afterOff, false, "Subscribe guardThreshold=off must force autoCompact=false");
+  assert.equal(syncFalse.afterOnWhileOff, false, "Subscribe autoCompact=true while guardThreshold=off must stay false");
+  const asyncFalse = await runCase(Promise.resolve(false));
+  assert.equal(asyncFalse.override, "cleared", "Async Promise.resolve(false) must preserve cleared override");
+});
+
+test("review #4 regressions: pro-max substring other windows get unique ids & async wallpaper persistence stays honest", async () => {
+  const { t3pNormalizeLimitGroups } = await loadPhysics();
+  const now = 1_798_620_000_000;
+  const isoIn = (ms) => new Date(now + ms).toISOString();
+  const norm = t3pNormalizeLimitGroups(
+    {
+      groups: [
+        {
+          id: "custom-pm",
+          driver: null,
+          name: "Custom",
+          windows: [
+            { id: "pro-max", kind: "other", label: "Pro", remainingPercent: 80, pace: "on", accounts: [{ id: "p", remainingPercent: 80, resetsAt: isoIn(3600000) }] },
+            { id: "pro-max", kind: "other", label: "Max", remainingPercent: 40, pace: "on", accounts: [{ id: "m", remainingPercent: 40, resetsAt: isoIn(7200000) }] },
+          ],
+        },
+      ],
+    },
+    null,
+    now
+  );
+  assert.equal(norm[0].windows.length, 2, "pro-max windows labeled Pro and Max must both survive");
+  assert.notEqual(norm[0].windows[0].id, norm[0].windows[1].id, "Duplicate window ids must be disambiguated for React keys");
+
+  const physCode = await fs.readFile(path.join(ROOT, "physics.js"), "utf8");
+  const webCode = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
+  const noop = () => {};
+  let captured = null;
+  const host = {
+    React: { useState: (v) => [typeof v === "function" ? v() : v, noop], useEffect: noop, useMemo: (f) => f(), useRef: (v) => ({ current: v }), useCallback: (f) => f },
+    h: (type, props, ...children) => ({ type, props, children }),
+    storage: {
+      get: (k, fb) => fb,
+      set: () => Promise.resolve(false),
+      subscribe: () => noop,
+    },
+    register: noop,
+    commands: { register: noop },
+    settings: (fn) => { captured = fn({ inDock: false }); },
+    lang: () => "zh",
+    useLang: () => "zh",
+    onDispose: noop,
+  };
+  const ctx = vm.createContext({
+    host,
+    localStorage: undefined,
+    console,
+    Math, Number, String, Array, Object, Boolean, RegExp, Float32Array, Date, Map, Set, JSON, Promise, Error,
+    setTimeout, clearTimeout,
+    window: { addEventListener: noop, removeEventListener: noop, setTimeout, clearTimeout, dispatchEvent: noop },
+    document: { documentElement: { classList: { contains: () => false }, getAttribute: () => null } },
+    T3PSettingsView: (p) => ({ props: p }),
+    T3PIcon: () => null,
+    T3PVialCanvas: () => null,
+    T3PContextGuardBanner: () => null,
+    T3PVialToolbarWidget: () => null,
+    T3PVialPopovers: () => null,
+  });
+  vm.runInContext(`${physCode}\n${webCode}`, ctx);
+  const res = captured.props.actions.setWallpaperData("data:image/png;base64,AAAA");
+  assert.equal(res.persisted, null, "Pending async host write without localStorage must not return persisted:true prematurely");
+  assert.equal(await res.promise, false, "Promise.resolve(false) must resolve persistence promise to false");
+});
+
+test("review #5 regression: superseded async wallpaper writes suppress stale toasts in web.js and settings.js", async () => {
+  const physCode = await fs.readFile(path.join(ROOT, "physics.js"), "utf8");
+  const webCode = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
+  const settingsCode = await fs.readFile(path.join(ROOT, "settings.js"), "utf8");
+
+  // Subtest A: web.js suppresses stale failure toast & resolves superseded promise to false
+  const deferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
+  const d1 = deferred();
+  const d2 = deferred();
+  let callIdx = 0;
+  let captured = null;
+  const noop = () => {};
+  const webHost = {
+    React: { useState: (v) => [typeof v === "function" ? v() : v, noop], useEffect: noop, useMemo: (f) => f(), useRef: (v) => ({ current: v }), useCallback: (f) => f },
+    h: (type, props, ...children) => ({ type, props, children }),
+    storage: {
+      get: (k, fb) => fb,
+      set: (k) => {
+        if (k === "wallpaperData") {
+          callIdx += 1;
+          return callIdx === 1 ? d1.promise : d2.promise;
+        }
+        return true;
+      },
+      subscribe: () => noop,
+    },
+    register: noop,
+    commands: { register: noop },
+    settings: (fn) => { captured = fn({ inDock: false }); },
+    lang: () => "zh",
+    useLang: () => "zh",
+    onDispose: noop,
+  };
+  const webCtx = vm.createContext({
+    host: webHost,
+    localStorage: undefined,
+    console,
+    Math, Number, String, Array, Object, Boolean, RegExp, Float32Array, Date, Map, Set, JSON, Promise, Error,
+    setTimeout, clearTimeout,
+    window: { addEventListener: noop, removeEventListener: noop, setTimeout, clearTimeout, dispatchEvent: noop },
+    document: { documentElement: { classList: { contains: () => false }, getAttribute: () => null } },
+    T3PSettingsView: (p) => ({ props: p }),
+    T3PIcon: () => null,
+    T3PVialCanvas: () => null,
+    T3PContextGuardBanner: () => null,
+    T3PVialToolbarWidget: () => null,
+    T3PVialPopovers: () => null,
+  });
+  vm.runInContext(`${physCode}\n${webCode}`, webCtx);
+  const r1 = captured.props.actions.setWallpaperData("data:image/png;base64,AAA=");
+  const r2 = captured.props.actions.setWallpaperData("");
+  d2.resolve(true);
+  assert.equal(await r2.promise, true);
+  d1.resolve(false);
+  assert.equal(await r1.promise, false, "Superseded async wallpaper write must resolve false");
+  assert.equal(captured.props.state.wallpaperData, "");
+  assert.equal(captured.props.state.toast, null, "Superseded async wallpaper write must not show stale failure toast");
+
+  // Subtest B: settings.js suppresses stale upload success toast after immediate Clear
+  const toasts = [];
+  const pPick = deferred();
+  const pClear = deferred();
+  let setCall = 0;
+  class FakeFileReader {
+    readAsDataURL() {
+      this.result = "data:image/png;base64,NEW=";
+      if (this.onload) this.onload();
+    }
+  }
+  class FakeImage {
+    constructor() {
+      this.naturalWidth = 4;
+      this.naturalHeight = 4;
+      this._src = "";
+    }
+    set src(v) {
+      this._src = v;
+      if (this.onload) this.onload();
+    }
+    get src() { return this._src; }
+  }
+  const refs = [];
+  let refIdx = 0;
+  const settingsHost = {
+    React: {
+      useState: (v) => [typeof v === "function" ? v() : v, noop],
+      useEffect: noop,
+      useMemo: (f) => f(),
+      useRef: (v) => {
+        if (!refs[refIdx]) refs[refIdx] = { current: v };
+        return refs[refIdx++];
+      },
+      useCallback: (f) => f,
+    },
+    h: (type, props, ...children) => ({ type, props, children }),
+    lang: () => "zh",
+    useLang: () => "zh",
+    server: { call: () => Promise.resolve({ ok: true }) },
+  };
+  const settingsCtx = vm.createContext({
+    host: settingsHost,
+    FileReader: FakeFileReader,
+    Image: FakeImage,
+    console,
+    Math, Number, String, Array, Object, Boolean, RegExp, Float32Array, Date, Map, Set, JSON, Promise, Error,
+    setTimeout, clearTimeout,
+    window: { addEventListener: noop, removeEventListener: noop, setTimeout, clearTimeout, requestAnimationFrame: () => 0, cancelAnimationFrame: noop, matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }) },
+    document: { documentElement: { classList: { contains: () => false }, getAttribute: () => null }, querySelector: () => null },
+    T3PIcon: () => null,
+    T3PVialCanvas: () => null,
+    t3pCopyText: noop,
+    t3pUseDarkMode: () => false,
+  });
+  vm.runInContext(`${physCode}\n${settingsCode}`, settingsCtx);
+
+  const findEl = (node, pred) => {
+    if (!node || typeof node !== "object") return null;
+    if (pred(node)) return node;
+    const ch = Array.isArray(node.children) ? node.children : [];
+    for (const c of ch) {
+      if (Array.isArray(c)) {
+        for (const sub of c) {
+          const hit = findEl(sub, pred);
+          if (hit) return hit;
+        }
+      } else {
+        const hit = findEl(c, pred);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  const defaults = {
+    DEFAULT_CFG: {
+      canvasBackdrop: "paper", backdropIntensity: "standard", wallpaperScrim: 80,
+      vialStyle: "tube", accentTone: "auto", rimMode: "ridge", rimIntensity: "standard",
+      prismBorders: true, vialSensitivity: "normal", toolbarTelemetry: true,
+      telemetryMode: "avg", speedCardEnabled: false, popCardMode: "vial",
+      showQuotaRow: true, guardThreshold: "85", autoCompact: true,
+      draftAutoSave: true, draftBadge: true, lowQuotaRimBreath: false,
+      dockMode: "dock", showQuickSnipBtn: false,
+    },
+    DEFAULT_METRICS: ["tps", "ttft", "cache"],
+    DEFAULT_MODULES: {
+      effortSlider: true, caret: true, feather: true, focusGuard: true,
+      selbar: true, codefold: true, turnbar: true, snippets: true, threads: true, radar: true,
+      vial: true, rim: true, guard: true,
+    },
+    SCENE_PRESETS: {},
+  };
+  const snap = {
+    ...defaults.DEFAULT_CFG,
+    canvasBackdrop: "wallpaper",
+    wallpaperData: "data:image/png;base64,OLD=",
+    toolbarMetrics: ["tps", "ttft", "cache"],
+    hiddenQuotaGroups: [],
+    popoverSections: [],
+    modules: { ...defaults.DEFAULT_MODULES },
+    active: { driver: "codex", model: "gpt-6.3-astra" },
+    rendererMode: "2d",
+    settingsFocus: null,
+  };
+  const view = settingsCtx.T3PSettingsView({
+    host: settingsHost,
+    inDock: false,
+    useStore: () => snap,
+    state: snap,
+    makeTr: () => (zh) => zh,
+    shortcutLabel: "Ctrl+Shift+P",
+    defaults,
+    actions: {
+      sameList: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+      showToast: (msg) => toasts.push(msg),
+      setWallpaperData: () => {
+        setCall += 1;
+        return setCall === 1
+          ? { ok: true, persisted: null, promise: pPick.promise }
+          : { ok: true, persisted: null, promise: pClear.promise };
+      },
+      setCanvasBackdrop: noop,
+    },
+  });
+  const fileInput = findEl(view, (n) => n.props && n.props["data-t3p-set-wallpaper-file"] === "1");
+  const clearBtn = findEl(view, (n) => n.props && n.props["data-t3p-set-wallpaper-clear"] === "1");
+  assert.ok(fileInput && clearBtn, "Wallpaper file input and clear button must render");
+
+  fileInput.props.onChange({ target: { files: [{ type: "image/png", size: 128 }], value: "fakepath" } });
+  clearBtn.props.onClick();
+  pClear.resolve(true);
+  await Promise.resolve();
+  await Promise.resolve();
+  pPick.resolve(true);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(toasts, ["已清除本地壁纸"], `Stale upload toast must be suppressed: ${JSON.stringify(toasts)}`);
 });

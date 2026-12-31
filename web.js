@@ -1,5 +1,5 @@
-// T3 Prism v0.14.0 — Unified dual-entry control center: carrier-matched brand palettes,
-// Starlight Energy effort slider, modular settings/effort views, 0fps ambient prism rim & 5-thread Draft Vault (MIT).
+// T3 Prism v0.15.0 — Scheme-A flat-bottom crystal cup, atmospheric canvas backdrops, top-pill dock,
+// global Hit Rate terminology, refactored 4-group Settings, English Starlight Effort Slider & 5-thread Vault (MIT).
 // 100% independent from quota panels: separate ID, storage, styles, and zero quota/billing code.
 
 (function initT3Prism(host) {
@@ -25,14 +25,18 @@
   const OLD_DEFAULT_METRICS_V011 = ["speed", "ttft", "cache", "context"];
   const ALLOWED_METRICS = ["speed", "ttft", "cache", "rem", "tokens", "context"];
   const SCENE_PRESETS = {
-    ultra: { rimIntensity: "vivid", rimMode: "prism", vialSensitivity: "normal", prismBorders: true, toolbarTelemetry: true },
-    focus: { rimIntensity: "soft", rimMode: "silver", vialSensitivity: "soft", prismBorders: false, toolbarTelemetry: true },
-    eco: { rimIntensity: "soft", rimMode: "off", vialSensitivity: "static", prismBorders: false, toolbarTelemetry: true },
+    ultra: { rimIntensity: "vivid", rimMode: "ridge", vialSensitivity: "normal", prismBorders: true, toolbarTelemetry: true, backdropIntensity: "vivid" },
+    focus: { rimIntensity: "soft", rimMode: "silver", vialSensitivity: "soft", prismBorders: false, toolbarTelemetry: true, backdropIntensity: "soft" },
+    eco: { rimIntensity: "soft", rimMode: "off", vialSensitivity: "static", prismBorders: false, toolbarTelemetry: true, backdropIntensity: "soft" },
   };
   const DEFAULT_CFG = {
+    canvasBackdrop: "paper",
+    backdropIntensity: "standard",
+    wallpaperScrim: 80,
+    wallpaperData: "",
     vialStyle: "tube",
     accentTone: "auto",
-    rimMode: "prism",
+    rimMode: "ridge",
     rimIntensity: "standard",
     prismBorders: true,
     vialSensitivity: "normal",
@@ -60,6 +64,10 @@
 
   const STORAGE_KEYS = {
     modules: "modules",
+    canvasBackdrop: "canvasBackdrop",
+    backdropIntensity: "backdropIntensity",
+    wallpaperScrim: "wallpaperScrim",
+    wallpaperData: "wallpaperData",
     prismBorders: "prismBorders",
     showQuickSnipBtn: "showQuickSnipBtn",
     draftAutoSave: "draftAutoSave",
@@ -95,9 +103,21 @@
   const makeTr = (lang) => (zh, en) => (lang === "en" ? en : zh);
 
   const normStyle = (v) => (v === "capsule" ? "capsule" : v === "ring" ? "ring" : "tube");
+  const normBackdrop = (v) =>
+    ["paper", "aurora", "grid", "native", "wallpaper"].includes(v) ? v : "paper";
+  const normBgIntensity = (v) => (["soft", "standard", "vivid"].includes(v) ? v : "standard");
+  const normScrim = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.round(t3pClamp(n, 40, 95)) : 80;
+  };
+  const SAFE_WP_RE = /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/;
+  const normWallpaper = (v) => {
+    const s = typeof v === "string" ? v.trim() : "";
+    return s && s.length <= 1_400_000 && SAFE_WP_RE.test(s) ? s : "";
+  };
   const normTone = (v) =>
     ["auto", "cobalt", "platinum", "amber", "indigo", "iris", "mono"].includes(v) ? v : "auto";
-  const normRimMode = (v) => (v === "silver" ? "silver" : v === "off" ? "off" : "prism");
+  const normRimMode = (v) => (v === "silver" ? "silver" : v === "off" ? "off" : "ridge");
   const normRim = (v) => (["soft", "standard", "vivid"].includes(v) ? v : "standard");
   const normGuardThreshold = (v) =>
     v === "off" || v === false ? "off" : ["75", "80", "85", "90"].includes(String(v)) ? String(v) : "85";
@@ -256,11 +276,39 @@
     toolbarMetrics: normMetrics(safeGet(STORAGE_KEYS.toolbarMetrics, DEFAULT_METRICS)),
     telemetryMode: normTelemetryMode(safeGet(STORAGE_KEYS.telemetryMode, "avg")),
     speedCardEnabled: safeGet(STORAGE_KEYS.speedCardEnabled, false) === true,
+    canvasBackdrop: normBackdrop(safeGet(STORAGE_KEYS.canvasBackdrop, "paper")),
+    backdropIntensity: normBgIntensity(safeGet(STORAGE_KEYS.backdropIntensity, "standard")),
+    wallpaperScrim: normScrim(safeGet(STORAGE_KEYS.wallpaperScrim, 80)),
+    wallpaperData: (() => {
+      let wpOverride = "";
+      try {
+        wpOverride = typeof localStorage !== "undefined" ? localStorage.getItem("t3p:wallpaperOverride") || "" : "";
+      } catch {}
+      if (wpOverride === "cleared") return "";
+      if (wpOverride === "local") {
+        try {
+          const localVal = typeof localStorage !== "undefined" ? localStorage.getItem("t3p:wallpaperData") || "" : "";
+          if (localVal) return normWallpaper(localVal);
+        } catch {}
+      }
+      return normWallpaper(
+        safeGet(STORAGE_KEYS.wallpaperData, "") ||
+          (() => {
+            try {
+              return typeof localStorage !== "undefined" ? localStorage.getItem("t3p:wallpaperData") || "" : "";
+            } catch {
+              return "";
+            }
+          })()
+      );
+    })(),
     accentTone: normTone(safeGet(STORAGE_KEYS.accentTone, "auto")),
-    rimMode: normRimMode(safeGet(STORAGE_KEYS.rimMode, "prism")),
+    rimMode: normRimMode(safeGet(STORAGE_KEYS.rimMode, "ridge")),
     rimIntensity: normRim(safeGet(STORAGE_KEYS.rimIntensity, "standard")),
     guardThreshold: normGuardThreshold(safeGet(STORAGE_KEYS.guardThreshold, "85")),
-    autoCompact: safeGet(STORAGE_KEYS.autoCompact, true) !== false,
+    autoCompact:
+      normGuardThreshold(safeGet(STORAGE_KEYS.guardThreshold, "85")) !== "off" &&
+      safeGet(STORAGE_KEYS.autoCompact, true) !== false,
     showQuotaRow: safeGet(STORAGE_KEYS.showQuotaRow, true) !== false,
     hiddenQuotaGroups: normHiddenPools(safeGet(STORAGE_KEYS.hiddenQuotaGroups, [])),
     popoverSections: normSections(safeGet(STORAGE_KEYS.popoverSections, DEFAULT_SECTIONS)),
@@ -317,9 +365,37 @@
         safeSet(STORAGE_KEYS.showQuotaRow, true);
       }
     }
+    if (!safeGet("v015ModulesUnified", false)) {
+      safeSet("v015ModulesUnified", true);
+      if (savedModules && typeof savedModules === "object") {
+        let modChanged = false;
+        if (savedModules.rim === false) {
+          state.rimMode = "off";
+          state.modules.rim = true;
+          safeSet(STORAGE_KEYS.rimMode, "off");
+          modChanged = true;
+        }
+        if (savedModules.guard === false) {
+          state.guardThreshold = "off";
+          state.autoCompact = false;
+          state.modules.guard = true;
+          safeSet(STORAGE_KEYS.guardThreshold, "off");
+          safeSet(STORAGE_KEYS.autoCompact, false);
+          modChanged = true;
+        }
+        if (savedModules.vial === false) {
+          state.toolbarTelemetry = false;
+          state.modules.vial = true;
+          safeSet(STORAGE_KEYS.toolbarTelemetry, false);
+          modChanged = true;
+        }
+        if (modChanged) safeSet(STORAGE_KEYS.modules, state.modules);
+      }
+    }
   }
 
   let toastTimer = 0;
+  let wallpaperLocalFallback = false;
   let lastThreadKey = null;
   let lastDraftSeen = "";
   let lastDraftThreadKey = null;
@@ -330,8 +406,12 @@
   let speedPersistTimer = 0;
   let telemetryRetryTimer = 0;
   const telemetryInFlightByThread = Object.create(null);
+  const pendingTelemetryRefreshByThread = Object.create(null);
+  let telemetryTurnSeq = 0;
+  const staleTelemetrySeqByThread = Object.create(null);
   const lastTelemetryFetchAtByThread = Object.create(null);
   const TELEMETRY_COOLDOWN_MS = 3000;
+  const TELEMETRY_FORCE_COOLDOWN_MS = 500;
   let lastFetchedThreadKey = null;
   let lastWorkingByThread = {};
   let disposed = false;
@@ -371,23 +451,74 @@
     }, 600);
   };
 
-  const fetchThreadTelemetry = (threadKey, threadId, retryIfStale = false) => {
+  const fetchThreadTelemetry = (threadKey, threadId, optsOrRetry = false) => {
     if (disposed || !threadKey || !threadId || typeof host.server?.call !== "function") return;
-    if (telemetryInFlightByThread[threadKey]) return;
+    const opts =
+      optsOrRetry && typeof optsOrRetry === "object"
+        ? optsOrRetry
+        : { retryIfStale: Boolean(optsOrRetry), force: Boolean(optsOrRetry), retryAttempt: 0 };
+    const retryIfStale = Boolean(opts.retryIfStale);
+    const force = Boolean(opts.force);
+    const retryAttempt = Number.isFinite(opts.retryAttempt) ? opts.retryAttempt : 0;
+    if (telemetryInFlightByThread[threadKey]) {
+      if (force || retryIfStale) {
+        pendingTelemetryRefreshByThread[threadKey] = { threadId, retryIfStale: retryIfStale || Boolean(pendingTelemetryRefreshByThread[threadKey]?.retryIfStale), force: true };
+      }
+      return;
+    }
     const nowMs = Date.now();
-    const minGap = retryIfStale ? 750 : TELEMETRY_COOLDOWN_MS;
+    const minGap = force ? TELEMETRY_FORCE_COOLDOWN_MS : TELEMETRY_COOLDOWN_MS;
     if (lastTelemetryFetchAtByThread[threadKey] && nowMs - lastTelemetryFetchAtByThread[threadKey] < minGap) {
+      if (force && state.active?.threadKey === threadKey) {
+        const waitMs = Math.max(80, minGap - (nowMs - lastTelemetryFetchAtByThread[threadKey]) + 20);
+        if (telemetryRetryTimer) window.clearTimeout(telemetryRetryTimer);
+        telemetryRetryTimer = window.setTimeout(() => {
+          telemetryRetryTimer = 0;
+          if (!disposed && state.active?.threadKey === threadKey) {
+            fetchThreadTelemetry(threadKey, threadId, { retryIfStale, force: true, retryAttempt });
+          }
+        }, waitMs);
+      }
       return;
     }
     telemetryInFlightByThread[threadKey] = true;
     lastTelemetryFetchAtByThread[threadKey] = nowMs;
     const prevOrdinal = state.telemetryByThread[threadKey]?.latestOrdinal || 0;
+    const reqTurnSeq = staleTelemetrySeqByThread[threadKey] || 0;
+    const drainQueued = () => {
+      const queued = pendingTelemetryRefreshByThread[threadKey];
+      if (!queued) return false;
+      delete pendingTelemetryRefreshByThread[threadKey];
+      if (!disposed && state.active?.threadKey === threadKey) {
+        if (telemetryRetryTimer) window.clearTimeout(telemetryRetryTimer);
+        telemetryRetryTimer = window.setTimeout(() => {
+          telemetryRetryTimer = 0;
+          if (!disposed && state.active?.threadKey === threadKey) {
+            fetchThreadTelemetry(threadKey, queued.threadId, { retryIfStale: queued.retryIfStale, force: true, retryAttempt: 0 });
+          }
+        }, 60);
+      }
+      return true;
+    };
     Promise.resolve()
-      .then(() => host.server.call("thread-telemetry", { threadId }))
+      .then(() => host.server.call("thread-telemetry", { threadId, force }))
       .then((res) => {
         delete telemetryInFlightByThread[threadKey];
-        if (disposed || !res || !res.ok) return;
+        if (disposed || !res || !res.ok) {
+          drainQueued();
+          return;
+        }
         const summary = res.summary || null;
+        if (
+          force &&
+          reqTurnSeq > 0 &&
+          staleTelemetrySeqByThread[threadKey] === reqTurnSeq &&
+          !pendingTelemetryRefreshByThread[threadKey] &&
+          ((!res.stale && summary && summary.latestOrdinal > prevOrdinal) ||
+            (retryIfStale && retryAttempt >= 2 && !res.stale && state.active?.threadKey === threadKey))
+        ) {
+          delete staleTelemetrySeqByThread[threadKey];
+        }
         state.telemetryByThread = { ...state.telemetryByThread, [threadKey]: summary };
         if (Array.isArray(res.historyPoints) && res.historyPoints.length > 0) {
           const merged =
@@ -405,23 +536,27 @@
           persistSpeedCache();
         }
         emit();
+        if (drainQueued()) return;
         if (
           retryIfStale &&
+          retryAttempt < 2 &&
           summary &&
           summary.latestOrdinal === prevOrdinal &&
           state.active?.threadKey === threadKey
         ) {
+          const delayMs = retryAttempt === 0 ? 750 : 1500;
           if (telemetryRetryTimer) window.clearTimeout(telemetryRetryTimer);
           telemetryRetryTimer = window.setTimeout(() => {
             telemetryRetryTimer = 0;
             if (!disposed && state.active?.threadKey === threadKey) {
-              fetchThreadTelemetry(threadKey, threadId, false);
+              fetchThreadTelemetry(threadKey, threadId, { retryIfStale: true, force: true, retryAttempt: retryAttempt + 1 });
             }
-          }, 750);
+          }, delayMs);
         }
       })
       .catch(() => {
         delete telemetryInFlightByThread[threadKey];
+        drainQueued();
       });
   };
 
@@ -616,7 +751,7 @@
     if (!nextVal && !(opts && opts.silent)) {
       const tr = makeTr(typeof host.lang === "function" ? host.lang() : "zh");
       const labels = {
-        vial: tr("流体上下文瓶", "Context Vial"),
+        vial: tr("流体晶柱杯", "Crystal Cup"),
         rim: tr("输入框棱镜光边", "Composer Prism Rim"),
         guard: tr("上下文预警条", "Guard Banner"),
         caret: tr("丝滑惯性光标", "Smooth Caret"),
@@ -920,8 +1055,13 @@
   const setDraftBadge = (on) => { state.draftBadge = Boolean(on); safeSet(STORAGE_KEYS.draftBadge, state.draftBadge); emit(); };
   const setLowQuotaRimBreath = (on) => { state.lowQuotaRimBreath = Boolean(on); safeSet(STORAGE_KEYS.lowQuotaRimBreath, state.lowQuotaRimBreath); emit(); };
   const setVialSensitivity = (val) => { if (["normal", "soft", "static"].includes(val)) { state.vialSensitivity = val; safeSet(STORAGE_KEYS.vialSensitivity, val); emit(); } };
-  const setVialStyle = (val) => { const next = normStyle(val); if (state.vialStyle !== next) { state.vialStyle = next; safeSet(STORAGE_KEYS.vialStyle, next); emit(); } };
-  const setToolbarTelemetry = (on) => { state.toolbarTelemetry = Boolean(on); safeSet(STORAGE_KEYS.toolbarTelemetry, state.toolbarTelemetry); emit(); };
+  const ensureModuleOn = (key) => {
+    if (!state.modules || state.modules[key] === true) return;
+    state.modules = { ...state.modules, [key]: true };
+    safeSet(STORAGE_KEYS.modules, state.modules);
+  };
+  const setVialStyle = (val) => { const next = normStyle(val); ensureModuleOn("vial"); if (state.vialStyle !== next) { state.vialStyle = next; safeSet(STORAGE_KEYS.vialStyle, next); } emit(); };
+  const setToolbarTelemetry = (on) => { state.toolbarTelemetry = Boolean(on); if (state.toolbarTelemetry) ensureModuleOn("vial"); safeSet(STORAGE_KEYS.toolbarTelemetry, state.toolbarTelemetry); emit(); };
   const setToolbarMetrics = (next) => { const list = normMetrics(next); state.toolbarMetrics = list; safeSet(STORAGE_KEYS.toolbarMetrics, list); emit(); };
   const setTelemetryMode = (val) => {
     const next = normTelemetryMode(val);
@@ -944,11 +1084,30 @@
   };
   const setSpeedCardEnabled = (on) => { state.speedCardEnabled = Boolean(on); safeSet(STORAGE_KEYS.speedCardEnabled, state.speedCardEnabled); emit(); };
   const setAccentTone = (val) => { const next = normTone(val); if (state.accentTone !== next) { state.accentTone = next; safeSet(STORAGE_KEYS.accentTone, next); emit(); } };
-  const setRimMode = (val) => { const next = normRimMode(val); if (state.rimMode !== next) { state.rimMode = next; safeSet(STORAGE_KEYS.rimMode, next); emit(); } };
+  const setRimMode = (val) => { const next = normRimMode(val); if (next !== "off") ensureModuleOn("rim"); if (state.rimMode !== next) { state.rimMode = next; safeSet(STORAGE_KEYS.rimMode, next); } emit(); };
   const setRimIntensity = (val) => { const next = normRim(val); if (state.rimIntensity !== next) { state.rimIntensity = next; safeSet(STORAGE_KEYS.rimIntensity, next); emit(); } };
-  const setGuardThreshold = (val) => { const next = normGuardThreshold(val); if (state.guardThreshold !== next) { state.guardThreshold = next; safeSet(STORAGE_KEYS.guardThreshold, next); emit(); } };
+  const setGuardThreshold = (val) => {
+    const next = normGuardThreshold(val);
+    if (next !== "off") ensureModuleOn("guard");
+    if (state.guardThreshold !== next) {
+      state.guardThreshold = next;
+      safeSet(STORAGE_KEYS.guardThreshold, next);
+    }
+    if (next === "off" && state.autoCompact) {
+      state.autoCompact = false;
+      safeSet(STORAGE_KEYS.autoCompact, false);
+    }
+    emit();
+  };
   const setAutoCompact = (on) => {
     const next = Boolean(on);
+    if (next) {
+      ensureModuleOn("guard");
+      if (state.guardThreshold === "off") {
+        state.guardThreshold = "85";
+        safeSet(STORAGE_KEYS.guardThreshold, "85");
+      }
+    }
     state.autoCompact = next;
     safeSet(STORAGE_KEYS.autoCompact, next);
     emit();
@@ -962,14 +1121,128 @@
       emit();
     }
   };
+  const setCanvasBackdrop = (val) => {
+    const next = normBackdrop(val);
+    if (state.canvasBackdrop !== next) {
+      state.canvasBackdrop = next;
+      safeSet(STORAGE_KEYS.canvasBackdrop, next);
+      emit();
+    }
+  };
+  const setBackdropIntensity = (val) => {
+    const next = normBgIntensity(val);
+    if (state.backdropIntensity !== next) {
+      state.backdropIntensity = next;
+      safeSet(STORAGE_KEYS.backdropIntensity, next);
+      emit();
+    }
+  };
+  const setWallpaperScrim = (val) => {
+    const next = normScrim(val);
+    if (state.wallpaperScrim !== next) {
+      state.wallpaperScrim = next;
+      safeSet(STORAGE_KEYS.wallpaperScrim, next);
+      emit();
+    }
+  };
+  let wallpaperOpSeq = 0;
+  const setWallpaperData = (val) => {
+    const opSeq = ++wallpaperOpSeq;
+    const next = normWallpaper(val);
+    state.wallpaperData = next;
+    let localOk = false;
+    try {
+      if (typeof localStorage !== "undefined") {
+        if (next) {
+          localStorage.setItem("t3p:wallpaperData", next);
+          localStorage.setItem("t3p:wallpaperOverride", "local");
+        } else {
+          localStorage.removeItem("t3p:wallpaperData");
+          localStorage.setItem("t3p:wallpaperOverride", "cleared");
+        }
+        localOk = true;
+      }
+    } catch {}
+    let hostSyncOk = false;
+    let hostPromise = null;
+    const onHostOk = () => {
+      if (disposed || opSeq !== wallpaperOpSeq || state.wallpaperData !== next) return;
+      wallpaperLocalFallback = false;
+      try {
+        if (typeof localStorage !== "undefined") localStorage.removeItem("t3p:wallpaperOverride");
+      } catch {}
+    };
+    const onHostFail = () => {
+      if (disposed || opSeq !== wallpaperOpSeq) return;
+      if (localOk) {
+        wallpaperLocalFallback = true;
+      } else {
+        const tr = makeTr(typeof host.lang === "function" ? host.lang() : "zh");
+        showToast(
+          next
+            ? tr("壁纸保存失败（存储空间不足），重载后可能丢失", "Wallpaper could not be saved (storage full)")
+            : tr("壁纸清除未能持久化，重载后可能恢复", "Wallpaper clear could not be persisted")
+        );
+      }
+    };
+    try {
+      if (host.storage && typeof host.storage.set === "function") {
+        const res = host.storage.set(STORAGE_KEYS.wallpaperData, next);
+        if (res && typeof res.then === "function") {
+          hostPromise = res.then(
+            (okVal) => {
+              if (disposed || opSeq !== wallpaperOpSeq) return false;
+              if (okVal === false) {
+                onHostFail();
+                return false;
+              }
+              onHostOk();
+              return true;
+            },
+            () => {
+              if (disposed || opSeq !== wallpaperOpSeq) return false;
+              onHostFail();
+              return false;
+            }
+          );
+        } else if (res === false) {
+          hostSyncOk = false;
+          onHostFail();
+        } else {
+          hostSyncOk = true;
+          onHostOk();
+        }
+      }
+    } catch {
+      hostSyncOk = false;
+      if (localOk) wallpaperLocalFallback = true;
+    }
+    const persisted = localOk ? true : hostPromise ? null : hostSyncOk;
+    if (persisted === false) {
+      const tr = makeTr(typeof host.lang === "function" ? host.lang() : "zh");
+      showToast(
+        next
+          ? tr("壁纸仅本次生效，当前环境无法持久化", "Wallpaper applied for this session only")
+          : tr("壁纸仅本次清除，当前环境无法持久化", "Wallpaper cleared for this session only")
+      );
+    }
+    emit();
+    return { ok: true, persisted, promise: hostPromise };
+  };
   const applyScenePreset = (id) => {
     const spec = SCENE_PRESETS[id];
     if (!spec) return;
     state.rimIntensity = spec.rimIntensity;
     state.rimMode = spec.rimMode;
+    if (spec.rimMode !== "off") ensureModuleOn("rim");
     state.vialSensitivity = spec.vialSensitivity;
     state.prismBorders = spec.prismBorders;
     state.toolbarTelemetry = spec.toolbarTelemetry;
+    if (spec.toolbarTelemetry) ensureModuleOn("vial");
+    if (spec.backdropIntensity) {
+      state.backdropIntensity = spec.backdropIntensity;
+      safeSet(STORAGE_KEYS.backdropIntensity, state.backdropIntensity);
+    }
     safeSet(STORAGE_KEYS.rimIntensity, state.rimIntensity);
     safeSet(STORAGE_KEYS.rimMode, state.rimMode);
     safeSet(STORAGE_KEYS.vialSensitivity, state.vialSensitivity);
@@ -990,11 +1263,12 @@
   };
   const setPopCardMode = (val) => {
     const next = normPopCardMode(val);
+    ensureModuleOn("vial");
     if (state.popCardMode !== next) {
       state.popCardMode = next;
       safeSet(STORAGE_KEYS.popCardMode, next);
-      emit();
     }
+    emit();
   };
   const setPopTrendOpen = (on) => {
     const next = Boolean(on);
@@ -1040,6 +1314,9 @@
       {
         schema: "t3-prism-config-v1",
         modules: state.modules,
+        canvasBackdrop: state.canvasBackdrop,
+        backdropIntensity: state.backdropIntensity,
+        wallpaperScrim: state.wallpaperScrim,
         prismBorders: state.prismBorders,
         showQuickSnipBtn: state.showQuickSnipBtn,
         vialStyle: state.vialStyle,
@@ -1072,55 +1349,175 @@
   const importConfigJson = (rawText) => {
     const obj = JSON.parse(String(rawText || "{}"));
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("Invalid config");
-    if (obj.modules && typeof obj.modules === "object") {
+    if (obj.schema !== undefined && obj.schema !== "t3-prism-config-v1") {
+      throw new Error("Unsupported config schema");
+    }
+    if (obj.modules !== undefined && (!obj.modules || typeof obj.modules !== "object" || Array.isArray(obj.modules))) {
+      throw new Error("Invalid modules");
+    }
+    const recognizedKeys = new Set([
+      "modules", "canvasBackdrop", "backdropIntensity", "wallpaperScrim",
+      "prismBorders", "showQuickSnipBtn", "vialStyle", "toolbarTelemetry",
+      "toolbarMetrics", "telemetryMode", "speedCardEnabled", "vialSensitivity",
+      "accentTone", "rimMode", "rimIntensity", "guardThreshold", "autoCompact",
+      "showQuotaRow", "hiddenQuotaGroups", "popoverSections", "popCardMode",
+      "popTrendOpen", "draftAutoSave", "draftBadge", "lowQuotaRimBreath",
+      "dockMode", "dockWidth", "customSnippets",
+    ]);
+    const hasRecognized = Object.keys(obj).some((k) => recognizedKeys.has(k));
+    if (obj.schema !== "t3-prism-config-v1" && !hasRecognized) {
+      throw new Error("No recognized config fields");
+    }
+    const staged = {};
+    if (typeof obj.canvasBackdrop === "string") staged.canvasBackdrop = normBackdrop(obj.canvasBackdrop);
+    if (typeof obj.backdropIntensity === "string") staged.backdropIntensity = normBgIntensity(obj.backdropIntensity);
+    if (obj.wallpaperScrim !== undefined) staged.wallpaperScrim = normScrim(obj.wallpaperScrim);
+    if (typeof obj.prismBorders === "boolean") staged.prismBorders = obj.prismBorders;
+    if (typeof obj.showQuickSnipBtn === "boolean") staged.showQuickSnipBtn = obj.showQuickSnipBtn;
+    if (typeof obj.vialStyle === "string") staged.vialStyle = normStyle(obj.vialStyle);
+    if (typeof obj.toolbarTelemetry === "boolean") staged.toolbarTelemetry = obj.toolbarTelemetry;
+    if (Array.isArray(obj.toolbarMetrics) || typeof obj.toolbarMetrics === "string") staged.toolbarMetrics = normMetrics(obj.toolbarMetrics);
+    if (typeof obj.telemetryMode === "string") staged.telemetryMode = normTelemetryMode(obj.telemetryMode);
+    if (typeof obj.speedCardEnabled === "boolean") staged.speedCardEnabled = obj.speedCardEnabled;
+    if (typeof obj.vialSensitivity === "string" && ["normal", "soft", "static"].includes(obj.vialSensitivity)) staged.vialSensitivity = obj.vialSensitivity;
+    if (typeof obj.accentTone === "string") staged.accentTone = normTone(obj.accentTone);
+    if (typeof obj.rimMode === "string") staged.rimMode = normRimMode(obj.rimMode);
+    if (typeof obj.rimIntensity === "string") staged.rimIntensity = normRim(obj.rimIntensity);
+    if (obj.guardThreshold !== undefined) staged.guardThreshold = normGuardThreshold(obj.guardThreshold);
+    if (typeof obj.autoCompact === "boolean") staged.autoCompact = obj.autoCompact;
+    if (typeof obj.showQuotaRow === "boolean") staged.showQuotaRow = obj.showQuotaRow;
+    if (Array.isArray(obj.hiddenQuotaGroups)) staged.hiddenQuotaGroups = normHiddenPools(obj.hiddenQuotaGroups);
+    if (Array.isArray(obj.popoverSections)) staged.popoverSections = normSections(obj.popoverSections);
+    if (typeof obj.popCardMode === "string") staged.popCardMode = normPopCardMode(obj.popCardMode);
+    if (typeof obj.popTrendOpen === "boolean") staged.popTrendOpen = obj.popTrendOpen;
+    if (typeof obj.draftAutoSave === "boolean") staged.draftAutoSave = obj.draftAutoSave;
+    if (typeof obj.draftBadge === "boolean") staged.draftBadge = obj.draftBadge;
+    if (typeof obj.lowQuotaRimBreath === "boolean") staged.lowQuotaRimBreath = obj.lowQuotaRimBreath;
+    if (typeof obj.dockMode === "string") staged.dockMode = normDockMode(obj.dockMode);
+    if (obj.dockWidth !== undefined) staged.dockWidth = normDockWidth(obj.dockWidth);
+    if (obj.modules !== undefined) {
       const nextMods = { ...DEFAULT_MODULES };
       for (const k of Object.keys(DEFAULT_MODULES)) {
         if (typeof obj.modules[k] === "boolean") nextMods[k] = obj.modules[k];
       }
-      state.modules = nextMods;
-      safeSet(STORAGE_KEYS.modules, nextMods);
-      syncEffortSlot();
+      // Legacy master-off flags always take precedence over accompanying v0.14 style/threshold fields.
+      if (obj.modules.rim === false) staged.rimMode = "off";
+      if (obj.modules.guard === false) {
+        staged.guardThreshold = "off";
+        staged.autoCompact = false;
+      }
+      if (obj.modules.vial === false) staged.toolbarTelemetry = false;
+      nextMods.rim = true;
+      nextMods.guard = true;
+      nextMods.vial = true;
+      staged.modules = nextMods;
     }
-    if (typeof obj.prismBorders === "boolean") setPrismBorders(obj.prismBorders);
-    if (typeof obj.showQuickSnipBtn === "boolean") setShowQuickSnipBtn(obj.showQuickSnipBtn);
-    if (typeof obj.vialStyle === "string") setVialStyle(obj.vialStyle);
-    if (typeof obj.toolbarTelemetry === "boolean") setToolbarTelemetry(obj.toolbarTelemetry);
-    if (Array.isArray(obj.toolbarMetrics) || typeof obj.toolbarMetrics === "string") setToolbarMetrics(obj.toolbarMetrics);
-    if (typeof obj.telemetryMode === "string") setTelemetryMode(obj.telemetryMode);
-    if (typeof obj.speedCardEnabled === "boolean") setSpeedCardEnabled(obj.speedCardEnabled);
-    if (typeof obj.vialSensitivity === "string") setVialSensitivity(obj.vialSensitivity);
-    if (typeof obj.accentTone === "string") setAccentTone(obj.accentTone);
-    if (typeof obj.rimMode === "string") setRimMode(obj.rimMode);
-    if (typeof obj.rimIntensity === "string") setRimIntensity(obj.rimIntensity);
-    if (obj.guardThreshold !== undefined) setGuardThreshold(obj.guardThreshold);
-    if (typeof obj.autoCompact === "boolean") setAutoCompact(obj.autoCompact);
-    if (typeof obj.showQuotaRow === "boolean") setShowQuotaRow(obj.showQuotaRow);
-    if (Array.isArray(obj.hiddenQuotaGroups)) setHiddenQuotaGroups(obj.hiddenQuotaGroups);
-    if (Array.isArray(obj.popoverSections)) setPopoverSections(obj.popoverSections);
-    if (typeof obj.popCardMode === "string") setPopCardMode(obj.popCardMode);
-    if (typeof obj.popTrendOpen === "boolean") setPopTrendOpen(obj.popTrendOpen);
-    if (typeof obj.draftAutoSave === "boolean") setDraftAutoSave(obj.draftAutoSave);
-    if (typeof obj.draftBadge === "boolean") setDraftBadge(obj.draftBadge);
-    if (typeof obj.lowQuotaRimBreath === "boolean") setLowQuotaRimBreath(obj.lowQuotaRimBreath);
-    if (typeof obj.dockMode === "string") setDockMode(obj.dockMode);
-    if (obj.dockWidth !== undefined) setDockWidth(obj.dockWidth);
+    if (staged.guardThreshold === "off") {
+      staged.autoCompact = false;
+    } else if (staged.autoCompact === true && !("guardThreshold" in staged) && state.guardThreshold === "off") {
+      staged.guardThreshold = "85";
+    }
     if (Array.isArray(obj.customSnippets)) {
       const cleaned = [];
+      const usedSnipIds = new Set();
       for (const row of obj.customSnippets) {
-        if (!row || typeof row !== "object") continue;
+        if (!row || typeof row !== "object" || Array.isArray(row)) continue;
         const title = String(row.title || "").trim().slice(0, 36);
-        const body = String(row.body || "").trim();
+        const body = String(row.body || "").trim().slice(0, 4000);
         if (!title || !body) continue;
-        cleaned.push({ id: String(row.id || "snip-" + Date.now() + "-" + cleaned.length), title, desc: String(row.desc || "").slice(0, 90), body, category: "custom" });
+        const rawBase = String(row.id || "snip-" + Date.now() + "-" + cleaned.length).trim().slice(0, 64) || ("snip-" + cleaned.length);
+        let uniqId = rawBase;
+        let suffixIdx = 2;
+        while (usedSnipIds.has(uniqId)) {
+          const sfx = "-" + suffixIdx;
+          uniqId = rawBase.slice(0, Math.max(1, 64 - sfx.length)) + sfx;
+          suffixIdx += 1;
+        }
+        usedSnipIds.add(uniqId);
+        cleaned.push({
+          id: uniqId,
+          title,
+          desc: String(row.desc || "").slice(0, 90),
+          body,
+          category: "custom",
+        });
         if (cleaned.length >= 50) break;
       }
-      saveCustomSnippets(cleaned);
+      staged.customSnippets = cleaned;
     }
+
+    // Apply all validated settings atomically after validation succeeds.
+    if (staged.modules) {
+      state.modules = staged.modules;
+      safeSet(STORAGE_KEYS.modules, staged.modules);
+      syncEffortSlot();
+    }
+    if ("canvasBackdrop" in staged) { state.canvasBackdrop = staged.canvasBackdrop; safeSet(STORAGE_KEYS.canvasBackdrop, staged.canvasBackdrop); }
+    if ("backdropIntensity" in staged) { state.backdropIntensity = staged.backdropIntensity; safeSet(STORAGE_KEYS.backdropIntensity, staged.backdropIntensity); }
+    if ("wallpaperScrim" in staged) { state.wallpaperScrim = staged.wallpaperScrim; safeSet(STORAGE_KEYS.wallpaperScrim, staged.wallpaperScrim); }
+    if ("prismBorders" in staged) { state.prismBorders = staged.prismBorders; safeSet(STORAGE_KEYS.prismBorders, staged.prismBorders); }
+    if ("showQuickSnipBtn" in staged) { state.showQuickSnipBtn = staged.showQuickSnipBtn; safeSet(STORAGE_KEYS.showQuickSnipBtn, staged.showQuickSnipBtn); }
+    if ("vialStyle" in staged) { state.vialStyle = staged.vialStyle; safeSet(STORAGE_KEYS.vialStyle, staged.vialStyle); }
+    if ("toolbarTelemetry" in staged) { state.toolbarTelemetry = staged.toolbarTelemetry; safeSet(STORAGE_KEYS.toolbarTelemetry, staged.toolbarTelemetry); }
+    if ("toolbarMetrics" in staged) { state.toolbarMetrics = staged.toolbarMetrics; safeSet(STORAGE_KEYS.toolbarMetrics, staged.toolbarMetrics); }
+    if ("telemetryMode" in staged) { state.telemetryMode = staged.telemetryMode; safeSet(STORAGE_KEYS.telemetryMode, staged.telemetryMode); }
+    if ("speedCardEnabled" in staged) { state.speedCardEnabled = staged.speedCardEnabled; safeSet(STORAGE_KEYS.speedCardEnabled, staged.speedCardEnabled); }
+    if ("vialSensitivity" in staged) { state.vialSensitivity = staged.vialSensitivity; safeSet(STORAGE_KEYS.vialSensitivity, staged.vialSensitivity); }
+    if ("accentTone" in staged) { state.accentTone = staged.accentTone; safeSet(STORAGE_KEYS.accentTone, staged.accentTone); }
+    if ("rimMode" in staged) { state.rimMode = staged.rimMode; safeSet(STORAGE_KEYS.rimMode, staged.rimMode); }
+    if ("rimIntensity" in staged) { state.rimIntensity = staged.rimIntensity; safeSet(STORAGE_KEYS.rimIntensity, staged.rimIntensity); }
+    if ("guardThreshold" in staged) { state.guardThreshold = staged.guardThreshold; safeSet(STORAGE_KEYS.guardThreshold, staged.guardThreshold); }
+    if ("autoCompact" in staged) { state.autoCompact = staged.autoCompact; safeSet(STORAGE_KEYS.autoCompact, staged.autoCompact); }
+    if ("showQuotaRow" in staged) { state.showQuotaRow = staged.showQuotaRow; safeSet(STORAGE_KEYS.showQuotaRow, staged.showQuotaRow); }
+    if ("hiddenQuotaGroups" in staged) { state.hiddenQuotaGroups = staged.hiddenQuotaGroups; safeSet(STORAGE_KEYS.hiddenQuotaGroups, staged.hiddenQuotaGroups); }
+    if ("popoverSections" in staged) {
+      state.popoverSections = staged.popoverSections;
+      safeSet(STORAGE_KEYS.popoverSections, staged.popoverSections);
+      const trendSec = staged.popoverSections.find((s) => s.id === "trend");
+      state.popTrendOpen = Boolean(trendSec && trendSec.visible);
+      safeSet(STORAGE_KEYS.popTrendOpen, state.popTrendOpen);
+    }
+    if ("popCardMode" in staged) { state.popCardMode = staged.popCardMode; safeSet(STORAGE_KEYS.popCardMode, staged.popCardMode); }
+    if ("popTrendOpen" in staged) { state.popTrendOpen = staged.popTrendOpen; safeSet(STORAGE_KEYS.popTrendOpen, staged.popTrendOpen); }
+    if ("draftAutoSave" in staged) { state.draftAutoSave = staged.draftAutoSave; safeSet(STORAGE_KEYS.draftAutoSave, staged.draftAutoSave); }
+    if ("draftBadge" in staged) { state.draftBadge = staged.draftBadge; safeSet(STORAGE_KEYS.draftBadge, staged.draftBadge); }
+    if ("lowQuotaRimBreath" in staged) { state.lowQuotaRimBreath = staged.lowQuotaRimBreath; safeSet(STORAGE_KEYS.lowQuotaRimBreath, staged.lowQuotaRimBreath); }
+    if ("dockMode" in staged) { state.dockMode = staged.dockMode; safeSet(STORAGE_KEYS.dockMode, staged.dockMode); }
+    if ("dockWidth" in staged) { state.dockWidth = staged.dockWidth; safeSet(STORAGE_KEYS.dockWidth, staged.dockWidth); }
+    if ("customSnippets" in staged) saveCustomSnippets(staged.customSnippets);
     emit();
+  };
+
+  const resetAppearanceConfig = () => {
+    state.canvasBackdrop = "paper";
+    state.backdropIntensity = "standard";
+    state.wallpaperScrim = 80;
+    state.accentTone = "auto";
+    state.rimMode = "ridge";
+    state.rimIntensity = "standard";
+    state.lowQuotaRimBreath = false;
+    state.vialSensitivity = "normal";
+    state.vialStyle = "tube";
+    state.prismBorders = true;
+    ensureModuleOn("rim");
+    safeSet(STORAGE_KEYS.canvasBackdrop, state.canvasBackdrop);
+    safeSet(STORAGE_KEYS.backdropIntensity, state.backdropIntensity);
+    safeSet(STORAGE_KEYS.wallpaperScrim, state.wallpaperScrim);
+    safeSet(STORAGE_KEYS.accentTone, state.accentTone);
+    safeSet(STORAGE_KEYS.rimMode, state.rimMode);
+    safeSet(STORAGE_KEYS.rimIntensity, state.rimIntensity);
+    safeSet(STORAGE_KEYS.lowQuotaRimBreath, state.lowQuotaRimBreath);
+    safeSet(STORAGE_KEYS.vialSensitivity, state.vialSensitivity);
+    safeSet(STORAGE_KEYS.vialStyle, state.vialStyle);
+    safeSet(STORAGE_KEYS.prismBorders, state.prismBorders);
+    setWallpaperData("");
   };
 
   const resetAllConfig = () => {
     state.modules = { ...DEFAULT_MODULES };
+    state.canvasBackdrop = "paper";
+    state.backdropIntensity = "standard";
+    state.wallpaperScrim = 80;
     state.prismBorders = true;
     state.showQuickSnipBtn = false;
     state.vialStyle = "tube";
@@ -1130,7 +1527,7 @@
     state.speedCardEnabled = false;
     state.vialSensitivity = "normal";
     state.accentTone = "auto";
-    state.rimMode = "prism";
+    state.rimMode = "ridge";
     state.rimIntensity = "standard";
     state.guardThreshold = "85";
     state.autoCompact = true;
@@ -1145,6 +1542,9 @@
     state.dockMode = "dock";
     state.dockWidth = 420;
     safeSet(STORAGE_KEYS.modules, state.modules);
+    safeSet(STORAGE_KEYS.canvasBackdrop, state.canvasBackdrop);
+    safeSet(STORAGE_KEYS.backdropIntensity, state.backdropIntensity);
+    safeSet(STORAGE_KEYS.wallpaperScrim, state.wallpaperScrim);
     safeSet(STORAGE_KEYS.prismBorders, state.prismBorders);
     safeSet(STORAGE_KEYS.showQuickSnipBtn, state.showQuickSnipBtn);
     safeSet(STORAGE_KEYS.vialStyle, state.vialStyle);
@@ -1169,11 +1569,31 @@
     safeSet(STORAGE_KEYS.dockMode, state.dockMode);
     safeSet(STORAGE_KEYS.dockWidth, state.dockWidth);
     syncEffortSlot();
-    emit();
+    setWallpaperData("");
   };
 
   for (const [k, apply] of [
     [STORAGE_KEYS.modules, (v) => { state.modules = { ...DEFAULT_MODULES, ...(v || {}) }; syncEffortSlot(); }],
+    [STORAGE_KEYS.canvasBackdrop, (v) => (state.canvasBackdrop = normBackdrop(v))],
+    [STORAGE_KEYS.backdropIntensity, (v) => (state.backdropIntensity = normBgIntensity(v))],
+    [STORAGE_KEYS.wallpaperScrim, (v) => (state.wallpaperScrim = normScrim(v))],
+    [STORAGE_KEYS.wallpaperData, (v) => {
+      const clean = normWallpaper(v);
+      let wpOverride = "";
+      try {
+        wpOverride = typeof localStorage !== "undefined" ? localStorage.getItem("t3p:wallpaperOverride") || "" : "";
+      } catch {}
+      if (wpOverride === "cleared" && clean) return;
+      if (wpOverride === "local" || wallpaperLocalFallback) {
+        try {
+          const localVal = typeof localStorage !== "undefined" ? normWallpaper(localStorage.getItem("t3p:wallpaperData") || "") : "";
+          if (localVal && clean !== localVal) return;
+        } catch {}
+      }
+      wallpaperLocalFallback = false;
+      wallpaperOpSeq += 1;
+      state.wallpaperData = clean;
+    }],
     [STORAGE_KEYS.prismBorders, (v) => (state.prismBorders = v !== false)],
     [STORAGE_KEYS.showQuickSnipBtn, (v) => (state.showQuickSnipBtn = v === true)],
     [STORAGE_KEYS.draftAutoSave, (v) => (state.draftAutoSave = v !== false)],
@@ -1188,8 +1608,8 @@
     [STORAGE_KEYS.accentTone, (v) => (state.accentTone = normTone(v))],
     [STORAGE_KEYS.rimMode, (v) => (state.rimMode = normRimMode(v))],
     [STORAGE_KEYS.rimIntensity, (v) => (state.rimIntensity = normRim(v))],
-    [STORAGE_KEYS.guardThreshold, (v) => (state.guardThreshold = normGuardThreshold(v))],
-    [STORAGE_KEYS.autoCompact, (v) => (state.autoCompact = v !== false)],
+    [STORAGE_KEYS.guardThreshold, (v) => { state.guardThreshold = normGuardThreshold(v); if (state.guardThreshold === "off") state.autoCompact = false; }],
+    [STORAGE_KEYS.autoCompact, (v) => { state.autoCompact = state.guardThreshold !== "off" && v !== false; }],
     [STORAGE_KEYS.showQuotaRow, (v) => (state.showQuotaRow = v !== false)],
     [STORAGE_KEYS.hiddenQuotaGroups, (v) => (state.hiddenQuotaGroups = normHiddenPools(v))],
     [STORAGE_KEYS.popoverSections, (v) => (state.popoverSections = normSections(v))],
@@ -1434,12 +1854,20 @@
         delete turnHadCompactionByThread[nextKey];
       }
       if (nextThreadId && (threadSwitched || (wasWorking && !working))) {
+        const turnEnded = wasWorking && !working;
+        if (turnEnded) staleTelemetrySeqByThread[nextKey] = ++telemetryTurnSeq;
         lastFetchedThreadKey = nextKey;
         if (threadSwitched && telemetryRetryTimer) {
           window.clearTimeout(telemetryRetryTimer);
           telemetryRetryTimer = 0;
         }
-        fetchThreadTelemetry(nextKey, nextThreadId, wasWorking && !working);
+        if (threadSwitched) {
+          for (const pk of Object.keys(pendingTelemetryRefreshByThread)) {
+            if (pk !== nextKey) delete pendingTelemetryRefreshByThread[pk];
+          }
+        }
+        const needForce = turnEnded || Boolean(staleTelemetrySeqByThread[nextKey]);
+        fetchThreadTelemetry(nextKey, nextThreadId, needForce ? { retryIfStale: true, force: true } : false);
       } else if (threadSwitched) {
         lastFetchedThreadKey = nextKey;
       }
@@ -1526,6 +1954,7 @@
   // ---------- 3b. Dual-layer Composer Optical Prism Rim + Micro-Enhancements ----------
   function EnhanceMount({ snap, tr }) {
     const isDark = t3pUseDarkMode(React);
+    const backdropRef = React.useRef(null);
     const rimRef = React.useRef(null);
     const auraRef = React.useRef(null);
     const bordersRef = React.useRef(null);
@@ -1561,6 +1990,23 @@
     const copySafe = React.useCallback((txt) => {
       t3pCopyText(txt, showToast, trRef.current("已复制到剪贴板", "Copied to clipboard"), trRef.current("复制失败", "Copy failed"));
     }, []);
+
+    React.useEffect(() => {
+      if (typeof t3pCreateCanvasBackdrop !== "function") {
+        backdropRef.current?.dispose();
+        backdropRef.current = null;
+        return;
+      }
+      if (!backdropRef.current) backdropRef.current = t3pCreateCanvasBackdrop();
+      backdropRef.current.updateState({
+        backdrop: snap.canvasBackdrop,
+        intensity: snap.backdropIntensity,
+        scrim: snap.wallpaperScrim,
+        wallpaperData: snap.wallpaperData,
+        accentTone: resolvedTone,
+        isDark,
+      });
+    }, [snap.canvasBackdrop, snap.backdropIntensity, snap.wallpaperScrim, snap.wallpaperData, resolvedTone, isDark]);
 
     React.useEffect(() => {
       if (!rimOn || typeof t3pCreateComposerRim !== "function") {
@@ -1754,6 +2200,7 @@
 
     React.useEffect(() => {
       return () => {
+        backdropRef.current?.dispose();
         rimRef.current?.dispose();
         auraRef.current?.dispose();
         bordersRef.current?.dispose();
@@ -1983,6 +2430,10 @@
         openToolbox,
         toggleModule,
         setRendererMode,
+        setCanvasBackdrop,
+        setBackdropIntensity,
+        setWallpaperScrim,
+        setWallpaperData,
         setVialStyle,
         setAccentTone,
         setRimMode,
@@ -2007,6 +2458,7 @@
         applyScenePreset,
         exportConfigJson,
         importConfigJson,
+        resetAppearanceConfig,
         resetAllConfig,
       },
     });
@@ -2023,8 +2475,8 @@
     host.commands.register({
       id: "open-toolbox",
       title: () => makeTr(typeof host.lang === "function" ? host.lang() : "zh")("打开棱镜抽屉 / 工具箱", "Open T3 Prism Dock"),
-      description: () => makeTr(typeof host.lang === "function" ? host.lang() : "zh")("WebGL2 上下文瓶、4层测速、草稿保险库 v2、多 Agent 指令与系统体检", "WebGL2 context vial, 4-layer speed stats, draft vault v2, snippets & radar"),
-      keywords: ["prism", "dock", "context", "vial", "compact", "draft", "snippet", "radar", "棱镜", "抽屉", "上下文"],
+      description: () => makeTr(typeof host.lang === "function" ? host.lang() : "zh")("WebGL2 晶柱杯、4层测速、命中率、草稿保险库、多 Agent 指令与系统体检", "WebGL2 crystal cup, 4-layer speed & hit rate, draft vault, snippets & radar"),
+      keywords: ["prism", "dock", "context", "cup", "vial", "compact", "draft", "snippet", "radar", "棱镜", "抽屉", "上下文", "晶柱杯", "命中率"],
       shortcut: "Mod+Alt+P",
       run: () => openToolbox(),
     });
@@ -2055,6 +2507,8 @@
     if (historyPersistTimer) { window.clearTimeout(historyPersistTimer); historyPersistTimer = 0; }
     if (speedPersistTimer) { window.clearTimeout(speedPersistTimer); speedPersistTimer = 0; }
     if (telemetryRetryTimer) { window.clearTimeout(telemetryRetryTimer); telemetryRetryTimer = 0; }
+    for (const pk of Object.keys(pendingTelemetryRefreshByThread)) delete pendingTelemetryRefreshByThread[pk];
+    for (const sk of Object.keys(staleTelemetrySeqByThread)) delete staleTelemetrySeqByThread[sk];
     if (typeof window !== "undefined") window.removeEventListener("t3x:carrier-pulse", onCarrierPulse);
     if (effortDispose) { try { effortDispose(); } catch {} effortDispose = null; }
     clearToastTimer();
