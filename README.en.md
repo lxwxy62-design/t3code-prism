@@ -1,12 +1,12 @@
 # T3 Prism (`t3code-prism`)
 
-Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.0`**) for **T3 Code Extensions** (`apiVersion 11`).
+Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.1`**) for **T3 Code Extensions** (`apiVersion 11`).
 
 > **Strict Independence**: Completely standalone from `t3code-quota-panel` (extension ID `t3-prism`, isolated storage and CSS, zero port/billing/quota backend code). Optional read-only pulse events (`t3x:carrier-pulse`) and a 1-click locate event are supported when both are installed; otherwise T3 Prism runs silently on its own.
 
 ## Quick Start (ZIP Install — Recommended)
 
-1. Download **`t3code-prism-v0.22.0.zip`** (~`475 KB`, **~95% slimmer** runtime-only archive) and verify against **`SHA256SUMS.txt`**.
+1. Download **`t3code-prism-v0.22.1.zip`** (~`475 KB`, **~95% slimmer** runtime-only archive) and verify against **`SHA256SUMS.txt`**.
 2. In T3 Code Extensions, open **Settings → Extensions** and install from ZIP.
 3. Press **`Ctrl+Alt+P`** (`⌘⌥P` on macOS) for Prism Dock; **`Alt+Shift+Z`** toggles focus mode; **`Alt+Shift+F`** opens in-page conversation & code find.
 
@@ -20,6 +20,11 @@ Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-so
 
 - **100% Local & Redacted**: Telemetry, Draft Vault, CCR/FTS5 store, and cross-agent memory stay strictly on disk and redact secrets (including structured JSON objects and PowerShell `-Token`/`-Password` flags).
 - **Optional MCP Companion**: Requires **Node.js `>= 22.5`** (`node:sqlite`, zero npm dependencies), importing shared `lib/prism-storage.mjs`.
+
+## Highlights (`v0.22.1`)
+
+- **A+B Hybrid Home Studio & 8 Harmonized Backdrop Themes**: Replaces the old corner halo and nested KPI boxes with a centered `1.5px` optical prism top ridge and borderless editorial hairline KPI grid, an original double-faceted diamond prism mark, a right-aligned readable project identity pill, 6 world-classic token metaphors (*One Hundred Years of Solitude*, *The Odyssey*, *War and Peace*, *Don Quixote*, *Dune*, *The Lord of the Rings*), default **26-week Monday-aligned 1:1 square heatmap** with non-colliding month ticks and `LOCAL · 6M` micro-tag, and 8 distinct light/dark theme pairings (`native`, `porcelain`, `ceramic`, `obsidian`, `mica`, `aurora`, `grid`, `wallpaper`).
+- **Installer Continuity & Cross-OS CI**: Added `"0.22.0"` to `KNOWN_PRIOR_PRISM_VERSIONS` and fixed POSIX `_pid_exists` mocking and Windows 8.3 short-path resolution in `tests/test_safe_install.py`.
 
 ## Highlights (`v0.22.0`)
 

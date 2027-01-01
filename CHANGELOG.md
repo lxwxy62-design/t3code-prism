@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.22.1 (2027-01-02)
+
+- **A+B Hybrid Home Studio & 8 Harmonized Backdrop Themes (`vial.js`, `prism.css`)**:
+  - Replaced the corner halo and boxed KPI sub-cards with a centered `1.5px` optical prism top ridge (`::before`) and borderless editorial hairline 3×2 KPI grid (2-col responsive hairlines at `<= 480px`), removing `.t3p-hs-kpi` from `compact` radius overrides.
+  - Replaced the chevron SVG mark with an original double-faceted diamond prism mark, added a sleek right-aligned readable project identity pill (`data-t3p-hs-proj-id="1"` with full path/key tooltip), and updated the project scope pill label to `本项目` / `Project`.
+  - Added dynamic non-colliding month-tick helper `t3pBuildMonthTicks(gridDays, numeric)` (`Jul Aug Sep…` default, `07 08 09…` on `grid` backdrop) and compact English footer micro-tag (`LOCAL · 6M`, `PROJECT · 30D`, etc.).
+  - Replaced the Chinese classics in `t3pHomeMetaphor` with 6 world classics (*One Hundred Years of Solitude*, *The Odyssey*, *War and Peace*, *Don Quixote*, *Dune*, *The Lord of the Rings*).
+  - Harmonized all 8 `canvasBackdrop` themes in both light and dark modes (zero duplication with reference designs): `native` (indigo top ridge), `porcelain` (dual-corner ice-sky & apricot mask refraction), `ceramic` (Claude warm parchment + left `3px` coral-terracotta bookmark ribbon + serif greeting), `obsidian` (violet-cyan crystalline blade ridge), `mica` (frosted bottom pearl underline), `aurora` (emerald→teal→sky horizon ribbon), `grid` (pure-CSS 4-corner `L` viewfinder reticles + sharp `2px` tiles + numeric months), and `wallpaper` (high-legibility frosted glass shield + neutral silver reflection).
+  - Wired full 8-theme linkage across Gallery Plaque (all 7 atmospheric backdrops), Context Hub primary bar (`--t3p-hs-accent`), compact coexistence strip (`data-t3p-hs-backdrop`), `backdropIntensity` (`soft`/`vivid`) ridge modulation, and companion Prism panels (strictly yielding to explicit `data-t3p-custom-accent="1"`).
+- **Installer Continuity & Cross-OS CI (`scripts/safe_install.py`, `tests/test_safe_install.py`)**:
+  - Added `"0.22.0"` to `KNOWN_PRIOR_PRISM_VERSIONS`.
+  - Fixed POSIX `_pid_exists` mock guard and Windows 8.3 short-path `Path(td).resolve()` in `tests/test_safe_install.py` (passing both `ubuntu-latest` and `windows-latest` CI matrices).
+
 ## v0.22.0 (2027-01-01)
 
 - **Zero-Occlusion Multi-Viewport Layout Fixes (`enhance.js`, `prism.css`, `vial.js`)**:

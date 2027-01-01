@@ -5818,7 +5818,7 @@ test("v0.20.0 polish regressions: MCP --self-test/--version, project-memory muta
   // 1. MCP --version & --self-test
   const verRes = spawnSync(process.execPath, [mcpPath, "--version"], { encoding: "utf8" });
   assert.equal(verRes.status, 0, verRes.stderr);
-  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.0/);
+  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.1/);
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "t3p-v020-pol-"));
   const dataDir = path.join(tmpDir, "data");
@@ -6225,7 +6225,7 @@ test("v0.21.0 Astra R1 regressions (all 6 P1 + 7 P2 fixes)", async () => {
       fs.readFile(path.join(ROOT, "prism.css"), "utf8"),
       fs.readFile(path.join(ROOT, "CHANGELOG.md"), "utf8"),
     ]);
-    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && srvSrc.includes(': "0.22.0";'), "PLUGIN_VERSION fallback must be 0.22.0");
+    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && srvSrc.includes(': "0.22.1";'), "PLUGIN_VERSION fallback must be 0.22.1");
     assert.ok(srvSrc.includes("if (canCache && value.ok === true && value.dbStatus === \"ok\")"), "force refresh must update cache when ok");
     assert.ok(webSrc.includes("confirm: Boolean(active?.awaiting)") && !webSrc.includes("awaitingConfirmation"), "web.js must use active.awaiting");
     assert.ok(webSrc.includes("state.homeStudioStatsAt = 0;"), "web.js must invalidate homeStudioStats cache on mutations");
@@ -6819,9 +6819,12 @@ test("v0.21.0 Astra R2 regressions + golden Home Studio + 5 clean-room enhanceme
     const ttSrc = enhSrc.slice(ttStart);
     assert.ok(ttSrc.includes("reqSeqMap") && ttSrc.includes("latestRaw !== rawText") && ttSrc.includes("clearTranslation(el)"));
     assert.ok(ttSrc.includes("existing || (prev && prev.src !== rawText)") && ttSrc.includes("const invalidated = reqSeqMap.get(el) !== seq") && ttSrc.includes("(curRaw !== rawText || invalidated)"));
-    assert.ok(vialSrc.includes("《三国演义》") && vialSrc.includes("《红楼梦》") && vialSrc.includes("t3p-hs-ext-greet") && vialSrc.includes("statsPartial") && vialSrc.includes("statsMissing"));
+    assert.ok(vialSrc.includes("《百年孤独》") && vialSrc.includes("《奥德赛》") && vialSrc.includes("t3pBuildMonthTicks") && vialSrc.includes("t3p-hs-ext-greet") && vialSrc.includes("statsPartial") && vialSrc.includes("statsMissing"));
     assert.ok(webSrc.includes("homeStudioStatsVersion") && webSrc.includes('nextPayload.ok === true && nextPayload.dbStatus === "ok"'));
     assert.ok(cssSrc.includes(".t3p-hs-card::before") && cssSrc.includes("data-t3p-quiet-steps") && cssSrc.includes(".t3p-basket-panel") && cssSrc.includes(".t3p-thought-zh"));
+    for (const bg of ["porcelain", "ceramic", "obsidian", "mica", "aurora", "grid", "wallpaper"]) {
+      assert.ok(cssSrc.includes(`data-t3p-backdrop="${bg}"`) && cssSrc.includes(`data-t3p-hs-backdrop="${bg}"`), `Missing Home Studio backdrop theme: ${bg}`);
+    }
 
     // Runtime check for single-tilde guard regexes & classical metaphors
     const fnMatch = enhSrc.match(/const T3P_TILDE_NUM_RE = (\/.*\/[gimsuy]*);/);
@@ -7330,6 +7333,7 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
       },
       t3pClamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
       T3P_SAFE_WALLPAPER_RE: /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/,
+      t3pResolveEffectiveBackdrop: (bg, wp) => (bg === "wallpaper" && !wp ? "native" : bg || "native"),
     };
     vm.runInNewContext(`${enhanceSrc.slice(bStart, bEnd)}\nthis.create = t3pCreateCanvasBackdrop;`, bCtx);
     const bd = bCtx.create();
@@ -9492,6 +9496,208 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
       assert.equal(aligned182.length, 180, "182d starting Saturday must trim to Monday (180 days, 26 cols)");
       assert.equal(aligned182.filter((x) => x.pad).length, 0, "trimmed calendar must have zero leading pad cells");
       assert.equal(aligned182[0].date, "2026-07-06", "first tile must land on Monday 2026-07-06");
+      const mStart = vialSrcFull.indexOf("function t3pBuildMonthTicks(");
+      const mEnd = vialSrcFull.indexOf("function T3PHomeStudio(");
+      const mCtx = { Date, Number, Array, String, Math, RegExp };
+      vm.runInNewContext(`${vialSrcFull.slice(mStart, mEnd)}\nthis.fn = t3pBuildMonthTicks;`, mCtx);
+      const enTicks = mCtx.fn(aligned182, false);
+      const numTicks = mCtx.fn(aligned182, true);
+      assert.equal(enTicks.length, 26, "26 cols -> 26 month-tick slots");
+      assert.equal(enTicks[0], "Jul", "column 0 must show Jul");
+      assert.equal(numTicks[0], "07", "numeric mode column 0 must show 07");
+      const nonEmptyIdx = enTicks.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+      for (let k = 1; k < nonEmptyIdx.length; k += 1) {
+        assert.ok(nonEmptyIdx[k] - nonEmptyIdx[k - 1] >= 3, `Month ticks too close: ${nonEmptyIdx}`);
+      }
+
+      // v0.22.1 R1 regressions: P2-2, P2-3, P2-5, P2-6, P2-7, P2-8
+      const r1End = enhanceSrc.indexOf("function t3pCreateCanvasBackdrop(");
+      const r1Start = enhanceSrc.indexOf("const T3P_SAFE_WALLPAPER_RE =");
+      const r1Ctx = {};
+      vm.runInNewContext(`${enhanceSrc.slice(r1Start, r1End)}\nthis.fn = t3pResolveEffectiveBackdrop;`, r1Ctx);
+      assert.equal(r1Ctx.fn("wallpaper", ""), "native", "P2-5: empty wallpaper must fall back to native");
+      assert.equal(r1Ctx.fn("wallpaper", "data:image/svg+xml;utf8,<svg/>"), "native", "P2-5: invalid svg wallpaper must fall back to native");
+      assert.equal(r1Ctx.fn("wallpaper", "data:image/png;base64,AAAA"), "wallpaper", "P2-5: valid base64 PNG wallpaper stays wallpaper");
+      assert.equal(r1Ctx.fn("grid", ""), "grid", "P2-5: non-wallpaper backdrops stay untouched");
+      assert.equal(r1Ctx.fn("unknown-bg", ""), "native", "P2-5: unknown backdrop normalizes to native");
+
+      // P2-2 & P2-6 & P2-7 via lightweight React hook harness running real T3PHomeStudio
+      {
+        let hsComp = null;
+        const vialFull = vialSrcFull;
+        const states = [];
+        let hookIdx = 0;
+        const cleanups = [];
+        const prevDeps = [];
+        const reqEffects = [];
+        const mkNode = (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false) });
+        const findNode = (node, pred) => {
+          if (!node || typeof node !== "object") return null;
+          if (pred(node)) return node;
+          for (const ch of node.children || []) {
+            const hit = findNode(ch, pred);
+            if (hit) return hit;
+          }
+          return null;
+        };
+        const collectNodes = (node, pred, out = []) => {
+          if (!node || typeof node !== "object") return out;
+          if (pred(node)) out.push(node);
+          for (const ch of node.children || []) collectNodes(ch, pred, out);
+          return out;
+        };
+        const fakeReact = {
+          useState(init) {
+            const i = hookIdx++;
+            if (!(i in states)) states[i] = typeof init === "function" ? init() : init;
+            const setter = (v) => { states[i] = typeof v === "function" ? v(states[i]) : v; };
+            return [states[i], setter];
+          },
+          useRef(init) {
+            const i = hookIdx++;
+            if (!(i in states)) states[i] = { current: init };
+            return states[i];
+          },
+          useMemo(fn, deps) {
+            const i = hookIdx++;
+            const prev = prevDeps[i];
+            if (!prev || !deps || deps.some((d, k) => !Object.is(d, prev[k]))) {
+              prevDeps[i] = deps;
+              states[i] = fn();
+            }
+            return states[i];
+          },
+          useEffect(fn, deps) {
+            const i = hookIdx++;
+            const prev = prevDeps[i];
+            if (!prev || !deps || deps.some((d, k) => !Object.is(d, prev[k]))) {
+              prevDeps[i] = deps;
+              reqEffects.push(() => {
+                if (typeof cleanups[i] === "function") cleanups[i]();
+                const ret = fn();
+                cleanups[i] = typeof ret === "function" ? ret : null;
+              });
+            }
+          },
+        };
+        const mkDays = (n, endUtc) => Array.from({ length: n }, (_, idx) => {
+          const d = new Date(endUtc - (n - 1 - idx) * 86400000);
+          return { date: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`, turns: 1, threads: 1, tokens: 1000 };
+        });
+        const endUtc = Date.UTC(2027, 0, 1);
+        const fakeStats = { ok: true, dbStatus: "ok", hasActivity: true, days182: mkDays(182, endUtc), days: mkDays(90, endUtc), totals: { all: { tokens: 182000, threads: 2, turns: 182, activeDays: 182, completedTasks: 1, topModel: "test", cacheHitPct: 80 }, d30: { tokens: 30000, threads: 1, turns: 30, activeDays: 30, completedTasks: 1, topModel: "test", cacheHitPct: 80 }, d7: { tokens: 7000, threads: 1, turns: 7, activeDays: 7, completedTasks: 1, topModel: "test", cacheHitPct: 80 } } };
+        const fakeComp = { getBoundingClientRect: () => ({ left: 10, width: 360, top: 520, height: 64 }), isConnected: true };
+        const fakeHost = {
+          React: fakeReact,
+          h: mkNode,
+          useLang: () => "en",
+          dom: { composer: () => fakeComp },
+        };
+        const hsCtx = vm.createContext({
+          window: { innerWidth: 390, innerHeight: 610, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => {}, requestAnimationFrame: () => 0, cancelAnimationFrame: () => {}, setTimeout: () => 0, clearTimeout: () => {} },
+          document: {
+            documentElement: { setAttribute: () => {}, removeAttribute: () => {} },
+            body: {},
+            querySelectorAll: () => [],
+          },
+          getComputedStyle: () => ({ display: "block", visibility: "visible" }),
+          Event: function (t) { this.type = t; },
+          t3pResolveCarrierTone: () => "cobalt",
+          t3pResolveEffectiveBackdrop: r1Ctx.fn,
+          t3pFmtTok: (n) => {
+            const v = Number(n) || 0;
+            return v >= 1000 ? `${(v / 1000).toFixed(1)}K` : String(v);
+          },
+          Date, Math, Number, String, Array, Object, Boolean, RegExp, Set, Map, Intl, JSON, console,
+        });
+        const hsStart = vialFull.indexOf("function t3pTruncateGraphemes(");
+        assert.ok(hsStart > 0, "Expected t3pTruncateGraphemes in vial.js");
+        vm.runInContext(`${vialFull.slice(hsStart)}\nthis.HS = T3PHomeStudio;`, hsCtx);
+        hsComp = hsCtx.HS;
+        let currentProj = { projectKey: "", projectTitle: "", workspaceRoot: "" };
+        const renderHS = (snapOverride = {}) => {
+          hookIdx = 0;
+          reqEffects.length = 0;
+          const props = {
+            host: fakeHost,
+            snap: {
+              active: { threadKey: "t1", threadId: "t1", projectId: "proj-demo", environmentId: "local", working: false, context: { usedTokens: 0 } },
+              modules: { homeStudio: true },
+              homeStudioMode: "auto",
+              homeHeatmapSpan: "182",
+              homeStudioStats: fakeStats,
+              homeStudioStatsScope: "all",
+              homeStudioStatsVersion: 0,
+              projectsRev: 0,
+              canvasBackdrop: "wallpaper",
+              wallpaperData: "",
+              accentTone: "auto",
+              ...snapOverride,
+            },
+            fetchHomeStudioStats: async () => {},
+            resolveActiveProjectInfo: () => currentProj,
+            pruneCcrCache: async () => ({ ok: true }),
+            notify: () => {},
+            tr: (_zh, en) => en,
+          };
+          const tree = hsComp(props);
+          while (reqEffects.length) reqEffects.shift()();
+          return tree;
+        };
+        let tree = renderHS();
+        tree = renderHS();
+        // P2-5: empty wallpaper -> native on Home Studio
+        assert.equal(tree.props["data-t3p-hs-backdrop"], "native", "P2-5: Home Studio must resolve empty wallpaper to native");
+        assert.equal(tree.props["data-t3p-home-mode"], "compact", "P2-6 setup: short screen starts compact");
+        // Click Expand -> full
+        const expBtn = findNode(tree, (n) => n.props?.["data-t3p-hs-expand"] === "1");
+        assert.ok(expBtn, "P2-6 setup: Expand button must exist");
+        expBtn.props.onClick();
+        tree = renderHS();
+        assert.equal(tree.props["data-t3p-home-mode"], "full", "P2-6: manual expand opens full card");
+        // Switch scope to project (empty title & workspaceRoot) -> stays full AND shows fallback proj-demo badge
+        const projScopeBtn = findNode(tree, (n) => n.props?.["data-t3p-hs-scope"] === "project");
+        assert.ok(projScopeBtn, "P2-2 setup: Project scope button must exist");
+        projScopeBtn.props.onClick();
+        tree = renderHS({ homeStudioStatsScope: "project:proj-demo::" });
+        assert.equal(tree.props["data-t3p-home-mode"], "full", "P2-6: switching All->Project must keep manual expand");
+        const badge = findNode(tree, (n) => n.props?.["data-t3p-hs-proj-id"] === "1");
+        assert.ok(badge, "P2-2: empty title/path must fall back to activePid badge");
+        assert.equal(badge.children.join(""), "proj-demo", "P2-2: badge must display proj-demo");
+        // P2-3: late projectsRev bump updates badge immediately
+        currentProj = { projectKey: "late-key", projectTitle: "NewTitle", workspaceRoot: "D:/late/root" };
+        tree = renderHS({ projectsRev: 1, homeStudioStatsScope: "project:proj-demo::d:/late/root" });
+        const lateBadge = findNode(tree, (n) => n.props?.["data-t3p-hs-proj-id"] === "1");
+        assert.equal(lateBadge?.children.join(""), "NewTitle", "P2-3: projectsRev update must refresh badge immediately");
+        // P2-7: pin oldest 182d cell -> switch to 90d -> pinned count 0 and footer drops old date
+        const cells182 = collectNodes(tree, (n) => n.props?.["data-date"]);
+        assert.ok(cells182.length >= 176, "P2-7 setup: 182d grid cells rendered");
+        const oldest = cells182[0];
+        oldest.props.onClick();
+        tree = renderHS({ projectsRev: 1, homeStudioStatsScope: "project:proj-demo::d:/late/root" });
+        const tip182 = findNode(tree, (n) => n.props?.["data-t3p-hs-tip"] === "1");
+        assert.ok(JSON.stringify(tip182).includes(oldest.props["data-date"]), "P2-7 setup: tip shows pinned oldest date");
+        tree = renderHS({ homeHeatmapSpan: "90", projectsRev: 1, homeStudioStatsScope: "project:proj-demo::d:/late/root" });
+        tree = renderHS({ homeHeatmapSpan: "90", projectsRev: 1, homeStudioStatsScope: "project:proj-demo::d:/late/root" });
+        const pinnedAfter = collectNodes(tree, (n) => String(n.props?.className || "").includes("is-pinned"));
+        assert.equal(pinnedAfter.length, 0, "P2-7: switching 182->90 must clear out-of-range pinned cell");
+        const tip90 = findNode(tree, (n) => n.props?.["data-t3p-hs-tip"] === "1");
+        assert.equal(JSON.stringify(tip90).includes(oldest.props["data-date"]), false, "P2-7: footer must no longer display out-of-range date");
+      }
+
+      // P2-3: web.js preserves worktreePath on state.active & bumps projectsRev on useProjects() changes
+      {
+        const wSrc = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
+        assert.ok(wSrc.includes("worktreePath: nextWorktreePath,") && wSrc.includes("prev.worktreePath === nextWorktreePath"), "P2-3: web.js must preserve and compare worktreePath on state.active");
+        assert.ok(wSrc.includes("state.projectsRev = (state.projectsRev || 0) + 1;"), "P2-3: HostProjectsReader must bump projectsRev on change");
+        assert.ok(wSrc.includes("t3pResolveEffectiveBackdrop(snap.canvasBackdrop, snap.wallpaperData)"), "P2-5: web.js must pass effective backdrop to plaque");
+      }
+
+      // P2-8: no stale v0.15.0 / v0.20.0 file-header declarations in runtime JS/CSS/MJS
+      for (const f of ["physics.js", "shader.js", "toolbox.js", "effort.js", "settings.js", "vial.js", "web.js", "prism.css", "enhance.js", "lib/prism-storage.mjs"]) {
+        const firstLine = (await fs.readFile(path.join(ROOT, f), "utf8")).split(/\r?\n/, 1)[0];
+        assert.ok(firstLine.includes("v0.22.1"), `P2-8: ${f} header must declare v0.22.1, got: ${firstLine}`);
+      }
     }
   }
 });

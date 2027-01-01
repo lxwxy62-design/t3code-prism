@@ -1,4 +1,4 @@
-// T3 Prism v0.22.0 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
+// T3 Prism v0.22.1 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
 // Interactive optical prism border engine, smooth caret, 5-step CSS.highlights ink feathering,
 // live stream TTFT/TPS meter, smart Turn Bar, selection mini-bar, focus guard, sticky code folding,
 // conversation-aware zero-occlusion layout bounds, code line numbers, wide-table shadows,
@@ -1895,6 +1895,15 @@ function t3pCreateStreamMeter(options) {
 // ---------- V15: Atmospheric Canvas Backdrop & Optional Local Wallpaper Scrim (0fps idle) ----------
 const T3P_SAFE_WALLPAPER_RE = /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/;
 
+function t3pResolveEffectiveBackdrop(rawBackdrop, wallpaperData) {
+  const backdrop = ["native", "aurora", "grid", "wallpaper", "porcelain", "ceramic", "obsidian", "mica"].includes(rawBackdrop)
+    ? rawBackdrop
+    : "native";
+  if (backdrop !== "wallpaper") return backdrop;
+  const rawData = typeof wallpaperData === "string" ? wallpaperData.trim() : "";
+  return rawData.length <= 1_400_000 && T3P_SAFE_WALLPAPER_RE.test(rawData) ? "wallpaper" : "native";
+}
+
 function t3pCreateCanvasBackdrop() {
   let bgEl = null;
   let lastImg = "";
@@ -1988,7 +1997,7 @@ function t3pCreateCanvasBackdrop() {
       root.style.removeProperty("--t3p-custom-accent");
     }
 
-    const effective = backdrop === "wallpaper" && !validImg ? "native" : backdrop;
+    const effective = t3pResolveEffectiveBackdrop(rawBg, rawData);
     root.setAttribute("data-t3p-backdrop", effective);
     root.setAttribute("data-t3p-backdrop-intensity", intensity);
     root.setAttribute("data-t3p-backdrop-tone", tone);
@@ -2061,6 +2070,23 @@ function t3pCreateGalleryPlaque(options) {
   let moTimer = 0;
   let observedConv = null;
   let observedComp = null;
+  let observedHs = null;
+  const syncResizeObservers = (convEl, compEl, hsEl) => {
+    if (typeof ResizeObserver !== "function") return;
+    if (convEl === observedConv && compEl === observedComp && hsEl === observedHs) return;
+    if (convRo) convRo.disconnect();
+    observedConv = convEl;
+    observedComp = compEl;
+    observedHs = hsEl;
+    if (convEl || compEl || hsEl) {
+      convRo = new ResizeObserver(alignToConversation);
+      if (convEl) convRo.observe(convEl);
+      if (compEl && compEl !== convEl) convRo.observe(compEl);
+      if (hsEl && hsEl !== convEl && hsEl !== compEl) convRo.observe(hsEl);
+    } else {
+      convRo = null;
+    }
+  };
   const setAdmire = (on) => {
     if ((on && disposed) || typeof document === "undefined" || !document.documentElement) return;
     admiring = Boolean(on);
@@ -2071,16 +2097,28 @@ function t3pCreateGalleryPlaque(options) {
   const renderLabel = (compact) => {
     const tr = (options && options.tr) || ((zh) => zh);
     const names = {
-      ceramic: tr("暖陶纸面 · 按住透视", "Ceramic · Hold to peek"),
+      porcelain: tr("清瓷光晕 · 按住透视", "Porcelain · Hold to peek"),
+      ceramic: tr("暖陶书房 · 按住透视", "Ceramic · Hold to peek"),
+      obsidian: tr("曜石紫晶 · 按住透视", "Obsidian · Hold to peek"),
       mica: tr("液态云母 · 按住透视", "Liquid Mica · Hold to peek"),
-      wallpaper: tr("自定义壁纸 · 按住透视", "Wallpaper · Hold to peek"),
+      aurora: tr("极光薄雾 · 按住透视", "Aurora · Hold to peek"),
+      grid: tr("精密晶格 · 按住透视", "Optic Grid · Hold to peek"),
+      wallpaper: tr("壁纸透视 · 按住欣赏", "Wallpaper · Hold to peek"),
     };
-    const dotColors = { ceramic: "#d97757", mica: "#7dd3fc", wallpaper: "#818cf8" };
+    const dotColors = {
+      porcelain: "#0284c7",
+      ceramic: "#cc785c",
+      obsidian: "#8b5cf6",
+      mica: "#3b82f6",
+      aurora: "#0d9488",
+      grid: "#0ea5e9",
+      wallpaper: "#64748b",
+    };
     const full = names[currentBg] || names.wallpaper;
     pill.textContent = "";
     const dot = document.createElement("i");
     dot.className = "t3p-plaque-dot";
-    dot.style.background = dotColors[currentBg] || "#818cf8";
+    dot.style.background = dotColors[currentBg] || "#64748b";
     const txt = document.createElement("span");
     txt.textContent = compact ? tr("透视", "Peek") : full;
     pill.appendChild(dot);
@@ -2097,51 +2135,58 @@ function t3pCreateGalleryPlaque(options) {
       return;
     }
     const b = t3pGetConversationBounds();
-    if (b.modalOpen || (b.dockR && (b.vw < 720 || b.dockR.left < b.left + 170))) {
+    const hsPick = t3pFirstVis('[data-t3p-home-studio="1"]');
+    const hsEl = hsPick.el;
+    const hsR = hsPick.rect;
+    const hsGreetR = hsEl ? t3pVisRect(hsEl.querySelector('[data-t3p-hs-greet="1"]')) : null;
+    const hsCardR = hsEl ? t3pVisRect(hsEl.querySelector('.t3p-hs-card')) : null;
+    syncResizeObservers(b.conv, b.compEl, hsEl);
+    const hitsRect = (ax1, ay1, ax2, ay2, r, pad = 6) =>
+      Boolean(r && ax1 < r.right + pad && ax2 > r.left - pad && ay1 < r.bottom + pad && ay2 > r.top - pad);
+    const hitsHomeStudio = (ax1, ay1, ax2, ay2) =>
+      hitsRect(ax1, ay1, ax2, ay2, hsR, 6) ||
+      hitsRect(ax1, ay1, ax2, ay2, hsGreetR, 6) ||
+      hitsRect(ax1, ay1, ax2, ay2, hsCardR, 6);
+    const hidePlaque = () => {
       if (admiring) setAdmire(false);
       pill.hidden = true;
+    };
+    if (b.modalOpen || (b.dockR && (b.vw < 720 || b.dockR.left < b.left + 170))) {
+      hidePlaque();
       return;
     }
     const leftPx = Math.round(Math.max(14, b.left + 14));
-    const defaultW = 152;
+    const defaultW = 168;
     const defTop = b.vh - 40;
     const defBot = b.vh - 14;
-    const collidesComp = Boolean(
-      b.compR &&
-        leftPx < b.compR.right + 8 &&
-        leftPx + defaultW > b.compR.left - 8 &&
-        defTop < b.compR.bottom + 8 &&
-        defBot > b.compR.top - 8
-    );
-    const compact = collidesComp && b.width < 760;
-    const estW = compact ? 92 : 168;
+    const botBlocked =
+      hitsRect(leftPx, defTop, leftPx + defaultW, defBot, b.compR, 8) ||
+      hitsHomeStudio(leftPx, defTop, leftPx + defaultW, defBot);
+    const compact = botBlocked && b.width < 760;
+    const estW = compact ? 104 : 186;
     let topPx = Math.round(Math.max(52, b.topbarB + 8));
-    if (collidesComp) {
+    if (botBlocked) {
       if (b.findR && b.findR.left < leftPx + estW) {
         topPx = Math.round(Math.max(topPx, b.findR.bottom + 8));
       }
-      if (b.width < 520 && b.findR && b.compR && b.findR.bottom + 42 > b.compR.top) {
-        if (admiring) setAdmire(false);
-        pill.hidden = true;
+      if (
+        (b.width < 520 && b.findR && b.compR && b.findR.bottom + 42 > b.compR.top) ||
+        hitsHomeStudio(leftPx, topPx, leftPx + estW, topPx + 28) ||
+        hitsRect(leftPx, topPx, leftPx + estW, topPx + 28, b.compR, 8)
+      ) {
+        hidePlaque();
         return;
       }
     }
-    const pqTop = collidesComp ? topPx : defTop;
-    const pqBot = collidesComp ? topPx + 28 : defBot;
-    if (
-      b.popR &&
-      leftPx < b.popR.right + 8 &&
-      leftPx + estW > b.popR.left - 8 &&
-      pqTop < b.popR.bottom + 8 &&
-      pqBot > b.popR.top - 8
-    ) {
-      if (admiring) setAdmire(false);
-      pill.hidden = true;
+    const pqTop = botBlocked ? topPx : defTop;
+    const pqBot = botBlocked ? topPx + 28 : defBot;
+    if (hitsRect(leftPx, pqTop, leftPx + estW, pqBot, b.popR, 8)) {
+      hidePlaque();
       return;
     }
     renderLabel(compact);
     pill.style.left = leftPx + "px";
-    if (collidesComp) {
+    if (botBlocked) {
       pill.style.top = topPx + "px";
       pill.style.bottom = "auto";
     } else {
@@ -2149,17 +2194,17 @@ function t3pCreateGalleryPlaque(options) {
       pill.style.bottom = "14px";
     }
     pill.hidden = false;
-    if (typeof ResizeObserver === "function" && (b.conv !== observedConv || b.compEl !== observedComp)) {
-      if (convRo) convRo.disconnect();
-      observedConv = b.conv;
-      observedComp = b.compEl;
-      if (b.conv || b.compEl) {
-        convRo = new ResizeObserver(alignToConversation);
-        if (b.conv) convRo.observe(b.conv);
-        if (b.compEl && b.compEl !== b.conv) convRo.observe(b.compEl);
-      } else {
-        convRo = null;
-      }
+    const pr = typeof pill.getBoundingClientRect === "function" ? pill.getBoundingClientRect() : null;
+    if (
+      pr &&
+      pr.width > 0.5 &&
+      pr.height > 0.5 &&
+      (hitsRect(pr.left, pr.top, pr.right, pr.bottom, b.compR, 4) ||
+        hitsRect(pr.left, pr.top, pr.right, pr.bottom, b.popR, 4) ||
+        hitsHomeStudio(pr.left, pr.top, pr.right, pr.bottom))
+    ) {
+      hidePlaque();
+      return;
     }
   };
 
@@ -2193,7 +2238,8 @@ function t3pCreateGalleryPlaque(options) {
       if (disposed) return;
       const bg = String(next?.backdrop || "native");
       currentBg = bg;
-      wantVisible = !next?.focusMode && (bg === "ceramic" || bg === "mica" || bg === "wallpaper");
+      const plaqueBgs = new Set(["porcelain", "ceramic", "obsidian", "mica", "aurora", "grid", "wallpaper"]);
+      wantVisible = !next?.focusMode && plaqueBgs.has(bg);
       alignToConversation();
     },
     dispose() {
@@ -2210,6 +2256,7 @@ function t3pCreateGalleryPlaque(options) {
       }
       observedConv = null;
       observedComp = null;
+      observedHs = null;
       pill.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
@@ -2242,6 +2289,23 @@ function t3pCreateAnnotationBasket(options) {
   let moTimer = 0;
   let observedConv = null;
   let observedComp = null;
+  let observedHs = null;
+  const syncResizeObservers = (convEl, compEl, hsEl) => {
+    if (typeof ResizeObserver !== "function") return;
+    if (convEl === observedConv && compEl === observedComp && hsEl === observedHs) return;
+    if (convRo) convRo.disconnect();
+    observedConv = convEl;
+    observedComp = compEl;
+    observedHs = hsEl;
+    if (convEl || compEl || hsEl) {
+      convRo = new ResizeObserver(alignToConversation);
+      if (convEl) convRo.observe(convEl);
+      if (compEl && compEl !== convEl) convRo.observe(compEl);
+      if (hsEl && hsEl !== convEl && hsEl !== compEl) convRo.observe(hsEl);
+    } else {
+      convRo = null;
+    }
+  };
 
   const alignBasket = () => {
     if (disposed || !items.length) return;
@@ -2478,6 +2542,7 @@ function t3pCreateAnnotationBasket(options) {
       if (ro) { ro.disconnect(); ro = null; }
       observedConv = null;
       observedComp = null;
+      observedHs = null;
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("t3p-overlay-layout", onResize);

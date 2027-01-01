@@ -972,7 +972,7 @@ HARNESS_HTML = r"""<!doctype html>
         },
         server: {
           call: async (name, params) => {
-            if (name === "ping") return { ok: true, version: "0.22.0", platform: "win32" };
+            if (name === "ping") return { ok: true, version: "0.22.1", platform: "win32" };
             if (name === "translate-thought" || name === "translate-thought-test") {
               return { ok: true, text: "正在核对布局并验证无回归。", cached: false, provider: params?.provider || "free" };
             }
@@ -4174,9 +4174,10 @@ def main() -> int:
             assert 0.95 <= sq_182["fw"] / sq_182["fh"] <= 1.05 and 10 <= sq_182["fw"] <= 18, f"182d tiles must be crisp 1:1 squares: {sq_182}"
             assert 0.95 <= sq_182["lw"] / sq_182["lh"] <= 1.05 and 10 <= sq_182["lw"] <= 18, f"182d last tile must be crisp 1:1 square: {sq_182}"
             assert sq_182["col0"] == 7, f"Leftmost column must be a full 7-row Monday-Sunday wall: {sq_182}"
+            assert hs.locator('[data-t3p-hs-months="1"]').is_visible(), "Home Studio heatmap must show month ticks"
             assert hs.locator('[data-t3p-hs-legend="1"]').is_visible(), "Home Studio heatmap must show legend"
             assert hs.locator('[data-t3p-hs-scope="project"]').is_visible(), "Home Studio must show project scope toggle when projectId is set"
-            assert "三国演义" in hs.locator('[data-t3p-hs-metaphor="1"]').inner_text()
+            assert "百年孤独" in hs.locator('[data-t3p-hs-metaphor="1"]').inner_text()
             hs.locator('[data-t3p-hs-range="7"]').click()
             page.wait_for_timeout(60)
             assert hs.locator('.t3p-hs-cell:not(.is-pad).is-dim').count() == tile_count - 7
@@ -4240,7 +4241,7 @@ def main() -> int:
             metaphor_1 = hs.locator('[data-t3p-hs-metaphor="1"]').inner_text()
             hs.locator('[data-t3p-hs-metaphor="1"]').click()
             metaphor_2 = hs.locator('[data-t3p-hs-metaphor="1"]').inner_text()
-            assert metaphor_1 != metaphor_2 and "红楼梦" in metaphor_2, f"Metaphor click must cycle classical novels: {metaphor_1} vs {metaphor_2}"
+            assert metaphor_1 != metaphor_2 and "奥德赛" in metaphor_2, f"Metaphor click must cycle world classics: {metaphor_1} vs {metaphor_2}"
             hs.locator('[data-t3p-hs-tab="hub"]').click()
             page.wait_for_timeout(60)
             assert hs.locator('[data-t3p-hs-hub="1"]').is_visible()
@@ -4250,7 +4251,7 @@ def main() -> int:
             hs.locator('.t3p-hs-cell:not(.is-pad)').last.hover()
             page.wait_for_timeout(60)
             assert "token" in hs.locator('[data-t3p-hs-tip="1"]').inner_text().lower()
-            # Reset metaphor index back to 《三国演义》 (6 classics total -> 5 clicks from index 1)
+            # Reset metaphor index back to 《百年孤独》 (6 world classics total -> 5 clicks from index 1)
             for _ in range(5):
                 hs.locator('[data-t3p-hs-metaphor="1"]').click()
             page.wait_for_timeout(40)

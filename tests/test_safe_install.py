@@ -2084,6 +2084,7 @@ class SafeInstallTests(unittest.TestCase):
 
     def test_v0220_prior_whitelist_and_backup_dedup(self) -> None:
         self.assertIn("0.21.1", safe_install.KNOWN_PRIOR_PRISM_VERSIONS)
+        self.assertIn("0.22.0", safe_install.KNOWN_PRIOR_PRISM_VERSIONS)
         with tempfile.TemporaryDirectory(prefix="t3p_v0220_dedup_") as td:
             root = Path(td)
             bak_dir = root / "backups"

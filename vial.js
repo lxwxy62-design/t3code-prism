@@ -1,4 +1,4 @@
-// T3 Prism v0.15.0 — Scheme-A flat-bottom crystal cup, global Hit Rate terminology,
+// T3 Prism v0.22.1 — Scheme-A flat-bottom crystal cup, global Hit Rate terminology,
 // dual-window passive host quota block, DB/stream telemetry & 280ms big card (MIT).
 
 function T3PIcon({ h, name, size = 14, color = "currentColor" }) {
@@ -2323,7 +2323,7 @@ function T3PContextGuardBanner({
   );
 }
 
-// ---------- v0.22.0 Clean-Room Home Studio (Empty-Chat Only, Zero Quota Coupling) ----------
+// ---------- v0.22.1 Clean-Room Home Studio (Empty-Chat Only, Zero Quota Coupling) ----------
 function t3pTruncateGraphemes(raw, maxCount = 24) {
   let s = String(raw || "").slice(0, 1024).replace(/[\uD800-\uDBFF]$/, "");
   if (typeof s.toWellFormed === "function") s = s.toWellFormed();
@@ -2360,25 +2360,25 @@ function t3pHomeGreeting(hour, isZh, rawName = "") {
 function t3pHomeMetaphor(tokens, idx, isZh) {
   const safeTok = Math.max(0, Number(tokens) || 0);
   const classicsZh = [
-    ["《三国演义》", 580000],
-    ["《红楼梦》", 730000],
-    ["《西游记》", 610000],
-    ["《水浒传》", 680000],
-    ["《史记》", 520000],
-    ["《深入理解计算机系统》", 420000],
+    ["《百年孤独》", 260000],
+    ["《奥德赛》", 160000],
+    ["《战争与和平》", 760000],
+    ["《堂吉诃德》", 520000],
+    ["《沙丘》", 250000],
+    ["《指环王》", 620000],
   ];
   const classicsEn = [
-    ["The Odyssey", 120000],
-    ["War and Peace", 580000],
-    ["Don Quixote", 400000],
-    ["Moby-Dick", 210000],
-    ["Dune", 188000],
-    ["The Lord of the Rings", 480000],
+    ["One Hundred Years of Solitude", 260000],
+    ["The Odyssey", 160000],
+    ["War and Peace", 760000],
+    ["Don Quixote", 520000],
+    ["Dune", 250000],
+    ["The Lord of the Rings", 620000],
   ];
   const list = isZh ? classicsZh : classicsEn;
   const [title, unitTok] = list[Math.abs(Math.trunc(Number(idx) || 0)) % list.length];
   const count = safeTok <= 0 ? "0" : safeTok / unitTok >= 10 ? String(Math.round(safeTok / unitTok)) : Math.max(0.1, safeTok / unitTok).toFixed(1);
-  return isZh ? `你的 Token 用量相当于 ${count} 本${title}` : `Your token volume equals ~${count}x ${title}`;
+  return isZh ? `Token 用量约合 ${count} 本${title}` : `~${count}x ${title} in token volume`;
 }
 
 function t3pFmtBytes(bytes) {
@@ -2484,6 +2484,34 @@ function t3pPadCalendarDays(dayList) {
   return [...pads, ...dayList];
 }
 
+function t3pBuildMonthTicks(gridDays, numeric = false) {
+  if (!Array.isArray(gridDays) || !gridDays.length) return [];
+  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const colCount = Math.ceil(gridDays.length / 7);
+  const out = new Array(colCount).fill("");
+  let prevM = -1;
+  let lastShown = -99;
+  for (let c = 0; c < colCount; c += 1) {
+    let sample = null;
+    for (let r = 0; r < 7; r += 1) {
+      const item = gridDays[c * 7 + r];
+      if (item && !item.pad && typeof item.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.date)) {
+        sample = item.date;
+        break;
+      }
+    }
+    if (!sample) continue;
+    const m = Number(sample.slice(5, 7));
+    if (m < 1 || m > 12) continue;
+    if (c === 0 || (m !== prevM && c - lastShown >= 3)) {
+      out[c] = numeric ? String(m).padStart(2, "0") : names[m - 1];
+      lastShown = c;
+    }
+    prevM = m;
+  }
+  return out;
+}
+
 function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectInfo, pruneCcrCache, openToolbox, notify, tr }) {
   const { React, h } = host;
   const anchorRef = React.useRef(null);
@@ -2513,7 +2541,7 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
   const effScope = scopeMode === "project" && activePid ? "project" : "all";
   const projInfo = React.useMemo(
     () => (effScope === "project" && typeof resolveActiveProjectInfo === "function" ? resolveActiveProjectInfo(active) : null),
-    [effScope, active?.projectId, active?.threadId, active?.threadKey, active?.environmentId, active?.worktreePath, active?.worktree_path]
+    [effScope, active?.projectId, active?.threadId, active?.threadKey, active?.environmentId, active?.worktreePath, active?.worktree_path, snap?.projectsRev]
   );
   const normScopeWs = (raw) => {
     let s = String(raw || "").trim().replace(/\\/g, "/").replace(/^\/([A-Za-z]:\/)/, "$1");
@@ -2549,9 +2577,32 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
 
   React.useEffect(() => {
     setManualExpand(false);
+  }, [active?.threadKey, mode, activePid]);
+
+  React.useEffect(() => {
     setHoveredDay(null);
     setPinnedDay(null);
   }, [active?.threadKey, mode, effScope, activePid]);
+
+  React.useEffect(() => {
+    const activeList = spanDays === 182 ? snap?.homeStudioStats?.days182 : snap?.homeStudioStats?.days;
+    if (Array.isArray(activeList) && activeList.length === spanDays) {
+      const padded = t3pPadCalendarDays(activeList);
+      const byDate = new Map();
+      for (const d of padded) {
+        if (d && !d.pad && d.date) byDate.set(d.date, d);
+      }
+      setPinnedDay((prev) => (prev && byDate.has(prev.date) ? byDate.get(prev.date) : null));
+      setHoveredDay((prev) => (prev && byDate.has(prev.date) ? byDate.get(prev.date) : null));
+      return;
+    }
+    const d0 = new Date();
+    d0.setHours(0, 0, 0, 0);
+    d0.setDate(d0.getDate() - (spanDays - 1));
+    const cutoff = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-${String(d0.getDate()).padStart(2, "0")}`;
+    setPinnedDay((prev) => (prev && prev.date >= cutoff ? prev : null));
+    setHoveredDay((prev) => (prev && prev.date >= cutoff ? prev : null));
+  }, [spanDays, snap?.homeStudioStats, snap?.homeStudioStatsScope]);
 
   React.useEffect(() => {
     if (!enabled) {
@@ -2740,6 +2791,22 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
     });
   }, [enabled, isEmptyDom, isLocalEnv, active?.threadKey, desiredScopeTag, snap.homeStudioStatsVersion]);
 
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof Event !== "function") return undefined;
+    const fire = () => {
+      try { window.dispatchEvent(new Event("t3p-overlay-layout")); } catch {}
+    };
+    fire();
+    let rafId = 0;
+    if (typeof window.requestAnimationFrame === "function") {
+      rafId = window.requestAnimationFrame(() => { rafId = 0; fire(); });
+    }
+    return () => {
+      if (rafId && typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(rafId);
+      fire();
+    };
+  }, [enabled, isEmptyDom, hasComp, hsTab, spanDays, mode, manualExpand, extFound, heightBucket, compRect?.top, compRect?.ceilingTop, compRect?.width, compRect?.left, shouldDockComposer]);
+
   if (!enabled || !isEmptyDom || !active || !hasComp) {
     return null;
   }
@@ -2761,6 +2828,12 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
     ? stats.days
     : makeEmptyDays(90);
   const paddedDays = t3pPadCalendarDays(days);
+  const dayByDate = new Map();
+  for (const d of paddedDays) {
+    if (d && !d.pad && d.date) dayByDate.set(d.date, d);
+  }
+  const activePinnedDay = pinnedDay && dayByDate.has(pinnedDay.date) ? dayByDate.get(pinnedDay.date) : null;
+  const activeHoveredDay = hoveredDay && dayByDate.has(hoveredDay.date) ? dayByDate.get(hoveredDay.date) : null;
 
   const totals = stats?.totals || {
     all: { tokens: 0, cachedTokens: 0, inputTokens: 0, cacheHitPct: null, threads: 0, turns: 0, activeDays: 0, completedTasks: 0, topModel: "" },
@@ -2840,7 +2913,7 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
   const autoHandoffCount = Object.keys(snap?.handoffLinks || {}).length;
   const activeTone = t3pResolveCarrierTone(snap?.accentTone || "auto", active?.driver, active?.model);
   const activeDaysVal = Number.isFinite(Number(scopeTotals.activeDays)) ? Number(scopeTotals.activeDays) : streak;
-  const focusedDay = hoveredDay || pinnedDay;
+  const focusedDay = activeHoveredDay || activePinnedDay;
 
   const onCleanCache = async () => {
     if (!isLocalEnv || cleaning || typeof pruneCcrCache !== "function") return;
@@ -2875,6 +2948,13 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
     }
   };
 
+  const curBackdrop =
+    typeof t3pResolveEffectiveBackdrop === "function"
+      ? t3pResolveEffectiveBackdrop(snap?.canvasBackdrop, snap?.wallpaperData)
+      : snap?.canvasBackdrop === "wallpaper" &&
+        !(typeof snap?.wallpaperData === "string" && /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/.test(snap.wallpaperData.trim()))
+      ? "native"
+      : String(snap?.canvasBackdrop || "native");
   const hubError = Boolean(statsLoading || statsFailed || hub.ccrError);
   const hubMissing = !hubError && Boolean(hub.ccrMissing);
   if (showCompact) {
@@ -2893,6 +2973,7 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
         className: "t3p-home-studio is-compact",
         "data-t3p-home-studio": "1",
         "data-t3p-home-mode": "compact",
+        "data-t3p-hs-backdrop": curBackdrop,
         "data-t3p-tone": activeTone,
         style: anchorStyle,
       },
@@ -2931,6 +3012,11 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
         [tr("主力模型", "Top Model"), scopeTotals.topModel || "—", hasActivity ? tr(`高峰 ${pkStart}–${pkEnd}`, `Peak ${pkStart}–${pkEnd}`) : "—"],
       ];
 
+  const projBadgeLabel = effScope === "project" ? String(projInfo?.projectTitle || projInfo?.projectKey || activePid || "").trim() : "";
+  const monthTicks = statsUnavailable ? [] : t3pBuildMonthTicks(paddedDays, curBackdrop === "grid");
+  const spanTag = rangeKey === "7" ? "7D" : rangeKey === "30" ? "30D" : spanDays === 182 ? "6M" : "90D";
+  const scopeMicroTag = `${effScope === "project" ? "PROJECT" : "LOCAL"} · ${spanTag}${isTruncated ? " · 10K" : ""}`;
+
   return h(
     "section",
     {
@@ -2938,6 +3024,7 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
       className: "t3p-home-studio",
       "data-t3p-home-studio": "1",
       "data-t3p-home-mode": "full",
+      "data-t3p-hs-backdrop": curBackdrop,
       "data-t3p-tone": activeTone,
       "aria-label": tr("空会话工作台概览", "Home Studio"),
       style: anchorStyle,
@@ -2947,14 +3034,30 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
       { className: "t3p-hs-ext-greet", "data-t3p-hs-greet": "1" },
       h(
         "span",
-        { className: "t3p-hs-mark", "aria-hidden": "true" },
+        { className: "t3p-hs-ext-left" },
         h(
-          "svg",
-          { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" },
-          h("path", { d: "M12 3L4.5 20L12 15.8L19.5 20L12 3Z" })
-        )
+          "span",
+          { className: "t3p-hs-mark", "aria-hidden": "true" },
+          h(
+            "svg",
+            { viewBox: "0 0 24 24", width: 17, height: 17, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" },
+            h("path", { d: "M12 2L20 9.5L12 22L4 9.5L12 2Z" }),
+            h("path", { d: "M4 9.5H20M12 2V22", strokeOpacity: "0.48" })
+          )
+        ),
+        h("h2", { className: "t3p-hs-greet" }, greeting)
       ),
-      h("h2", { className: "t3p-hs-greet" }, greeting)
+      projBadgeLabel
+        ? h(
+            "span",
+            {
+              className: "t3p-hs-proj-pill t3p-mono",
+              "data-t3p-hs-proj-id": "1",
+              title: projInfo?.workspaceRoot || projInfo?.projectKey || activePid || projBadgeLabel,
+            },
+            projBadgeLabel
+          )
+        : null
     ),
     h(
       "div",
@@ -2988,7 +3091,7 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
             ? h(
                 "div",
                 { className: "t3p-hs-ranges t3p-hs-scope", role: "group", "aria-label": tr("项目范围", "Project scope") },
-                [["all", tr("全部", "All")], ["project", tr("当前", "Here")]].map(([sk, label]) =>
+                [["all", tr("全部", "All")], ["project", tr("本项目", "Project")]].map(([sk, label]) =>
                   h(
                     "button",
                     {
@@ -3057,45 +3160,59 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
               ? h("div", { className: "t3p-hs-empty", "data-t3p-hs-empty": "1" }, statusNotice)
               : h(
                   "div",
-                  {
-                    className: "t3p-hs-grid is-cal" + (spanDays === 182 ? " is-182" : " is-90"),
-                    "data-t3p-hs-grid": "1",
-                    "data-t3p-hs-span": String(spanDays),
-                    onMouseLeave: () => setHoveredDay(null),
-                  },
-                  paddedDays.map((d) => {
-                    if (d.pad) {
-                      return h("span", { key: d.key, className: "t3p-hs-cell is-pad", "aria-hidden": "true" });
-                    }
-                    const dayIdx = days.indexOf(d);
-                    const offset = days.length - 1 - dayIdx;
-                    const lv = levelOf(d.tokens);
-                    const dim = offset >= rangeDays;
-                    const isPinned = Boolean(pinnedDay && pinnedDay.date === d.date);
-                    const ariaTxt = tr(
-                      `${d.date} · ${d.turns} 轮 · ${t3pFmtTok(d.tokens)} Token`,
-                      `${d.date} · ${d.turns} turns · ${t3pFmtTok(d.tokens)} tokens`
-                    );
-                    const togglePin = () => setPinnedDay((prev) => (prev && prev.date === d.date ? null : d));
-                    return h("button", {
-                      key: d.date,
-                      type: "button",
-                      className: "t3p-hs-cell" + (dim ? " is-dim" : "") + (isPinned ? " is-pinned" : ""),
-                      "data-lv": String(lv),
-                      "data-date": d.date,
-                      "aria-label": ariaTxt,
-                      title: ariaTxt,
-                      "aria-pressed": isPinned ? "true" : "false",
-                      tabIndex: 0,
-                      onMouseEnter: () => setHoveredDay(d),
-                      onFocus: () => setHoveredDay(d),
-                      onBlur: () => setHoveredDay((prev) => (prev && prev.date === d.date ? null : prev)),
-                      onClick: togglePin,
-                      onKeyDown: (ev) => {
-                        if (ev.key === "Escape") { setPinnedDay(null); setHoveredDay(null); }
-                      },
-                    });
-                  })
+                  { className: "t3p-hs-cal-wrap" },
+                  h(
+                    "div",
+                    {
+                      className: "t3p-hs-months t3p-mono" + (spanDays === 182 ? " is-182" : " is-90"),
+                      "data-t3p-hs-months": "1",
+                      "aria-hidden": "true",
+                      style: spanDays === 182 && monthTicks.length ? { gridTemplateColumns: `repeat(${monthTicks.length}, minmax(0, 1fr))` } : undefined,
+                    },
+                    monthTicks.map((lbl, idx) => h("span", { key: idx }, lbl))
+                  ),
+                  h(
+                    "div",
+                    {
+                      className: "t3p-hs-grid is-cal" + (spanDays === 182 ? " is-182" : " is-90"),
+                      "data-t3p-hs-grid": "1",
+                      "data-t3p-hs-span": String(spanDays),
+                      onMouseLeave: () => setHoveredDay(null),
+                    },
+                    paddedDays.map((d) => {
+                      if (d.pad) {
+                        return h("span", { key: d.key, className: "t3p-hs-cell is-pad", "aria-hidden": "true" });
+                      }
+                      const dayIdx = days.indexOf(d);
+                      const offset = days.length - 1 - dayIdx;
+                      const lv = levelOf(d.tokens);
+                      const dim = offset >= rangeDays;
+                      const isPinned = Boolean(activePinnedDay && activePinnedDay.date === d.date);
+                      const ariaTxt = tr(
+                        `${d.date} · ${d.turns} 轮 · ${t3pFmtTok(d.tokens)} Token`,
+                        `${d.date} · ${d.turns} turns · ${t3pFmtTok(d.tokens)} tokens`
+                      );
+                      const togglePin = () => setPinnedDay((prev) => (prev && prev.date === d.date ? null : d));
+                      return h("button", {
+                        key: d.date,
+                        type: "button",
+                        className: "t3p-hs-cell" + (dim ? " is-dim" : "") + (isPinned ? " is-pinned" : ""),
+                        "data-lv": String(lv),
+                        "data-date": d.date,
+                        "aria-label": ariaTxt,
+                        title: ariaTxt,
+                        "aria-pressed": isPinned ? "true" : "false",
+                        tabIndex: 0,
+                        onMouseEnter: () => setHoveredDay(d),
+                        onFocus: () => setHoveredDay(d),
+                        onBlur: () => setHoveredDay((prev) => (prev && prev.date === d.date ? null : prev)),
+                        onClick: togglePin,
+                        onKeyDown: (ev) => {
+                          if (ev.key === "Escape") { setPinnedDay(null); setHoveredDay(null); }
+                        },
+                      });
+                    })
+                  )
                 ),
             h(
               "div",
@@ -3105,8 +3222,8 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
                 null,
                 !statsUnavailable && focusedDay
                   ? tr(
-                      `${focusedDay.date} · ${focusedDay.threads} 会话 · ${t3pFmtTok(focusedDay.tokens)} Token${pinnedDay && pinnedDay.date === focusedDay.date ? "（已锁）" : ""}`,
-                      `${focusedDay.date} · ${focusedDay.threads} chats · ${t3pFmtTok(focusedDay.tokens)} tok${pinnedDay && pinnedDay.date === focusedDay.date ? " (pinned)" : ""}`
+                      `${focusedDay.date} · ${focusedDay.threads} 会话 · ${t3pFmtTok(focusedDay.tokens)} Token${activePinnedDay && activePinnedDay.date === focusedDay.date ? "（已锁）" : ""}`,
+                      `${focusedDay.date} · ${focusedDay.threads} chats · ${t3pFmtTok(focusedDay.tokens)} tok${activePinnedDay && activePinnedDay.date === focusedDay.date ? " (pinned)" : ""}`
                     )
                   : statusNotice || tr("悬停或点击方格查看当天本地统计", "Hover or click a tile for daily stats")
               ),
@@ -3125,11 +3242,7 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
                 h(
                   "span",
                   null,
-                  statsUnavailable
-                    ? "—"
-                    : rangeKey === "all" && spanDays === 182
-                    ? tr(isTruncated ? "半年 · 近 1 万轮" : `半年 · ${effScope === "project" ? "当前" : "本机"}`, isTruncated ? "6m · Last 10k" : `6m · ${effScope === "project" ? "Project" : "Local"}`)
-                    : tr(isTruncated ? `${rangeDays} 天 · 近 1 万轮` : `${rangeDays} 天 · ${effScope === "project" ? "当前" : "本机"}`, isTruncated ? `${rangeDays}d · Last 10k` : `${rangeDays}d · ${effScope === "project" ? "Project" : "Local"}`)
+                  statsUnavailable ? "—" : scopeMicroTag
                 )
               )
             ),

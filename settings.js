@@ -1,4 +1,4 @@
-// T3 Prism v0.15.0 — Refactored 4-Group Scheme-A Settings View (Canvas Backdrops, Wallpaper Scrim, Global Hit Rate).
+// T3 Prism v0.22.1 — Refactored 4-Group Scheme-A Settings View (Canvas Backdrops, Wallpaper Scrim, Global Hit Rate).
 // Loaded in strict mode after effort.js and before web.js. Zero external dependencies.
 
 const T3P_WALLPAPER_MIME_RE = /^image\/(png|jpeg|jpg|webp|gif|avif)$/i;

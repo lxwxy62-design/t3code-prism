@@ -2,8 +2,8 @@
   "id": "t3-prism",
   "apiVersion": 11,
   "name": "T3 棱镜工具箱",
-  "version": "0.22.0",
-  "description": "T3 Code 棱镜工具箱 v0.22.0（MIT）：全视口零遮挡边界避让（铭牌/批注篮/导航条/预算胶囊/双横幅/超矮屏紧凑条）、长回复浮动标题大纲、页内 CSS.highlights 查找与仅代码过滤、代码行号与宽表横滚阴影及零耦合底座。",
+  "version": "0.22.1",
+  "description": "T3 Code 棱镜工具箱 v0.22.1（MIT）：A+B 混合空会话工作台（居中顶脊与无框细线指标、8 套背景全联动热力图、26 周正方形周一齐边、世界典籍比喻、项目身份徽标）、零遮挡避让、大纲与页内查找。",
   "author": "Lim nuli",
   "repository": "https://github.com/lxwxy62-design/t3code-prism",
   "license": "MIT",
@@ -16,7 +16,7 @@
   "locales": {
     "en": {
       "name": "T3 Prism",
-      "description": "T3 Prism v0.22.0 (MIT): zero-occlusion conversation-aware positioning across overlays/viewports, floating reply heading outline, CSS.highlights in-page & code-only find, code line numbers, wide-table scroll shadows, Home Studio & zero quota coupling."
+      "description": "T3 Prism v0.22.1 (MIT): A+B hybrid Home Studio with centered prism ridge, hairline KPI grid, 8 backdrop-matched square heatmap themes, world-classic metaphors, project ID pill, zero-occlusion overlays, outline & CSS.highlights find."
     }
   }
 }

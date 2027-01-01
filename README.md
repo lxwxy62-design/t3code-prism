@@ -1,12 +1,12 @@
 # T3 棱镜工具箱（`t3code-prism`）
 
-面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室编写的 **MIT 开源**光学遥测、空会话 Home Studio、单源脱敏压缩中枢与多 Agent 工作流增强套件（**`v0.22.0`**）。
+面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室编写的 **MIT 开源**光学遥测、空会话 Home Studio、单源脱敏压缩中枢与多 Agent 工作流增强套件（**`v0.22.1`**）。
 
 > **独立边界**：本插件与 `t3code-quota-panel` **完全独立**（独立扩展 ID `t3-prism`、独立存储与样式，不含任何端口、额度后端或账单逻辑）；仅通过可选只读浏览器事件 `t3x:carrier-pulse` 联动（未装额度面板时静默独立运行）。除可选被动展示外，插件还提供用于定位额度面板的双向事件跳转。
 
 ## 快速开始（推荐通用 ZIP 安装）
 
-1. 前往 Releases 下载 **`t3code-prism-v0.22.0.zip`**（运行包已瘦身 **~95%**，仅约 `475 KB`）并核对 **`SHA256SUMS.txt`**；
+1. 前往 Releases 下载 **`t3code-prism-v0.22.1.zip`**（运行包已瘦身 **~95%**，仅约 `475 KB`）并核对 **`SHA256SUMS.txt`**；
 2. 打开 T3 Code Extensions → **Settings → Extensions** → 选择 ZIP 安装启用；
 3. 快捷键 **`Ctrl+Alt+P`**（macOS **`⌘⌥P`**）呼出 Prism Dock 抽屉，**`Alt+Shift+Z`** 开关专注模式，**`Alt+Shift+F`** 页内查找对话与代码。
 
@@ -20,6 +20,11 @@
 
 - **隐私与零外发**：所有遥测、草稿保险库、CCR/FTS5 缓存与跨 Agent 项目记忆仅落本机磁盘，自动递归脱敏密钥、对象型凭据与 PowerShell 敏感参数，绝不上传第三方服务器。
 - **可选 MCP 伴侣**：需 **Node.js `>= 22.5`**（依赖内置 `node:sqlite`，零 npm 依赖），直接复用共享模块 `lib/prism-storage.mjs`。
+
+## `v0.22.1` 核心亮点
+
+- **A+B 混合空会话工作台 & 8 套背景全联动**：采用居中 1.5px 光学棱镜顶脊（去右上角单光晕）与无框细线 KPI 网格（告别“大卡套小卡”）；替换原有尖角图标为切面菱形棱镜标，顶部右侧新增可读项目身份徽标，底栏切换为 6 部世界典籍比喻（《百年孤独》《奥德赛》《战争与和平》《堂吉诃德》《沙丘》《指环王》），热力图默认 **26 周（半年）周一齐边 1:1 正方形** 并补齐防撞月份刻度与 `LOCAL · 6M` 英文微标。`native` / `porcelain` / `ceramic`（暖陶书签带 + 衬线问候）/ `obsidian` / `mica`（底缘折射）/ `aurora` / `grid`（四角取景 L 标 + 数字月份）/ `wallpaper`（高对比磨砂护盾）8 套明暗风格全部一一对应。
+- **安装连续性与跨平台 CI 加固**：`safe_install.py` 白名单纳入 `"0.22.0"`；修复 `test_safe_install.py` 在 Ubuntu POSIX `_pid_exists` 模拟与 Windows 8.3 短路径下的两处跨平台断言。
 
 ## `v0.22.0` 核心亮点
 

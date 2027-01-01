@@ -1,4 +1,4 @@
-// T3 Prism v0.15.0 — Scheme-A flat-bottom crystal cup, atmospheric canvas backdrops, top-pill dock,
+// T3 Prism v0.22.1 — Scheme-A flat-bottom crystal cup, atmospheric canvas backdrops, top-pill dock,
 // global Hit Rate terminology, refactored 4-group Settings, English Starlight Effort Slider & 5-thread Vault (MIT).
 // 100% independent from quota panels: separate ID, storage, styles, and zero quota/billing code.
 
@@ -664,6 +664,7 @@
     homeStudioStatsAt: 0,
     homeStudioStatsScope: "all",
     homeStudioStatsVersion: 0,
+    projectsRev: 0,
     localEnvironmentId: "",
     projectMemoryByKey: {},
     seenMemoryByKey: {},
@@ -6043,12 +6044,19 @@
       (typeof chatProps?.branch === "string" && chatProps.branch.trim()) ||
       (typeof matchedThread?.branch === "string" && matchedThread.branch.trim()) ||
       null;
+    const nextWorktreePath =
+      (typeof chatProps?.worktreePath === "string" && chatProps.worktreePath.trim()) ||
+      (typeof chatProps?.worktree_path === "string" && chatProps.worktree_path.trim()) ||
+      (typeof matchedThread?.worktreePath === "string" && matchedThread.worktreePath.trim()) ||
+      (typeof matchedThread?.worktree_path === "string" && matchedThread.worktree_path.trim()) ||
+      null;
     const same =
       prev &&
       prev.threadKey === nextKey &&
       prev.threadId === (chatProps?.threadId || null) &&
       prev.environmentId === (chatProps?.environmentId || null) &&
       prev.projectId === (chatProps?.projectId || null) &&
+      prev.worktreePath === nextWorktreePath &&
       prev.model === (nextModel || null) &&
       prev.driver === (nextDriver || null) &&
       prev.branch === nextBranch &&
@@ -6068,6 +6076,8 @@
         threadId: chatProps?.threadId || null,
         environmentId: chatProps?.environmentId || null,
         projectId: chatProps?.projectId || null,
+        worktreePath: nextWorktreePath,
+        worktree_path: nextWorktreePath,
         model: nextModel || null,
         driver: nextDriver || null,
         branch: nextBranch,
@@ -6461,7 +6471,13 @@
       });
       if (typeof t3pCreateGalleryPlaque === "function") {
         if (!plaqueRef.current) plaqueRef.current = t3pCreateGalleryPlaque({ tr: (a, b) => trRef.current(a, b) });
-        plaqueRef.current.updateState({ backdrop: snap.canvasBackdrop, focusMode: snap.focusMode });
+        const effectiveBackdrop =
+          typeof t3pResolveEffectiveBackdrop === "function"
+            ? t3pResolveEffectiveBackdrop(snap.canvasBackdrop, snap.wallpaperData)
+            : snap.canvasBackdrop === "wallpaper" && !normWallpaper(snap.wallpaperData)
+            ? "native"
+            : snap.canvasBackdrop;
+        plaqueRef.current.updateState({ backdrop: effectiveBackdrop, focusMode: snap.focusMode });
       }
     }, [snap.canvasBackdrop, snap.backdropIntensity, snap.wallpaperScrim, snap.wallpaperData, snap.composerSurface, snap.composerBgScrim, snap.composerBgData, snap.eyeCare, snap.eyeCareTint, snap.eyeCareSoftInk, snap.eyeCareNight, snap.nightActive, snap.readingPolish, snap.readingScale, snap.readingMeasure, snap.quietDiff, snap.quietSteps, snap.uiRadius, snap.codeFont, snap.codeLigatures, snap.userBubbleStyle, snap.focusMode, snap.accentTone, snap.availableProviders, active?.driver, active?.model, resolvedTone, isDark]);
 
@@ -6851,7 +6867,7 @@
       const envId = normEnvId(act?.environmentId);
       const matched = findMatchingThread(list, tid, envId);
       const fl = getThreadStateFlags(matched, act);
-      const sig = `${envId}:${tid}|${fl.busy ? 1 : 0}|${fl.failed ? 1 : 0}|${matched?.model || ""}|${matched?.driver || matched?.defaultProvider || ""}|${matched?.projectId || ""}|${matched?.runtimeMode || ""}|${matched?.instanceId || matched?.providerInstanceId || ""}`;
+      const sig = `${envId}:${tid}|${fl.busy ? 1 : 0}|${fl.failed ? 1 : 0}|${matched?.model || ""}|${matched?.driver || matched?.defaultProvider || ""}|${matched?.projectId || ""}|${matched?.worktreePath || matched?.worktree_path || ""}|${matched?.runtimeMode || ""}|${matched?.instanceId || matched?.providerInstanceId || ""}`;
       if (sig !== lastSigRef.current) {
         lastSigRef.current = sig;
         if (
@@ -6890,7 +6906,18 @@
   }
   function HostProjectsReader() {
     const raw = host.agent.useProjects();
-    projectsRef.current = Array.isArray(raw) ? raw : [];
+    const list = Array.isArray(raw) ? raw : [];
+    const sig = list
+      .map((p) => `${p?.projectId || p?.id || ""}|${p?.environmentId || ""}|${p?.title || ""}|${p?.name || ""}|${p?.workspaceRoot || ""}`)
+      .join("||");
+    const lastSigRef = React.useRef("");
+    projectsRef.current = list;
+    React.useEffect(() => {
+      if (sig === lastSigRef.current) return;
+      lastSigRef.current = sig;
+      state.projectsRev = (state.projectsRev || 0) + 1;
+      emit();
+    }, [sig]);
     return null;
   }
 
