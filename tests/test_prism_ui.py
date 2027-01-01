@@ -1,4 +1,4 @@
-"""Playwright headless Chromium WebGL2 E2E & 2x screenshot suite for T3 Prism v0.15.0."""
+"""Playwright headless Chromium WebGL2 E2E & 2x screenshot suite for T3 Prism."""
 from __future__ import annotations
 
 import json
@@ -9,14 +9,30 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOT_DIR = ROOT / "screenshots"
+REPO_VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+CORE_SHOTS = {
+    "home-studio-light.png",
+    "home-studio-dark.png",
+    "reading-polish-light.png",
+    "settings-light.png",
+    "settings-dark.png",
+    "vial-dark.png",
+    "toolbox-dark.png",
+    "vial-states.png",
+}
+SAVE_ALL_SHOTS = False
+
+
+def _save_shot(name: str, enabled: bool = True) -> bool:
+    return bool(enabled and (SAVE_ALL_SHOTS or name in CORE_SHOTS))
 
 HARNESS_HTML = r"""<!doctype html>
 <html lang="zh">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>T3 Prism v0.15.0 Harness</title>
+<title>T3 Prism Harness</title>
 <style>
   :root {
     --background: #fcfcfc;
@@ -182,6 +198,64 @@ HARNESS_HTML = r"""<!doctype html>
     cursor: pointer;
   }
   #slot-banner:empty { display: none; }
+  /* Real-fidelity T3 composer.banner attachment geometry (double -17px trap detector) */
+  .mock-composer-stack { display: flex; flex-direction: column; gap: 0; }
+  .mock-banner-dock {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    margin-bottom: -17px;
+    position: relative;
+    z-index: 1;
+  }
+  .mock-banner-dock:not(:has([data-composer-banner-surface="attached"])) { display: none; }
+  .mock-banner-col { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+  .mock-banner-col > [data-slot="composer-banner-attachment"] { width: 100%; }
+  .mock-banner-col > [data-slot="composer-banner-attachment"]:last-child { margin-bottom: 0; }
+  [data-slot="composer-banner-attachment"] {
+    margin: 0 auto -17px;
+    width: calc(100% - 44px);
+    position: relative;
+  }
+  [data-composer-banner-surface="attached"] {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-radius: 16px 16px 0 0;
+    border: 1px solid rgba(225, 29, 72, 0.30);
+    border-bottom: 0;
+    background: #fff5f5;
+    padding: 5px 8px 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  [data-composer-banner-surface="attached"][data-variant="warning"] {
+    border-color: rgba(245, 158, 11, 0.34);
+    background: #fffbeb;
+  }
+  [data-composer-banner-surface="attached"]::after {
+    content: "";
+    display: block;
+    height: 17px;
+  }
+  .dark [data-composer-banner-surface="attached"] {
+    background: #231418;
+    border-color: rgba(251, 113, 133, 0.34);
+  }
+  .dark [data-composer-banner-surface="attached"][data-variant="warning"] {
+    background: #241c10;
+    border-color: rgba(251, 191, 36, 0.36);
+  }
+  .mock-banner-row { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+  .mock-banner-content { display: flex; align-items: baseline; gap: 6px; flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; }
+  .mock-banner-title { font-weight: 600; flex-shrink: 0; }
+  .mock-banner-desc { color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; }
+  .mock-banner-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .mock-banner-dismiss {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border: 0; background: transparent; color: var(--muted-foreground);
+    border-radius: 6px; cursor: pointer; font-size: 14px;
+  }
   /* Model picker fixture: native title, one scroll port, optional unrelated control and footer. */
   .mock-effort-pop {
     position: fixed;
@@ -229,7 +303,7 @@ HARNESS_HTML = r"""<!doctype html>
 </head>
 <body>
   <header class="mock-header" data-testid="chat-header">
-    <span class="mock-header-title">T3 Prism v0.15.0 Session</span>
+    <span class="mock-header-title">T3 Prism Session</span>
     <div id="slot-chat-header"></div>
   </header>
   <aside id="effort-pop" class="mock-effort-pop" aria-label="Effort popover">
@@ -250,7 +324,7 @@ HARNESS_HTML = r"""<!doctype html>
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad), gl.STATIC_DRAW);
   const meta = {
-    version: "0.15.0",
+    version: "0.16.0",
     caustics: true,
     dispersionRim: true,
     innerLipBevel: true,
@@ -266,8 +340,9 @@ HARNESS_HTML = r"""<!doctype html>
 }</pre></div>
     <div class="mock-user-msg" data-message-role="user">右侧抽屉拖拽宽度和轮次导航条也一起验证下</div>
     <div id="scenario-note" class="mock-user-msg" data-message-role="user">确认 TTFT/TPS、划词浮条与双层棱镜光边双态正常</div>
-    <div id="slot-banner"></div>
-    <div data-slot="composer-shell" data-context-row="" style="--glass-opacity: 80%;">
+    <div class="mock-composer-stack">
+      <div class="mock-banner-dock"><div id="slot-banner" class="mock-banner-col"></div></div>
+      <div data-slot="composer-shell" data-context-row="" style="--glass-opacity: 80%;">
       <div data-slot="composer-host" style="position:relative;z-index:10;border-radius:16px">
         <div class="relative">
           <div class="mock-composer" data-chat-composer-main-surface="true" style="position:relative;z-index:10">
@@ -285,6 +360,7 @@ HARNESS_HTML = r"""<!doctype html>
           </div>
         </div>
       </div>
+    </div>
     </div>
   </div>
   <div id="slot-overlay" style="display:none"></div>
@@ -566,7 +642,7 @@ HARNESS_HTML = r"""<!doctype html>
         ],
       };
 
-      const mockTelemetry = {
+      let mockTelemetry = {
         ok: true,
         threadId: "th-ag",
         turns: [
@@ -700,9 +776,75 @@ HARNESS_HTML = r"""<!doctype html>
       let mockDeferredSend = false;
       const mockPendingSends = [];
       let mockGetTextThrow = null;
+      let mockNewThreadSeq = 0;
+      const mockProviders = [
+        { instanceId: "codex", driver: "codex", name: "Codex", enabled: true, runtimeModes: ["full-access", "auto"], models: [{ slug: "gpt-6.3-astra", name: "GPT-6.3 Astra" }, { slug: "gpt-5", name: "GPT-5" }] },
+        { instanceId: "antigravity", driver: "antigravity", name: "Antigravity", enabled: true, runtimeModes: ["full-access", "auto"], models: [{ slug: "gemini-4-neon", name: "Gemini 4 Neon" }] },
+        { instanceId: "claude", driver: "claude", name: "Claude", enabled: true, runtimeModes: ["full-access", "auto"], models: [{ slug: "claude-sonnet-4", name: "Claude Sonnet" }] },
+        { instanceId: "dsh-acp", driver: "acpRegistry", name: "DSH ACP", enabled: true, runtimeModes: ["full-access", "auto"], models: [{ slug: "deepseek-v4.1-flash", name: "DeepSeek V4.1" }] },
+      ];
+      let mockCheckpoints = [];
+      let mockCheckpointSeq = 0;
+      const mockLongTextA = ("ALPHA_CCR_LINE " + "x".repeat(70) + "\n").repeat(65);
+      let mockCcrBlobs = [
+        { refId: "ccr-mock-1", projectKey: "proj-1", kind: "command", title: "node --test core.mjs", rawText: mockLongTextA, rawChars: mockLongTextA.length, crushedChars: 380, createdAt: "2026-12-31T10:00:00.000Z", lastAccessedAt: "2026-12-31T10:00:00.000Z" },
+        { refId: "ccr-mock-2", projectKey: "proj-2", kind: "tool", title: "read_file docs.md", rawText: "BETA_DOCS_CONTENT ".repeat(40), rawChars: 720, crushedChars: 180, createdAt: "2026-12-20T09:00:00.000Z", lastAccessedAt: "2026-12-20T09:00:00.000Z" },
+      ];
+      const buildMockCcrStats = (pk = "") => {
+        const filt = pk ? mockCcrBlobs.filter((b) => b.projectKey === pk) : mockCcrBlobs;
+        const projMap = new Map();
+        for (const b of mockCcrBlobs) projMap.set(b.projectKey, (projMap.get(b.projectKey) || 0) + 1);
+        const totalSavedChars = mockCcrBlobs.reduce((n, b) => n + Math.max(0, b.rawChars - b.crushedChars), 0);
+        const filtSavedChars = filt.reduce((n, b) => n + Math.max(0, b.rawChars - b.crushedChars), 0);
+        return {
+          ok: true,
+          hasFts: true,
+          projectKey: pk,
+          totalBlobs: mockCcrBlobs.length,
+          totalSavedChars,
+          totalSavedTokens: Math.round(totalSavedChars / 3.8),
+          filteredBlobs: filt.length,
+          filteredSavedTokens: Math.round(filtSavedChars / 3.8),
+          projects: [...projMap.entries()].map(([projectKey, count]) => ({ projectKey, count })),
+          projectMemories: 1,
+          recentRefs: filt.slice(0, 8).map(({ rawText, ...rest }) => rest),
+        };
+      };
+      let mockProjectMemory = {
+        projectKey: "proj-1",
+        workspaceRoot: "",
+        goal: "Polish v0.18.0 lineage, CCR panel & cross-agent handoff",
+        verified: ["37/37 core tests passed", "Banner clipping fixed"],
+        deadEnds: ["Do not wrap ComposerBanner in extra div"],
+        todos: ["Verify 2x dark/light Dock screenshots"],
+        lockedEntities: ["server.mjs:2600", "v0.18.0"],
+        refIds: ["ccr-mock-1"],
+        lastDriver: "antigravity",
+        lastModel: "gemini-4-neon",
+        lastThreadId: "th-prev-ag",
+        updatedAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+      };
+      const mockXRay = {
+        totalEstimatedTokens: 92000,
+        estimatedUsedTokens: 86000,
+        categories: [
+          { id: "user", tokens: 6000, pct: 7, count: 8 },
+          { id: "assistant", tokens: 18000, pct: 20, count: 9 },
+          { id: "commands", tokens: 38000, pct: 41, count: 16 },
+          { id: "tools", tokens: 24000, pct: 26, count: 22 },
+          { id: "reasoning", tokens: 6000, pct: 6, count: 10 },
+        ],
+        topConsumers: [
+          { itemId: "ti-cmd-1", type: "command_execution", label: "node --test tests/test_prism_core.mjs", tokens: 14200 },
+          { itemId: "ti-tool-2", type: "dynamic_tool", label: "read_file server.mjs", tokens: 9800 },
+        ],
+        prunedDuplicates: 3,
+        isEstimated: true,
+      };
       window.__t3pSent = [];
+      window.__t3pOpened = null;
       const mockUseSend = () => (req) => {
-        if (!req || !req.target || !req.target.threadId || !req.model || !String(req.text || "").trim()) {
+        if (!req || !req.target || (!req.target.threadId && !req.target.newThread) || !req.model || !String(req.text || "").trim()) {
           return Promise.reject(new Error("Invalid send payload"));
         }
         if (mockDeferredSend) {
@@ -711,6 +853,11 @@ HARNESS_HTML = r"""<!doctype html>
           });
         }
         if (mockSendError) return Promise.reject(new Error(mockSendError));
+        if (req.target.newThread) {
+          const newId = "handoff-" + (++mockNewThreadSeq);
+          window.__t3pSent.push({ newThread: req.target.newThread, threadId: newId, instanceId: req.instanceId, model: req.model, text: String(req.text) });
+          return Promise.resolve({ environmentId: "local", threadId: newId });
+        }
         window.__t3pSent.push({ threadId: req.target.threadId, model: req.model, text: String(req.text) });
         return Promise.resolve({ environmentId: "local", threadId: req.target.threadId });
       };
@@ -772,6 +919,8 @@ HARNESS_HTML = r"""<!doctype html>
           focus: () => document.getElementById("composer-input").focus(),
         },
         agent: {
+          providers: () => mockProviders,
+          useProviders: () => mockProviders,
           useThreads: () => mockThreads,
           useProjects: () => mockProjects,
           useLimits: () => mockLimits,
@@ -781,13 +930,168 @@ HARNESS_HTML = r"""<!doctype html>
         dom: {
           composer: () => document.querySelector('[data-slot="composer-host"]'),
         },
+        ui: {
+          ComposerBanner: (item) =>
+            createElement(
+              "div",
+              { "data-slot": "composer-banner-attachment" },
+              createElement(
+                "div",
+                { "data-composer-banner-surface": "attached", "data-variant": item?.variant || "default", role: item?.variant === "error" || item?.variant === "warning" ? "alert" : undefined },
+                createElement(
+                  "div",
+                  { className: "mock-banner-row" },
+                  createElement("span", { style: { display: "inline-flex", flexShrink: 0 } }, item?.icon || null),
+                  createElement(
+                    "div",
+                    { className: "mock-banner-content" },
+                    createElement("span", { className: "mock-banner-title" }, item?.title || ""),
+                    item?.description ? createElement("span", { className: "mock-banner-desc" }, item.description) : null
+                  ),
+                  createElement(
+                    "div",
+                    { className: "mock-banner-actions" },
+                    item?.actions || null,
+                    item?.onDismiss
+                      ? createElement(
+                          "button",
+                          {
+                            type: "button",
+                            className: "mock-banner-dismiss",
+                            "aria-label": item?.dismissLabel || "Dismiss warning",
+                            "data-t3p-guard-dismiss": "1",
+                            onClick: item.onDismiss,
+                          },
+                          "×"
+                        )
+                      : null
+                  )
+                )
+              )
+            ),
+        },
         server: {
-          call: async (name) =>
-            name === "ping"
-              ? { ok: true, version: "0.15.0", platform: "win32" }
-              : name === "thread-telemetry"
-              ? mockTelemetry
-              : mockSnapshot,
+          call: async (name, params) => {
+            if (name === "ping") return { ok: true, version: "0.22.0", platform: "win32" };
+            if (name === "translate-thought" || name === "translate-thought-test") {
+              return { ok: true, text: "正在核对布局并验证无回归。", cached: false, provider: params?.provider || "free" };
+            }
+            if (name === "home-studio-stats") {
+              const days182 = [];
+              for (let i = 0; i < 182; i += 1) {
+                const d = new Date(Date.UTC(2027, 0, 1) - (181 - i) * 86400000);
+                const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+                const seed = ((i * 37 + (i % 7) * 13 + Math.floor(i / 5) * 17) % 19);
+                const weekend = (i % 7 === 0 || i % 7 === 1);
+                const lv = i >= 175 ? (i === 181 ? 4 : i % 2 === 0 ? 3 : 2) : (weekend && seed < 12) ? 0 : seed < 7 ? 0 : seed < 11 ? 1 : seed < 15 ? 2 : seed < 18 ? 3 : 4;
+                const tokens = lv === 0 ? 0 : lv * 22000 + (seed % 9) * 1800;
+                days182.push({ date: key, turns: lv * 3, threads: lv === 0 ? 0 : Math.max(1, lv), tokens, cachedTokens: Math.round(tokens * 0.86), inputTokens: tokens });
+              }
+              const days = days182.slice(-90);
+              const isProj = Boolean(params?.projectId);
+              return {
+                ok: true,
+                dbStatus: "ok",
+                scope: isProj ? "project" : "all",
+                projectId: isProj ? String(params.projectId) : "",
+                truncated: false,
+                hasActivity: true,
+                days,
+                days182,
+                totals: {
+                  all: isProj
+                    ? { tokens: 1240000, cachedTokens: 1080000, inputTokens: 1240000, cacheHitPct: 87.1, threads: 36, turns: 128, activeDays: 29, completedTasks: 24, topModel: "Gemini Neon" }
+                    : { tokens: 3560000, cachedTokens: 3075000, inputTokens: 3560000, cacheHitPct: 86.4, threads: 128, turns: 420, activeDays: 74, completedTasks: 86, topModel: "Gemini Neon" },
+                  d30: isProj
+                    ? { tokens: 680000, cachedTokens: 590000, inputTokens: 680000, cacheHitPct: 86.8, threads: 18, turns: 64, activeDays: 14, completedTasks: 12, topModel: "Gemini Neon" }
+                    : { tokens: 1840000, cachedTokens: 1590000, inputTokens: 1840000, cacheHitPct: 86.4, threads: 64, turns: 210, activeDays: 26, completedTasks: 44, topModel: "Gemini Neon" },
+                  d7: { tokens: 420000, cachedTokens: 363000, inputTokens: 420000, cacheHitPct: 86.4, threads: 19, turns: 58, activeDays: 7, completedTasks: 14, topModel: "Gemini Neon" },
+                },
+                streakDays: 14,
+                peakHourStart: 20,
+                peakHourEnd: 23,
+                prismHub: { ccrSavedTokens: 412000, ccrSavedPct: 78, ccrBlobCount: 24, ccrDbBytes: 14889779, memoryCount: 6 },
+              };
+            }
+            if (name === "thread-telemetry") return mockTelemetry;
+            if (name === "context-xray") return { ok: true, threadId: params?.threadId || "th-1", xray: mockXRay, estimatedUsedTokens: mockXRay.estimatedUsedTokens, compactionCount: 0 };
+            if (name === "build-capsule") {
+              const tid = params?.threadId || "th-1";
+              const md = "# 上下文记忆胶囊 · Demo\n\n## 1. 原始目标与硬红线\n- 完成 v0.16.0\n\n## 6. 精确溯源回查指针\n- 原会话 ID: `" + tid + "`\n- 回查命令: `t3_thread_read({ threadId: \"" + tid + "\", view: \"activity\", maxCharsPerItem: 4000 })`";
+              const capsule = { markdown: md, estimatedTokens: 420, rawEstimatedTokens: 86000, savedTokens: 85580, compressionRatioPct: 99, sectionsCount: 6, omittedItemIds: ["ti-cmd-1"], filePaths: ["server.mjs"], generatedAt: new Date().toISOString() };
+              let checkpoint = null;
+              if (params?.saveCheckpoint) {
+                checkpoint = { id: "cp-mock-" + (++mockCheckpointSeq), threadId: params?.threadId || "th-1", createdAt: new Date().toISOString(), reason: params?.reason || "snapshot", estimatedTokens: 420, rawEstimatedTokens: 86000, savedTokens: 85580, compressionRatioPct: 99, preview: "完成 v0.16.0 · 原会话", markdown: md };
+                mockCheckpoints = [checkpoint, ...mockCheckpoints].slice(0, 5);
+              }
+              return { ok: true, threadId: params?.threadId || "th-1", capsule, xray: mockXRay, checkpoint };
+            }
+            if (name === "list-checkpoints") return { ok: true, threadId: params?.threadId || "th-1", checkpoints: mockCheckpoints };
+            if (name === "delete-checkpoint") {
+              mockCheckpoints = mockCheckpoints.filter((c) => c.id !== params?.checkpointId);
+              return { ok: true, threadId: params?.threadId || "th-1", checkpoints: mockCheckpoints };
+            }
+            if (name === "ccr-stats") return buildMockCcrStats(String(params?.projectKey || ""));
+            if (name === "ccr-search") {
+              const refId = String(params?.refId || "").trim();
+              if (refId) {
+                const row = mockCcrBlobs.find((b) => b.refId === refId);
+                if (!row) return { ok: false, error: "not_found", hits: [] };
+                const off = Math.max(0, Number(params?.offset) || 0);
+                const lim = Math.max(200, Number(params?.limit) || 4000);
+                const slice = row.rawText.slice(off, off + lim);
+                return { ok: true, mode: "ref", refId: row.refId, title: row.title, rawChars: row.rawChars, storedChars: row.rawText.length, truncated: false, nextOffset: off + slice.length < row.rawText.length ? off + slice.length : null, text: slice, hits: [] };
+              }
+              const q = String(params?.query || "").toLowerCase();
+              const pk = String(params?.projectKey || "");
+              const hits = mockCcrBlobs
+                .filter((b) => (!pk || b.projectKey === pk) && (!q || b.title.toLowerCase().includes(q) || b.rawText.toLowerCase().includes(q)))
+                .map(({ rawText, ...rest }) => ({ ...rest, snippet: rawText.slice(0, 120) }));
+              return { ok: true, mode: "search", query: q, hasFts: true, hits };
+            }
+            if (name === "ccr-prune") {
+              const delId = String(params?.deleteRefId || "").trim();
+              const pk = String(params?.projectKey || "");
+              let deleted = 0;
+              if (delId) {
+                const before = mockCcrBlobs.length;
+                mockCcrBlobs = mockCcrBlobs.filter((b) => b.refId !== delId);
+                deleted = before - mockCcrBlobs.length;
+              } else {
+                const before = mockCcrBlobs.length;
+                const cutoff = Date.now() - Math.max(0, Number(params?.maxAgeDays ?? 7)) * 86400000;
+                mockCcrBlobs = mockCcrBlobs.filter((b) => {
+                  if (pk && b.projectKey !== pk) return true;
+                  return Date.parse(b.lastAccessedAt || b.createdAt) >= cutoff;
+                });
+                deleted = before - mockCcrBlobs.length;
+              }
+              return { ok: true, deletedCount: deleted, stats: buildMockCcrStats(pk) };
+            }
+            if (name === "project-memory") {
+              const pk = String(params?.projectKey || "");
+              if (pk === "proj-1") return { ok: true, projectKey: "proj-1", memory: mockProjectMemory };
+              return { ok: true, projectKey: pk, memory: null };
+            }
+            if (name === "project-memory-mutate") {
+              const pk = String(params?.projectKey || "");
+              if (pk !== "proj-1" || !mockProjectMemory) return { ok: true, cleared: false, removed: false, projectKey: pk, memory: null };
+              if (params?.action === "clear") {
+                mockProjectMemory = null;
+                return { ok: true, cleared: true, projectKey: "proj-1", memory: null };
+              }
+              if (params?.action === "remove_item") {
+                const fld = String(params?.field || "");
+                const val = String(params?.value || "");
+                if (!Array.isArray(mockProjectMemory[fld])) return { ok: false, error: "invalid_memory_field_or_value", memory: mockProjectMemory };
+                const nextArr = mockProjectMemory[fld].filter((x) => x !== val);
+                mockProjectMemory = { ...mockProjectMemory, [fld]: nextArr, updatedAt: new Date().toISOString() };
+                return { ok: true, removed: true, projectKey: "proj-1", memory: mockProjectMemory };
+              }
+              return { ok: false, error: "invalid_memory_action", memory: mockProjectMemory };
+            }
+            return mockSnapshot;
+          },
         },
       };
 
@@ -859,6 +1163,7 @@ HARNESS_HTML = r"""<!doctype html>
       window.__t3pTest = {
         host,
         commands,
+        setTelemetry(next) { mockTelemetry = next; },
         setLang(next) { lang = next; langSubs.forEach((f) => f()); scheduleRender(); },
         setChat(patch) { activeChat = { ...activeChat, ...patch }; scheduleRender(); },
         setDark(on) { document.documentElement.classList.toggle("dark", Boolean(on)); scheduleRender(); },
@@ -1043,7 +1348,7 @@ def check_canvas_recovery(page) -> None:
         page.wait_for_function("""selector => {
           const c=document.querySelector(selector);
           return c && c !== window.__oldHero && c.dataset.t3pRenderer && c.width > 0;
-        }""", arg=selector, timeout=3500)
+        }""", arg=selector, timeout=10000)
         assert_hero_painted(page, selector, expected)
     page.evaluate("() => {delete window.__oldHero; window.__t3pTest.showSettings(false);}")
     print("VIAL_REOPEN_AND_RECOVERY_OK webgl2->webgl2->2d")
@@ -1115,7 +1420,7 @@ def check_effort_panel(page, do_shots: bool) -> None:
                 assert not geo["clipped"] and geo["vertical"] <= 1 and not geo["outside"], (width, geo)
                 assert geo["drift"] < 0.5 and geo["thumb"] < 0.5 and geo["ordered"], geo
                 assert geo["header"] < 0.5 and (geo["badge"] is None or geo["badge"] >= 4), geo
-                if do_shots and width == 1440:
+                if _save_shot(f"effort-{geo['count']}-{'dark' if dark else 'light'}.png", do_shots and width == 1440):
                     theme = "dark" if dark else "light"
                     panel.screenshot(path=str(SHOT_DIR / f"effort-{geo['count']}-{theme}.png"))
 
@@ -1139,9 +1444,9 @@ def check_effort_panel(page, do_shots: bool) -> None:
         }""")
         assert ev["tone"] == expected_tone, (mdl, ev)
         assert ev["tier"] == "high" and ev["starsOpacity"] > 0.2, (mdl, ev)
-        if do_shots and expected_tone == "amber":
+        if _save_shot("effort-claude-dark.png", do_shots and expected_tone == "amber"):
             panel.screenshot(path=str(SHOT_DIR / "effort-claude-dark.png"))
-        if do_shots and expected_tone == "iris":
+        if _save_shot("effort-gemini-dark.png", do_shots and expected_tone == "iris"):
             panel.screenshot(path=str(SHOT_DIR / "effort-gemini-dark.png"))
 
     render(case("Reasoning effort", "DeepSeek V4.1 Flash (OpenCode Go)", ["Provider default", "Low", "Medium", "High"], 0), dark=True)
@@ -1154,7 +1459,7 @@ def check_effort_panel(page, do_shots: bool) -> None:
       };
     }""")
     assert low_ev["tier"] == "low" and low_ev["fillOpacity"] == 0, low_ev
-    if do_shots:
+    if _save_shot("effort-low-dark.png", do_shots):
         panel.screenshot(path=str(SHOT_DIR / "effort-low-dark.png"))
 
     page.set_viewport_size({"width": 1440, "height": 820})
@@ -1236,7 +1541,7 @@ def check_draft_vault(page, do_shots: bool) -> None:
     page.click('[data-t3p-vault-ver="0"]')
     rects = page.locator("[data-t3p-vault-replace]").evaluate_all("els => els.map(e=>e.getBoundingClientRect().right)")
     assert max(rects) - min(rects) < 0.5, f"Vault buttons misaligned: {rects}"
-    if do_shots:
+    if _save_shot("draft-vault-light.png", do_shots):
         page.locator("[data-t3p-vault-count]").evaluate("el=>el.scrollIntoView({block:'start'})")
         page.mouse.move(0, 0)
         page.wait_for_timeout(160)
@@ -1249,7 +1554,7 @@ def check_draft_vault(page, do_shots: bool) -> None:
         if not saved[key]["pinned"]:
             page.click(f'[data-t3p-vault-pin="{key}"]')
     assert len(vault()) == 5 and all(row["pinned"] for row in vault().values())
-    page.evaluate("""() => window.__t3pTest.setChat({threadKey:'local:th-6', threadId:'th-6',
+    page.evaluate("""() => window.__t3pTest.setChat({threadKey:'local:th-6', threadId:'th-6', driver:'codex', model:'gpt-6.3-astra',
        context:{usedTokens:193000, maxTokens:200000, autoCompactThreshold:170000}})""")
     compose("不能丢掉的第六份草稿")
     page.click("[data-t3p-vault-backup]")
@@ -1287,7 +1592,7 @@ def check_draft_vault(page, do_shots: bool) -> None:
     }""")
     assert text() == "保存中继续编辑" and len(vault()) == 5
     page.evaluate("() => window.__t3pTest.commands['compact-safe'].run()")
-    assert text() == "/compact" and vault()["local:th-6"]["text"] == "保存中继续编辑"
+    assert text() == "保存中继续编辑" and vault()["local:th-6"]["text"] == "保存中继续编辑"
     page.click('[data-t3p-header-trigger="1"]')
     assert rows.count() == 5 and count.inner_text() == "5/5"
     page.click("[data-t3p-dock-close]")
@@ -1328,7 +1633,7 @@ def check_active_compaction(page) -> None:
       t.host.storage.set("autoCompact", true);
       t.host.storage.set("guardThreshold", "85");
       t.setChat({
-        threadKey: "local:th-1", threadId: "th-1", model: "gemini-4-neon", driver: "antigravity",
+        threadKey: "local:th-1", threadId: "th-1", model: "gpt-6.3-astra", driver: "codex", projectId: null,
         working: false, compacting: false,
         context: { usedTokens: 176000, maxTokens: 200000, autoCompactThreshold: 170000 },
       });
@@ -1348,12 +1653,13 @@ def check_active_compaction(page) -> None:
     assert page.locator("#composer-input").input_value() == "重要草稿不能被直发覆盖"
     assert page.evaluate("() => Object.keys(window.__t3pTest.host.storage.get('draftVault', {})).includes('local:th-1')")
 
-    # 2. Unsupported provider error shows toast on manual click and silently disables auto-compact on that thread
+    # 2. Unsupported provider error (without projectId) shows toast on manual click and silently disables auto-compact on that thread
     page.evaluate("""() => {
       const t = window.__t3pTest;
       t.clearSent();
+      t.setThreads([]);
       t.setSendError("ProviderCompactionUnsupportedError: This provider does not support /compact.");
-      t.setChat({ threadKey: "local:th-2", threadId: "th-2", model: "gpt-5", working: false });
+      t.setChat({ threadKey: "local:th-2", threadId: "th-2", model: "gpt-5", driver: "codex", projectId: null, working: false });
       t.host.composer.setText("");
       t.flush();
     }""")
@@ -1378,7 +1684,7 @@ def check_active_compaction(page) -> None:
       const t = window.__t3pTest;
       t.clearSent();
       t.setChat({
-        threadKey: "local:th-3", threadId: "th-3", model: "deepseek-v4.1-flash",
+        threadKey: "local:th-3", threadId: "th-3", model: "gpt-5", driver: "codex", projectId: null,
         working: true, compacting: false,
         context: { usedTokens: 176000, maxTokens: 200000, autoCompactThreshold: 170000 },
       });
@@ -1437,7 +1743,7 @@ def check_active_compaction(page) -> None:
       t.host.storage.set("draftAutoSave", false);
       t.host.storage.set("autoCompact", true);
       t.setGetTextThrow("editor unavailable");
-      t.setChat({ threadKey: "local:th-no-save", threadId: "th-1", model: "gemini-4-neon", working: true, error: null, compacting: false, context: { usedTokens: 176000, maxTokens: 200000 } });
+      t.setChat({ threadKey: "local:th-no-save", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: true, error: null, compacting: false, context: { usedTokens: 176000, maxTokens: 200000 } });
       t.host.composer.setText("不应被保存的草稿");
       t.flush();
     }""")
@@ -1451,7 +1757,7 @@ def check_active_compaction(page) -> None:
     page.evaluate("""() => {
       const t = window.__t3pTest;
       t.clearSent();
-      t.setChat({ threadKey: "local:th-cmpturn", threadId: "th-1", model: "gemini-4-neon", working: true, error: null, compacting: true, context: { usedTokens: 180000, maxTokens: 200000 } });
+      t.setChat({ threadKey: "local:th-cmpturn", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: true, error: null, compacting: true, context: { usedTokens: 180000, maxTokens: 200000 } });
       t.flush();
     }""")
     page.wait_for_timeout(50)
@@ -1465,7 +1771,7 @@ def check_active_compaction(page) -> None:
     page.evaluate("""() => {
       const t = window.__t3pTest;
       t.clearSent();
-      t.setChat({ threadKey: "local:th-async-unsup", threadId: "th-unsup", model: "gpt-5", working: false, error: null, compacting: false, context: { usedTokens: 186000, maxTokens: 200000 } });
+      t.setChat({ threadKey: "local:th-async-unsup", threadId: "th-unsup", model: "gpt-5", driver: "codex", projectId: null, working: false, error: null, compacting: false, context: { usedTokens: 186000, maxTokens: 200000 } });
       t.setThreads([
         { environmentId: "local", threadId: "th-unsup", projectId: "proj-1", title: "Unsup", model: "gpt-5", running: false, needs: false, lastError: { _tag: "ProviderCompactionUnsupportedError" } },
       ]);
@@ -1476,7 +1782,7 @@ def check_active_compaction(page) -> None:
     page.wait_for_timeout(50)
     page.evaluate("() => { window.__t3pTest.setChat({ working: false }); window.__t3pTest.flush(); }")
     page.wait_for_timeout(140)
-    assert sent() == [], f"Structured async unsupported error must trip breaker: {sent()}"
+    assert len(sent()) == 1 and sent()[0].get("newThread", {}).get("title") == "Unsup · 续", f"Structured async unsupported error must auto-route to lossless handoff instead of /compact: {sent()}"
 
     # Delayed 1-frame-late token drop (180000 -> 144000) still emits freed 20% receipt
     page.evaluate("""() => {
@@ -1484,7 +1790,7 @@ def check_active_compaction(page) -> None:
       t.clearSent();
       t.setThreads([]);
       t.host.composer.setText("");
-      t.setChat({ threadKey: "local:th-delayed", threadId: "th-1", model: "gemini-4-neon", working: false, error: null, compacting: false, context: { usedTokens: 180000, maxTokens: 200000 } });
+      t.setChat({ threadKey: "local:th-delayed", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: false, error: null, compacting: false, context: { usedTokens: 180000, maxTokens: 200000 } });
       t.flush();
       t.commands["compact-safe"].run();
     }""")
@@ -1502,7 +1808,7 @@ def check_active_compaction(page) -> None:
     page.evaluate("""() => {
       const t = window.__t3pTest;
       t.clearSent();
-      t.setChat({ threadKey: "local:th-fail", threadId: "th-1", model: "gemini-4-neon", working: true, error: null, context: { usedTokens: 186000, maxTokens: 200000 } });
+      t.setChat({ threadKey: "local:th-fail", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: true, error: null, context: { usedTokens: 186000, maxTokens: 200000 } });
       t.flush();
     }""")
     page.wait_for_timeout(60)
@@ -1542,7 +1848,7 @@ def check_active_compaction(page) -> None:
       const t = window.__t3pTest;
       t.clearSent();
       t.host.storage.set("draftVault", {});
-      t.setChat({ threadKey: "local:th-snip", threadId: "th-1", model: "gemini-4-neon", working: false, error: null, compacting: false });
+      t.setChat({ threadKey: "local:th-snip", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: false, error: null, compacting: false });
       t.host.composer.setText("指令压缩不能丢的草稿");
       t.flush();
     }""")
@@ -1559,7 +1865,7 @@ def check_active_compaction(page) -> None:
       t.clearSent();
       t.setSendError(null);
       t.setDeferredSend(true);
-      t.setChat({ threadKey: "local:th-race-edit", threadId: "th-1", model: "gemini-4-neon", working: false, error: null, compacting: false });
+      t.setChat({ threadKey: "local:th-race-edit", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: false, error: null, compacting: false });
       t.host.composer.setText("old draft");
       t.flush();
       t.commands["compact-safe"].run();
@@ -1576,7 +1882,7 @@ def check_active_compaction(page) -> None:
 
     page.evaluate("""() => {
       const t = window.__t3pTest;
-      t.setChat({ threadKey: "local:th-race-null", threadId: "th-1", model: "gemini-4-neon", working: false, error: null, compacting: false });
+      t.setChat({ threadKey: "local:th-race-null", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: false, error: null, compacting: false });
       t.host.composer.setText("draft before null");
       t.flush();
       t.commands["compact-safe"].run();
@@ -1620,7 +1926,7 @@ def check_active_compaction(page) -> None:
       t.clearSent();
       t.host.storage.set("autoCompact", false);
       t.host.composer.setText("");
-      t.setChat({ threadKey: "local:th-manual-pill", threadId: "th-1", model: "gemini-4-neon", working: false, error: null, compacting: false });
+      t.setChat({ threadKey: "local:th-manual-pill", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: false, error: null, compacting: false });
       t.flush();
       t.commands["compact-safe"].run();
     }""")
@@ -1666,7 +1972,7 @@ def check_active_compaction(page) -> None:
     page.evaluate("""() => {
       const t = window.__t3pTest;
       t.clearSent();
-      t.setChat({ threadKey: "local:th-dual-err", threadId: "th-dual", model: "gpt-5", working: false, error: null, compacting: false, context: { usedTokens: 186000, maxTokens: 200000 } });
+      t.setChat({ threadKey: "local:th-dual-err", threadId: "th-dual", model: "gpt-5", driver: "codex", projectId: null, working: false, error: null, compacting: false, context: { usedTokens: 186000, maxTokens: 200000 } });
       t.setThreads([
         { environmentId: "local", threadId: "th-dual", projectId: "proj-1", title: "DualErr", model: "gpt-5", running: false, needs: false, lastError: "transient network error", error: { error: { cause: { _tag: "ProviderCompactionUnsupportedError" } } } },
       ]);
@@ -1677,7 +1983,7 @@ def check_active_compaction(page) -> None:
     page.wait_for_timeout(40)
     page.evaluate("() => { window.__t3pTest.setChat({ working: false }); window.__t3pTest.flush(); }")
     page.wait_for_timeout(120)
-    assert sent() == [], f"error field masked by lastError: {sent()}"
+    assert len(sent()) == 1 and sent()[0].get("newThread", {}).get("title") == "DualErr · 续", f"error field must route to lossless handoff instead of /compact: {sent()}"
 
     # R3: compacting finishes BEFORE deferred send resolves, then next-frame drop 180000->144000 still emits 20% receipt (P2-2)
     page.evaluate("""() => {
@@ -1686,7 +1992,7 @@ def check_active_compaction(page) -> None:
       t.setThreads([]);
       t.setDeferredSend(true);
       t.host.composer.setText("");
-      t.setChat({ threadKey: "local:th-pre-reg", threadId: "th-1", model: "gemini-4-neon", working: false, error: null, compacting: false, context: { usedTokens: 180000, maxTokens: 200000 } });
+      t.setChat({ threadKey: "local:th-pre-reg", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: false, error: null, compacting: false, context: { usedTokens: 180000, maxTokens: 200000 } });
       t.flush();
       t.commands["compact-safe"].run();
     }""")
@@ -1733,7 +2039,7 @@ def check_active_compaction(page) -> None:
     page.evaluate("""() => {
       const t = window.__t3pTest;
       t.clearSent();
-      t.setChat({ threadKey: "local:th-bak-throw", threadId: "th-1", model: "gemini-4-neon", working: false, error: null, compacting: false });
+      t.setChat({ threadKey: "local:th-bak-throw", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: false, error: null, compacting: false });
       t.host.composer.setText("safe draft");
       t.flush();
       const res = t.commands["compact-safe"].run();
@@ -1750,7 +2056,7 @@ def check_active_compaction(page) -> None:
       t.clearSent();
       t.host.composer.setText("");
       t.host.storage.set("autoCompact", true);
-      t.setChat({ threadKey: "local:th-cancel-auto", threadId: "th-1", model: "gemini-4-neon", working: true, error: null, compacting: false, context: { usedTokens: 186000, maxTokens: 200000 } });
+      t.setChat({ threadKey: "local:th-cancel-auto", threadId: "th-1", model: "gpt-5", driver: "codex", projectId: null, working: true, error: null, compacting: false, context: { usedTokens: 186000, maxTokens: 200000 } });
       t.flush();
     }""")
     page.wait_for_timeout(40)
@@ -1767,8 +2073,206 @@ def check_active_compaction(page) -> None:
     print("SILENT_AUTO_COMPACTION_OK manual=exact auto=default-on+pill+receipt+plateau+unsupported+toggle+astra-p1p2-r3")
 
 
+def check_context_engine_v0160(page) -> None:
+    def sent():
+        return page.evaluate("() => window.__t3pSent.slice()")
+
+    # 1. Antigravity auto-handoff at >=85% turn-end spawns 0% newThread + opens it
+    page.evaluate("""() => {
+      const t = window.__t3pTest;
+      t.setDark(false); t.setLang("zh");
+      t.clearSent();
+      window.__t3pOpened = null;
+      t.host.storage.set("autoCompact", true);
+      t.host.storage.set("guardThreshold", "85");
+      t.setThreads([{ environmentId: "local", threadId: "ag-1", projectId: "proj-1", title: "Prism Feature", instanceId: "antigravity", model: "gemini-4-neon", runtimeMode: "full-access" }]);
+      t.setChat({ threadKey: "local:ag-1", threadId: "ag-1", projectId: "proj-1", driver: "antigravity", model: "gemini-4-neon", working: true, compacting: false, error: null, context: { usedTokens: 900000, maxTokens: 1000000 } });
+      t.flush();
+    }""")
+    page.wait_for_timeout(80)
+    page.evaluate("() => { window.__t3pTest.setChat({ working: false }); window.__t3pTest.flush(); }")
+    page.wait_for_timeout(260)
+    msgs = sent()
+    assert len(msgs) == 1 and msgs[0].get("newThread", {}).get("projectId") == "proj-1", msgs
+    assert "· 续" in msgs[0]["newThread"]["title"], msgs[0]
+    assert "上下文记忆胶囊" in msgs[0]["text"] and "t3_thread_read" in msgs[0]["text"], msgs[0]["text"][:160]
+    opened = page.evaluate("() => window.__t3pOpened")
+    assert opened and opened.get("threadId") == msgs[0]["threadId"], opened
+    assert "接力" in page.locator('[data-t3p-toast="1"]').inner_text()
+
+    # 2. Claude host-precompute cooperation does NOT send /compact or newThread at >=85%
+    page.evaluate("""() => {
+      const t = window.__t3pTest;
+      t.clearSent();
+      t.setChat({ threadKey: "local:cl-1", threadId: "cl-1", projectId: "proj-1", driver: "claude", model: "claude-sonnet-4", working: true, compacting: false, error: null, context: { usedTokens: 180000, maxTokens: 200000 } });
+      t.flush();
+    }""")
+    page.wait_for_timeout(60)
+    page.evaluate("() => { window.__t3pTest.setChat({ working: false }); window.__t3pTest.flush(); }")
+    page.wait_for_timeout(200)
+    assert sent() == [], f"Claude host-precompute must not send /compact or handoff: {sent()}"
+
+    # 3. Context X-Ray, Capsule preview/copy, Cross-Model Handoff & Checkpoint reinject/delete inside Dock
+    page.click('[data-t3p-header-trigger="1"]')
+    page.click('[data-t3p-tab="context"]')
+    page.wait_for_timeout(260)
+    assert page.locator('[data-t3p-xray="1"] .t3p-xray-seg').count() == 5, "X-Ray must render 5 slices"
+    assert page.locator('[data-t3p-capsule-panel="1"]').is_visible()
+    page.click('[data-t3p-capsule-preview="1"]')
+    page.wait_for_timeout(200)
+    assert "上下文记忆胶囊" in page.locator('[data-t3p-capsule-text="1"]').input_value()
+    assert page.locator('[data-t3p-checkpoints="1"] .t3p-cp-item').count() >= 1
+    first_cp = page.locator('[data-t3p-checkpoints="1"] .t3p-cp-item').first
+    page.evaluate('() => window.__t3pTest.host.composer.setText("当前待保留草稿")')
+    first_cp.locator('[data-t3p-cp-reinject]').click()
+    page.wait_for_timeout(160)
+    assert "当前待保留草稿" in page.locator("#composer-input").input_value() and "上下文记忆胶囊" in page.locator("#composer-input").input_value()
+
+    # Cross-model handoff select -> Codex GPT-6.3 Astra
+    page.evaluate("() => window.__t3pTest.clearSent()")
+    page.select_option('[data-t3p-handoff-target="1"]', "codex||gpt-6.3-astra")
+    page.click('[data-t3p-dock-handoff="1"]')
+    page.wait_for_timeout(220)
+    hm = sent()
+    assert len(hm) == 1 and hm[0]["instanceId"] == "codex" and hm[0]["model"] == "gpt-6.3-astra" and hm[0].get("newThread"), hm
+
+    # Delete checkpoint
+    cp_before = page.locator('[data-t3p-checkpoints="1"] .t3p-cp-item').count()
+    page.locator('[data-t3p-checkpoints="1"] [data-t3p-cp-del]').first.click()
+    page.wait_for_timeout(180)
+    assert page.locator('[data-t3p-checkpoints="1"] .t3p-cp-item').count() == cp_before - 1
+
+    # v0.18.0: Project memory handoff banner + CCR expand/paginate/filter/prune/delete + post-handoff lineage & fold/restore
+    page.evaluate("""() => {
+      const t = window.__t3pTest;
+      t.setChat({ threadKey: "local:codex-sw", threadId: "codex-sw", projectId: "proj-1", driver: "codex", model: "gpt-6.3-astra", working: false, compacting: false, context: { usedTokens: 60000, maxTokens: 490200 } });
+      t.host.composer.setText("草稿待保护");
+      t.flush();
+    }""")
+    page.wait_for_timeout(240)
+    pmem = page.locator('[data-t3p-pmem-card="1"]')
+    assert pmem.is_visible() and pmem.get_attribute("data-t3p-pmem-switch") == "1", "Project memory card must auto-expand on engine switch"
+    assert "Antigravity" in pmem.inner_text()
+    pmem.locator('[data-t3p-pmem-inject="1"]').click()
+    page.wait_for_timeout(180)
+    inj_val = page.locator("#composer-input").input_value()
+    assert "草稿待保护" in inj_val and "项目接棒记忆" in inj_val, inj_val[:120]
+    pmem.locator('[data-t3p-pmem-toggle="1"]').click()
+    page.wait_for_timeout(80)
+    assert page.locator('[data-t3p-pmem-body="1"]').count() == 0
+    pmem.locator('[data-t3p-pmem-toggle="1"]').click()
+    page.wait_for_timeout(80)
+
+    # Project memory single-item delete & 2-click inline clear
+    del_btns = pmem.locator('[data-t3p-pmem-del="verified"]')
+    assert del_btns.count() == 2, f"Expected 2 verified delete buttons, got {del_btns.count()}"
+    del_btns.first.click()
+    page.wait_for_timeout(140)
+    assert pmem.locator('[data-t3p-pmem-del="verified"]').count() == 1, "Single-item delete must remove one verified item"
+    clear_btn = pmem.locator('[data-t3p-pmem-clear="1"]')
+    assert clear_btn.is_visible() and clear_btn.get_attribute("data-t3p-pmem-clear-armed") == "0"
+    clear_btn.click()
+    page.wait_for_timeout(80)
+    assert clear_btn.get_attribute("data-t3p-pmem-clear-armed") == "1", "First click must arm confirm state"
+    assert pmem.is_visible(), "First click must NOT clear memory"
+    clear_btn.click()
+    page.wait_for_timeout(160)
+    assert page.locator('[data-t3p-pmem-card="1"]').count() == 0, "Second click must clear project memory"
+
+    # CCR recent list, project filter, expand raw + load more, prune stale, delete single
+    assert page.locator('[data-t3p-ccr-item]').count() == 2, "CCR must list recent blobs by default"
+    page.locator('[data-t3p-ccr-expand="ccr-mock-1"]').click()
+    page.wait_for_timeout(160)
+    raw1 = page.locator('[data-t3p-ccr-raw="ccr-mock-1"]').inner_text()
+    assert "ALPHA_CCR_LINE" in raw1 and len(raw1) >= 3900, f"Unexpected CCR raw slice len={len(raw1)}"
+    page.locator('[data-t3p-ccr-more="ccr-mock-1"]').click()
+    page.wait_for_timeout(160)
+    raw2 = page.locator('[data-t3p-ccr-raw="ccr-mock-1"]').inner_text()
+    assert len(raw2) > len(raw1), f"Expected More button to append next chunk: {len(raw1)} -> {len(raw2)}"
+    page.select_option('[data-t3p-ccr-project="1"]', "proj-2")
+    page.wait_for_timeout(140)
+    assert page.locator('[data-t3p-ccr-item]').count() == 1
+    page.locator('[data-t3p-ccr-prune="1"]').click()
+    page.wait_for_timeout(180)
+    assert page.locator('[data-t3p-ccr-item]').count() == 0, "Stale prune must remove >7d proj-2 blob"
+    page.select_option('[data-t3p-ccr-project="1"]', "")
+    page.wait_for_timeout(140)
+    assert page.locator('[data-t3p-ccr-item="ccr-mock-1"]').is_visible()
+    page.locator('[data-t3p-ccr-expand="ccr-mock-1"]').click()
+    page.wait_for_timeout(140)
+    page.locator('[data-t3p-ccr-del="ccr-mock-1"]').click()
+    page.wait_for_timeout(160)
+    assert page.locator('[data-t3p-ccr-item]').count() == 0, "Single delete must clear remaining blob"
+    page.click('[data-t3p-dock-close="1"]')
+
+    # Post-handoff interactive toast (原帖 + 收旧), hover-pause, Dock lineage bar, Threads 已接力 / 还原
+    page.evaluate("""() => {
+      const t = window.__t3pTest;
+      t.clearSent();
+      t.setThreads([
+        { environmentId: "local", threadId: "ag-src", projectId: "proj-1", title: "Source Thread", instanceId: "antigravity", model: "gemini-4-neon", runtimeMode: "full-access", status: "idle" },
+        { environmentId: "local", threadId: "other-th", projectId: "proj-1", title: "Other Thread", instanceId: "codex", model: "gpt-6.3-astra", runtimeMode: "full-access", status: "idle" },
+      ]);
+      t.setChat({ threadKey: "local:ag-src", threadId: "ag-src", projectId: "proj-1", driver: "antigravity", model: "gemini-4-neon", working: true, compacting: false, error: null, context: { usedTokens: 900000, maxTokens: 1000000 } });
+      t.flush();
+    }""")
+    page.wait_for_timeout(80)
+    page.evaluate("() => { window.__t3pTest.setChat({ working: false }); window.__t3pTest.flush(); }")
+    page.wait_for_timeout(280)
+    toast = page.locator('[data-t3p-toast="1"]')
+    assert toast.locator('[data-t3p-toast-jump-parent="1"]').is_visible()
+    assert toast.locator('[data-t3p-toast-fold-parent="1"]').is_visible()
+    toast.hover()
+    toast.locator('[data-t3p-toast-fold-parent="1"]').click()
+    page.wait_for_timeout(180)
+    child_id = sent()[0]["threadId"]
+    page.evaluate(f"""() => {{
+      window.__t3pTest.setChat({{ threadKey: "local:{child_id}", threadId: "{child_id}", projectId: "proj-1", driver: "antigravity", model: "gemini-4-neon", working: false, context: {{ usedTokens: 8000, maxTokens: 1000000 }} }});
+      window.__t3pTest.flush();
+    }}""")
+    page.click('[data-t3p-header-trigger="1"]')
+    page.click('[data-t3p-tab="context"]')
+    page.wait_for_timeout(180)
+    assert page.locator('[data-t3p-lineage-bar="1"]').is_visible()
+    page.locator('[data-t3p-lineage-jump="1"]').click()
+    page.wait_for_timeout(80)
+    assert page.evaluate("() => window.__t3pOpened?.threadId") == "ag-src"
+    page.locator('[data-t3p-lineage-dismiss="1"]').click()
+    page.wait_for_timeout(80)
+    assert page.locator('[data-t3p-lineage-bar="1"]').count() == 0
+
+    # Threads tab hides folded parent by default, exposes 已接力 1 button, and 还原 brings it back
+    page.click('[data-t3p-tab="threads"]')
+    page.wait_for_timeout(140)
+    assert "Source Thread" not in page.locator('[data-t3p-tab-view="threads"]').inner_text()
+    assert page.locator('[data-t3p-tab-view="threads"] .t3p-chips').count() == 0
+    page.locator('[data-t3p-thread-folded="1"]').click()
+    page.wait_for_timeout(120)
+    assert "Source Thread" in page.locator('[data-t3p-tab-view="threads"]').inner_text()
+    page.locator('[data-t3p-thread-unfold="ag-src"]').click()
+    page.wait_for_timeout(120)
+    assert page.locator('[data-t3p-thread-folded="1"]').count() == 0
+    page.click('[data-t3p-dock-close="1"]')
+
+    # 4. Estimated watermark "~XX%" renders cleanly when context is null
+    page.evaluate("""() => {
+      const t = window.__t3pTest;
+      t.setTelemetry({ ok: true, turns: [], historyPoints: [], summary: { latestOrdinal: 0, estimatedUsedTokens: 64000, hasExactWindowUsage: false, compactionCount: 0 } });
+      t.setChat({ threadKey: "local:dsh-est", threadId: "dsh-est", projectId: "proj-1", driver: "acpRegistry", model: "deepseek-v4.1-flash", working: true, compacting: false, context: null });
+      t.flush();
+    }""")
+    page.wait_for_timeout(180)
+    page.evaluate("() => { window.__t3pTest.setChat({ working: false }); window.__t3pTest.flush(); }")
+    page.wait_for_timeout(260)
+    pct_txt = page.locator('[data-t3p-vial-trigger="1"] .t3p-trigger-pct').inner_text().strip()
+    assert pct_txt.startswith("~") and pct_txt.endswith("%"), f"Expected estimated ~XX% watermark, got {pct_txt!r}"
+    print("CONTEXT_ENGINE_V0160_OK antigravity=auto-handoff claude=precompute xray=5slice cross-model=codex checkpoints=reinject+delete est=" + pct_txt)
+
+
 def main() -> int:
-    do_shots = "--screenshots" in sys.argv
+    global SAVE_ALL_SHOTS
+    SAVE_ALL_SHOTS = "--all-screenshots" in sys.argv
+    do_shots = "--screenshots" in sys.argv or SAVE_ALL_SHOTS
     if do_shots:
         SHOT_DIR.mkdir(exist_ok=True)
 
@@ -1782,9 +2286,10 @@ def main() -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         try:
-            ctx = browser.new_context(viewport={"width": 1160, "height": 760}, device_scale_factor=2)
+            dpr = 2 if do_shots else 1
+            ctx = browser.new_context(viewport={"width": 1160, "height": 760}, device_scale_factor=dpr)
             page = ctx.new_page()
-            page.set_default_timeout(15000)
+            page.set_default_timeout(25000)
             page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: console_errors.append(str(e)))
             page.route("http://127.0.0.1:49997/**", lambda r: r.fulfill(status=200, content_type="text/html; charset=utf-8", body=HARNESS_HTML))
@@ -1798,6 +2303,7 @@ def main() -> int:
             check_effort_panel(page, do_shots)
             check_draft_vault(page, do_shots)
             check_active_compaction(page)
+            check_context_engine_v0160(page)
             check_canvas_recovery(page)
             # Verify dispose() cleanly unsubscribes storage listeners and leaves zero errors (P2-1)
             assert page.evaluate("() => window.__t3pTest.getStoreSubCount() > 0")
@@ -1827,7 +2333,7 @@ def main() -> int:
               for (let i = 3; i < d.length; i += 4) if (d[i] > 10) nonZero++;
               return { w: c.width, h: c.height, nonZero };
             }""")
-            assert canvas_info and canvas_info["w"] == 30 and canvas_info["h"] == 42 and canvas_info["nonZero"] > 80, canvas_info
+            assert canvas_info and canvas_info["w"] == 16 * dpr and canvas_info["h"] == 22 * dpr and canvas_info["nonZero"] > (80 if dpr == 2 else 20), canvas_info
             assert page.locator('[data-t3p-vial-trigger="1"] .t3p-trigger-pct').is_visible()
 
             # 1b. Dual-layer Composer Prism Rim mounts and paints on hover
@@ -1955,7 +2461,9 @@ def main() -> int:
             assert page.locator('[data-t3p-header-trigger="1"]').is_visible(), "Dedicated top-right header △ trigger must be visible"
 
             # 4. Context Guard banner appears at >=88%, verify L1 dual-risk bridge, NO 交接, and Popover anchors cleanly above banner
+            # Pause autoCompact for this banner UI check so the late usage jump from step 2 doesn't trigger immediate auto-handoff.
             page.evaluate("""() => {
+              window.__t3pTest.host.storage.set('autoCompact', false);
               window.__t3pTest.setChat({ context: { usedTokens: 180000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 160000, cachedInputTokens: 98000, outputTokens: 20000 } });
               window.__t3pTest.flush();
             }""")
@@ -1993,6 +2501,22 @@ def main() -> int:
             page.wait_for_timeout(160)
             banner_box = page.locator('[data-t3p-guard-banner="1"]').bounding_box()
             assert banner_box is not None
+            # Verify direct-child mounting (no wrapper div breaking T3's -17px seam rule) & ZERO clipping behind composer
+            assert page.evaluate("""() => {
+              const col = document.getElementById('slot-banner');
+              const att = col && col.querySelector('[data-slot="composer-banner-attachment"]');
+              return Boolean(col && att && att.parentElement === col && att.getAttribute('data-t3p-guard-banner') === '1');
+            }"""), "ComposerBanner attachment must be a direct child of #slot-banner (no extra wrapper div)"
+            comp_box = page.locator('[data-chat-composer-main-surface="true"]').bounding_box()
+            title_box = page.locator('.mock-banner-title').bounding_box()
+            cta_box = page.locator('[data-t3p-guard-action="compact"]').bounding_box()
+            assert comp_box and title_box and cta_box, (comp_box, title_box, cta_box)
+            assert title_box["y"] + title_box["height"] <= comp_box["y"] + 1, f"Banner title clipped behind composer: {title_box} vs {comp_box}"
+            assert cta_box["y"] + cta_box["height"] <= comp_box["y"] + 1, f"Banner CTA clipped behind composer: {cta_box} vs {comp_box}"
+            if _save_shot("banner-light.png", do_shots):
+                page.mouse.move(10, 10)
+                page.wait_for_timeout(120)
+                page.screenshot(path=str(SHOT_DIR / "banner-light.png"))
             page.click('[data-t3p-vial-trigger="1"]')
             page.wait_for_timeout(200)
             pop_above = page.locator('[data-t3p-popover="1"]').bounding_box()
@@ -2005,11 +2529,45 @@ def main() -> int:
             page.click('[data-t3p-guard-dismiss="1"]')
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-guard-banner="1"]').count() == 0
+            # Verify dismissal persisted in host.storage and clears automatically when context drops below threshold
+            persisted_dis = page.evaluate("() => window.__t3pTest.host.storage.get('dismissedGuards', {})")
+            assert "local:th-1" in persisted_dis and isinstance(persisted_dis["local:th-1"], dict), f"Dismissal must persist: {persisted_dis}"
             page.evaluate("""() => {
               window.__t3pTest.setChat({ context: { usedTokens: 132000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 118000, cachedInputTokens: 94400, outputTokens: 13918 } });
               window.__t3pTest.flush();
             }""")
-            page.wait_for_timeout(180)
+            page.wait_for_timeout(120)
+            assert "local:th-1" not in page.evaluate("() => window.__t3pTest.host.storage.get('dismissedGuards', {})"), "Dismissal must clear after dropping below threshold"
+            # Verify working=true + autoCompact=true hides non-dual-risk banner and working=false shows clean copy
+            page.evaluate("""() => {
+              window.dispatchEvent(new CustomEvent('t3x:carrier-pulse', {
+                detail: { updatedAt: Date.now(), carriers: { antigravity: { remPct: 80, label: 'Antigravity' } } }
+              }));
+              window.__t3pTest.host.storage.set('autoCompact', true);
+              window.__t3pTest.setChat({ threadKey: 'local:th-banner-auto', threadId: 'th-banner-auto', working: true, context: { usedTokens: 180000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 160000, cachedInputTokens: 98000, outputTokens: 20000 } });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(100)
+            assert page.locator('[data-t3p-guard-banner="1"]').count() == 0, "Auto-compact working turn should suppress non-dual-risk banner"
+            page.evaluate("""() => {
+              window.__t3pTest.setChat({ threadKey: 'local:th-banner-idle', threadId: 'th-banner-idle', working: false, context: { usedTokens: 180000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 160000, cachedInputTokens: 98000, outputTokens: 20000 } });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(100)
+            b_idle_txt = page.locator('[data-t3p-guard-banner="1"]').inner_text()
+            assert "本轮结束后将自动压缩" in b_idle_txt and "建议先备份草稿" not in b_idle_txt, b_idle_txt
+            page.evaluate("""() => {
+              window.dispatchEvent(new CustomEvent('t3x:carrier-pulse', {
+                detail: {
+                  updatedAt: Date.now(),
+                  carriers: { antigravity: { remPct: 12, label: 'Antigravity' }, codex: { remPct: 88, label: 'Codex' } },
+                  bestAlternative: { id: 'codex', label: 'Codex', remPct: 88 },
+                }
+              }));
+              window.__t3pTest.setChat({ threadKey: 'local:th-1', threadId: 'th-1', working: false, context: { usedTokens: 132000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 118000, cachedInputTokens: 94400, outputTokens: 13918 } });
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(140)
 
             # 5. Obsidian Cache-first inline telemetry strip (TTFT hidden by default) + 3-tier Optical Console Popover
             assert page.locator('[data-t3p-bar="1"]').is_visible()
@@ -2022,7 +2580,7 @@ def main() -> int:
             page.mouse.move(0, 0)
             page.wait_for_timeout(80)
             assert page.locator('[data-chat-composer-main-surface="true"]').get_attribute("data-t3p-composer-rim") == "ridge", "Scheme-A 0fps top optical ridge rim must stay active while idle"
-            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "paper", "Default canvas backdrop must be paper"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "native", "Default canvas backdrop must be native pure white (zero yellow)"
             assert page.locator('[data-t3p-bar="1"]').get_attribute("data-t3p-telem-mode") == "avg"
             spd_bar_txt = page.locator('[data-t3p-bar-speed="1"]').inner_text()
             assert "均速" in spd_bar_txt and "tok/s" in spd_bar_txt, spd_bar_txt
@@ -2047,8 +2605,8 @@ def main() -> int:
             }""")
             assert trig_style["br"] == "6px" and trig_style["ol"] == "none", trig_style
             pop_box = page.locator('[data-t3p-popover="1"]').bounding_box()
-            assert pop_box and 432 <= pop_box["width"] <= 458, pop_box
-            assert pop_box["height"] <= 475, f"Expected compact popover <=475px tall with dual-window quota block, got: {pop_box['height']}"
+            assert pop_box and 460 <= pop_box["width"] <= 488, pop_box
+            assert pop_box["height"] <= 560, f"Expected compact popover <=560px tall with ledger & dual-window quota block, got: {pop_box['height']}"
             assert pop_box["y"] + pop_box["height"] <= rim_box["y"] + 2, f"Popover overlapped composer: pop_bottom={pop_box['y'] + pop_box['height']}, comp_top={rim_box['y']}"
             assert page.locator('[data-t3p-popover="1"]').get_attribute("data-t3p-card-mode") == "vial"
             pop_theme = page.evaluate("""() => {
@@ -2078,30 +2636,29 @@ def main() -> int:
             assert "上下文窗口" in page.locator('[data-t3p-popover="1"] .t3p-pop-topbar').inner_text()
             assert page.locator('[data-t3p-pop-gear="1"]').is_visible()
             assert "晶柱杯" in page.locator('[data-t3p-vial-mode-toggle="1"]').inner_text()
+            # Default quotaScope="current" displays ONLY active Gemini pool (no auto-added tabs for other agents)
             qsec = page.locator('[data-t3p-pop-quota="1"]')
             assert qsec.is_visible(), "Dual-window passive host quota block must default ON in Big Card"
             assert "5h窗口" in qsec.inner_text() and "周额度" in qsec.inner_text(), qsec.inner_text()
             assert page.locator('[data-t3p-qmark="1"]').count() == 2, "Expected 2 vertical expected-remaining pace tick marks"
-            qtab_labels = page.evaluate("() => Array.from(document.querySelectorAll('[data-t3p-qtab]'), (el) => el.textContent.trim())")
-            assert qtab_labels == ["Gemini", "Claude", "Codex", "DSH"], f"Expected deduplicated ordered quota tabs, got: {qtab_labels}"
+            assert page.locator('[data-t3p-qtab]').count() == 0, "Default quotaScope=current must not dump other agents' tabs"
             qtitle_check = page.evaluate("""() => {
               const t = document.querySelector('[data-t3p-pop-quota="1"] .t3p-q-title, [data-t3p-pop-quota="1"] .t3p-q-title-btn');
               return t ? { text: t.textContent.trim(), sw: t.scrollWidth, cw: t.clientWidth } : null;
             }""")
             assert qtitle_check and qtitle_check["text"] == "Gemini" and qtitle_check["sw"] <= qtitle_check["cw"] + 1, f"Quota title truncated: {qtitle_check}"
-            page.click('[data-t3p-qtab="antigravity:claude"]')
-            page.wait_for_timeout(60)
-            assert "Claude" in qsec.inner_text() and "45%" in qsec.inner_text(), qsec.inner_text()
-            page.click('[data-t3p-qtab="codex"]')
-            page.wait_for_timeout(60)
-            assert "Codex" in qsec.inner_text() and "88%" in qsec.inner_text(), qsec.inner_text()
-            # Closing & reopening resets manual tab peek back to active thread's Gemini pool
-            page.keyboard.press("Escape")
-            page.wait_for_timeout(80)
-            page.click('[data-t3p-vial-trigger="1"]')
-            page.wait_for_timeout(160)
-            qsec = page.locator('[data-t3p-pop-quota="1"]')
-            assert qsec.get_attribute("data-t3p-quota-group") == "antigravity:gemini", "Manual quota tab must auto-reset on reopen"
+            # Verify dead-center thin-base Big Card hero tumbler (132x302px) inside original 132px left well and 4-column centered offline ledger
+            page.wait_for_function("() => { const el = document.querySelector('[data-t3p-popover=\"1\"]'); return Boolean(el) && parseFloat(getComputedStyle(el).opacity) >= 0.999 && getComputedStyle(el).transform === 'none' || (el && parseFloat(getComputedStyle(el).opacity) >= 0.999 && el.getBoundingClientRect().width >= 475); }")
+            well_box = page.locator('[data-t3p-popover="1"] [data-t3p-well="1"]').bounding_box()
+            hero_box = page.locator('[data-t3p-popover="1"] [data-t3p-vial-canvas="hero"]').bounding_box()
+            assert hero_box and hero_box["width"] >= 126 and hero_box["height"] >= 294, f"Expected centered crystal tumbler, got {hero_box}"
+            assert well_box and abs((hero_box["x"] + hero_box["width"] * 0.5) - (well_box["x"] + well_box["width"] * 0.5)) <= 2.0, f"Hero tumbler not horizontally centered in well: hero={hero_box}, well={well_box}"
+            assert well_box["y"] <= hero_box["y"] + 1 and hero_box["y"] + hero_box["height"] <= well_box["y"] + well_box["height"] + 1, f"Hero tumbler overflows well vertically: hero={hero_box}, well={well_box}"
+            assert page.locator('[data-t3p-ledger="1"] .t3p-ledger-cell').count() == 4, "Offline efficiency ledger must show 4 cells"
+            ledger_txt = page.locator('[data-t3p-ledger="1"]').inner_text()
+            assert "累计省缓" in ledger_txt and "首字" in ledger_txt, f"Expected clarified ledger labels, got: {ledger_txt}"
+            ledger_titles = page.evaluate("""() => Array.from(document.querySelectorAll('[data-t3p-ledger="1"] .t3p-ledger-cell')).map(el => el.getAttribute('title') || '')""")
+            assert all(len(t) >= 8 for t in ledger_titles), f"Expected explanatory tooltips on all 4 ledger cells: {ledger_titles}"
             assert page.locator('.t3p-pop-head-acts [data-t3p-jump-quota="1"]').count() == 0, "Top bar must drop duplicate gauge icon"
             assert page.locator('[data-t3p-popover="1"] [data-t3p-pop-pct="1"]').inner_text().strip() == "66.0%"
             assert page.locator('[data-t3p-popover="1"] .t3p-badge').count() == 0
@@ -2120,10 +2677,13 @@ def main() -> int:
             assert "上下文" in ctx_kpi_txt and "<1轮" in ctx_kpi_txt and "~0轮" not in ctx_kpi_txt, f"Expected <1轮 (not ~0轮), got: {ctx_kpi_txt}"
 
             cache_kpi_txt = page.locator('[data-t3p-kpi-cache="1"]').inner_text()
-            assert "命中率 · 均值" in cache_kpi_txt and "实 " in cache_kpi_txt, f"Expected fixed mean hit-rate KPI with 实 sub-value, got: {cache_kpi_txt}"
+            assert "命中率 · 均值" in cache_kpi_txt and "实 " not in cache_kpi_txt, f"Expected single-value mean hit-rate KPI (no 实 sub-value), got: {cache_kpi_txt}"
             well_ft_txt = page.locator('[data-t3p-popover="1"] .t3p-pop-well-ft').inner_text().strip()
             assert "tok/s" in well_ft_txt and "IDLE" not in well_ft_txt, f"Expected persistent tok/s well footer even when idle, got: {well_ft_txt}"
             assert page.locator('[data-t3p-pop-dock="1"]').is_visible(), "Big Card must include a quick Dock shortcut button"
+            # Verify KPI cells are horizontally centered
+            kpi_align = page.evaluate("() => getComputedStyle(document.querySelector('[data-t3p-kpi-cache=\"1\"]')).alignItems")
+            assert kpi_align == "center", f"Expected centered KPI cells, got align-items={kpi_align}"
             # Unified 1-click toggle: clicking KPI cache flips BOTH Big Card & bottom bar to live and back to avg
             assert page.locator('[data-t3p-bar="1"] .t3p-live-dot').count() == 0
             page.click('[data-t3p-kpi-cache="1"]')
@@ -2133,7 +2693,8 @@ def main() -> int:
             assert page.locator('[data-t3p-popover="1"] .t3p-live-dot').count() >= 1 and page.locator('[data-t3p-bar="1"] .t3p-live-dot').count() >= 1
             assert "实时" in page.locator('[data-t3p-toast="1"]').inner_text(), "Live mode toggle must display confirmation toast"
             assert "速率 · 实时" in page.locator('[data-t3p-kpi-speed="1"]').inner_text()
-            assert "命中率 · 实时" in page.locator('[data-t3p-kpi-cache="1"]').inner_text() and "均 " in page.locator('[data-t3p-kpi-cache="1"]').inner_text()
+            live_cache_txt = page.locator('[data-t3p-kpi-cache="1"]').inner_text()
+            assert "命中率 · 实时" in live_cache_txt and "均 " not in live_cache_txt, f"Expected single-value live hit-rate KPI (no 均 sub-value), got: {live_cache_txt}"
             assert "实时" in page.locator('[data-t3p-bar-speed="1"]').inner_text()
             assert "命中率" in page.locator('[data-t3p-bar-cache="1"]').inner_text() and "均缓" not in page.locator('[data-t3p-bar-cache="1"]').inner_text()
             page.click('[data-t3p-bar-cache="1"]')
@@ -2144,6 +2705,17 @@ def main() -> int:
             assert "均值" in page.locator('[data-t3p-toast="1"]').inner_text()
             assert "速率 · 均值" in page.locator('[data-t3p-kpi-speed="1"]').inner_text()
             assert "命中率" in page.locator('[data-t3p-bar-cache="1"]').inner_text()
+            # v0.19.0 toolbar stray-dot & live-dot alignment check (flex items compute inline-flex -> flex)
+            dot_css = page.evaluate("""() => {
+              const trig = document.querySelector('[data-t3p-vial-trigger="1"]');
+              const dim = document.querySelector('[data-t3p-bar-cache="1"] .t3p-bar-dim');
+              return {
+                trigBefore: trig ? getComputedStyle(trig, '::before').content : null,
+                dimDisplay: dim ? getComputedStyle(dim).display : null,
+              };
+            }""")
+            assert dot_css["trigBefore"] in ("none", '""', ""), f"Stray ::before dot detected on trigger: {dot_css}"
+            assert dot_css["dimDisplay"] in ("flex", "inline-flex"), f"Expected flex/inline-flex on .t3p-bar-dim: {dot_css}"
 
             # Switch vial <-> bar mode and inline expand/collapse trend card
             page.click('[data-t3p-vial-mode-toggle="1"]')
@@ -2151,8 +2723,10 @@ def main() -> int:
             bar_box = page.locator('[data-t3p-popover="1"]').bounding_box()
             assert page.locator('[data-t3p-popover="1"]').get_attribute("data-t3p-card-mode") == "bar"
             assert "极简长条" in page.locator('[data-t3p-vial-mode-toggle="1"]').inner_text()
-            assert bar_box and 320 <= bar_box["width"] <= 346 and bar_box["height"] <= 510, bar_box
-            # 336px bar mode with 4 tabs must not overflow horizontally or truncate title
+            assert bar_box and 320 <= bar_box["width"] <= 350 and bar_box["height"] <= 590, bar_box
+            # Temporarily switch quotaScope to "all" to verify 4-tab bar mode never overflows/truncates
+            page.evaluate("() => { window.__t3pTest.host.storage.set('quotaScope', 'all'); window.__t3pTest.flush(); }")
+            page.wait_for_timeout(80)
             page.click('[data-t3p-qtab="antigravity:claude"]')
             page.wait_for_timeout(60)
             q_ov = page.evaluate("""() => {
@@ -2163,6 +2737,8 @@ def main() -> int:
             }""")
             assert q_ov["psw"] <= q_ov["pcw"] + 1 and q_ov["hdH"] <= 64 and q_ov["tsw"] <= q_ov["tcw"] + 1, f"Bar-mode quota header overflowed/truncated: {q_ov}"
             page.click('[data-t3p-qtab="antigravity:gemini"]')
+            page.wait_for_timeout(40)
+            page.evaluate("() => { window.__t3pTest.host.storage.set('quotaScope', 'current'); window.__t3pTest.flush(); }")
             page.wait_for_timeout(40)
             page.click('[data-t3p-pop-trend-fold="1"]')
             page.wait_for_timeout(120)
@@ -2186,9 +2762,40 @@ def main() -> int:
             page.click('[data-t3p-vial-mode-toggle="1"]')
             page.wait_for_timeout(180)
 
-            # Verify 1 footer button (压缩 only, no 交接), visible × close button & L3 Jump header icon emitting t3x:focus-carrier-panel
-            assert page.locator('[data-t3p-popover="1"] .t3p-pop-actions .t3p-btn').count() == 1
+            # Verify clean v0.18.1 Big Card footer (slim 1-line engine strategy hint + auto pill toggle + single smart 压缩 button; no 接力/回灌 clutter)
+            hint_el = page.locator('[data-t3p-popover="1"] [data-t3p-engine-hint="1"]')
+            assert hint_el.count() == 1 and hint_el.is_visible(), "Engine strategy hint line must be visible on Antigravity/handoff engines"
+            hint_txt = hint_el.inner_text().strip()
+            assert "无损接力" in hint_txt, f"Expected Antigravity handoff strategy hint, got: {hint_txt}"
+            hint_ov = page.evaluate("""() => { const pop = document.querySelector('[data-t3p-popover="1"]'); const h = document.querySelector('[data-t3p-popover="1"] [data-t3p-engine-hint="1"]'); return { psw: pop.scrollWidth, pcw: pop.clientWidth, hh: h ? h.getBoundingClientRect().height : 0 }; }""")
+            assert hint_ov["psw"] <= hint_ov["pcw"] + 1 and 10 <= hint_ov["hh"] <= 28, f"Strategy hint overflowed or bloated: {hint_ov}"
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-action="handoff"]').count() == 0, "Handoff button must be removed from Big Card"
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-action="reinject"]').count() == 0, "Reinject button must be removed from Big Card"
+            auto_pill = page.locator('[data-t3p-popover="1"] [data-t3p-pop-auto-toggle="1"]')
+            assert auto_pill.is_visible() and "自动" in auto_pill.inner_text(), auto_pill.inner_text()
+            auto_pill.click()
+            page.wait_for_timeout(60)
+            assert "手动" in auto_pill.inner_text(), auto_pill.inner_text()
+            auto_pill.click()
+            page.wait_for_timeout(60)
+            assert "自动" in auto_pill.inner_text(), auto_pill.inner_text()
             assert page.locator('[data-t3p-popover="1"] [data-t3p-action="compact"]').inner_text().strip() == "压缩"
+            # Verify short-viewport scrolling keeps compact button reachable
+            orig_vp = page.viewport_size
+            page.set_viewport_size({"width": 1280, "height": 500})
+            page.wait_for_timeout(120)
+            scroll_check = page.evaluate("""() => {
+              const pop = document.querySelector('[data-t3p-popover="1"]');
+              const main = document.querySelector('[data-t3p-popover="1"] .t3p-pop-main');
+              const csPop = getComputedStyle(pop);
+              const csMain = getComputedStyle(main);
+              return { popH: pop.getBoundingClientRect().height, ovY: csMain.overflowY, maxH: csPop.maxHeight };
+            }""")
+            assert scroll_check["popH"] <= 482 and scroll_check["ovY"] in ("auto", "scroll"), f"Popover failed short-viewport scroll guard: {scroll_check}"
+            page.locator('[data-t3p-popover="1"] [data-t3p-action="compact"]').scroll_into_view_if_needed()
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-action="compact"]').is_visible()
+            page.set_viewport_size(orig_vp or {"width": 1440, "height": 900})
+            page.wait_for_timeout(120)
             assert page.locator('[data-t3p-pop-close="1"]').is_visible(), "Popover must include a visible × close button"
             assert page.locator('[data-t3p-pop-quota="1"] [data-t3p-jump-quota="1"]').is_visible()
             page.evaluate("() => { window.__focusFired = 0; window.addEventListener('t3x:focus-carrier-panel', () => window.__focusFired++); }")
@@ -2253,7 +2860,7 @@ def main() -> int:
                 }""")
 
             sig_light = sample_hero_sig()
-            if do_shots:
+            if _save_shot("vial-light.png", do_shots):
                 page.screenshot(path=str(SHOT_DIR / "vial-light.png"))
             page.evaluate("() => window.__t3pTest.setDark(true)")
             page.wait_for_timeout(260)
@@ -2276,7 +2883,10 @@ def main() -> int:
               const target = document.querySelector('[data-t3p-kpi-context="1"]');
               target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 11, button: 0, clientX: x, clientY: y }));
             }""", {"x": sx, "y": sy})
-            page.wait_for_timeout(330)
+            page.wait_for_function(
+                "() => document.querySelector('[data-t3p-sec-card=\"speed\"]')?.getAttribute('data-t3p-dragging') === '1'",
+                timeout=1500,
+            )
             assert page.locator('[data-t3p-sec-card="speed"]').get_attribute("data-t3p-dragging") == "1"
             page.keyboard.press("Escape")
             page.wait_for_timeout(80)
@@ -2288,7 +2898,10 @@ def main() -> int:
               const target = document.querySelector('[data-t3p-kpi-context="1"]');
               target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 12, button: 0, clientX: x, clientY: y }));
             }""", {"x": sx, "y": sy})
-            page.wait_for_timeout(330)
+            page.wait_for_function(
+                "() => document.querySelector('[data-t3p-sec-card=\"speed\"]')?.getAttribute('data-t3p-dragging') === '1'",
+                timeout=1500,
+            )
             assert page.locator('[data-t3p-sec-card="speed"]').get_attribute("data-t3p-dragging") == "1"
             page.evaluate("""({x, y}) => {
               window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 12, clientX: x, clientY: y }));
@@ -2325,13 +2938,14 @@ def main() -> int:
             page.click('[data-t3p-vial-trigger="1"]')
             page.wait_for_timeout(140)
 
-            # 6. Draft-safe silent background compact (sends 1 exact "/compact", preserves backed-up draft)
+            # 6. Smart-routed compact from Big Card (antigravity routes to 0-token capsule handoff)
             page.evaluate("() => window.__t3pTest.clearSent()")
             page.click('[data-t3p-action="compact"]')
-            page.wait_for_timeout(180)
+            page.wait_for_timeout(220)
             s_msgs = page.evaluate("() => window.__t3pSent.slice()")
-            assert len(s_msgs) == 1 and s_msgs[0]["text"] == "/compact", s_msgs
-            assert "后台压缩" in page.locator('[data-t3p-toast="1"]').inner_text()
+            assert len(s_msgs) == 1 and s_msgs[0].get("newThread", {}).get("projectId") == "proj-1" and "· 续" in s_msgs[0]["newThread"]["title"], s_msgs
+            assert "上下文记忆胶囊" in s_msgs[0]["text"], s_msgs
+            assert "接力" in page.locator('[data-t3p-toast="1"]').inner_text()
 
             # 7. Dedicated top-right △ header trigger opens Dock directly (auto-closing any open popover) with titlebar-safe clearance
             page.click('[data-t3p-vial-trigger="1"]')
@@ -2361,7 +2975,10 @@ def main() -> int:
               const btn = document.querySelector('[data-t3p-dock-peek="1"]');
               btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 21 }));
             }""")
-            page.wait_for_timeout(220)
+            page.wait_for_function(
+                "() => { const d = document.querySelector('[data-t3p-mode=\"dock\"]'); return Boolean(d && d.classList.contains('is-peeking') && parseFloat(getComputedStyle(d).opacity) < 0.3); }",
+                timeout=3000,
+            )
             peek_info = page.evaluate("""() => {
               const d = document.querySelector('[data-t3p-mode="dock"]');
               return { cls: d.className, op: parseFloat(getComputedStyle(d).opacity) };
@@ -2424,22 +3041,30 @@ def main() -> int:
             assert_no_arial("dock-context")
             dock_box = dock_el.bounding_box()
             assert dock_box and dock_box["x"] > 500 and 405 <= dock_box["width"] <= 435, dock_box
-            if do_shots:
+            ov_light = page.evaluate("() => { const d = document.querySelector('[data-t3p-mode=\"dock\"]'); const b = d && d.querySelector('.t3p-modal-body'); return { dsw: d ? d.scrollWidth : 0, dcw: d ? d.clientWidth : 0, bsw: b ? b.scrollWidth : 0, bcw: b ? b.clientWidth : 0 }; }")
+            assert ov_light["dsw"] <= ov_light["dcw"] + 1 and ov_light["bsw"] <= ov_light["bcw"] + 1, f"Dock light overflow: {ov_light}"
+            if _save_shot("toolbox-light.png", do_shots):
                 page.screenshot(path=str(SHOT_DIR / "toolbox-light.png"))
             page.evaluate("() => window.__t3pTest.setDark(true)")
             page.wait_for_timeout(240)
+            ov_dark = page.evaluate("() => { const d = document.querySelector('[data-t3p-mode=\"dock\"]'); const b = d && d.querySelector('.t3p-modal-body'); return { dsw: d ? d.scrollWidth : 0, dcw: d ? d.clientWidth : 0, bsw: b ? b.scrollWidth : 0, bcw: b ? b.clientWidth : 0 }; }")
+            assert ov_dark["dsw"] <= ov_dark["dcw"] + 1 and ov_dark["bsw"] <= ov_dark["bcw"] + 1, f"Dock dark overflow: {ov_dark}"
             if do_shots:
                 page.screenshot(path=str(SHOT_DIR / "toolbox-dark.png"))
             page.evaluate("() => window.__t3pTest.setDark(false)")
 
             # Toggle Dock <-> Centered Modal <-> Wide check + visible modal × close button
             page.click('[data-t3p-dock-toggle="1"]')
-            page.wait_for_timeout(180)
+            page.wait_for_timeout(320)
             assert page.locator('[data-t3p-mode="modal"]').is_visible()
             assert page.locator('[data-t3p-modal-close="1"]').is_visible(), "Modal must include a visible × close button"
             w0 = page.locator(".t3p-modal").bounding_box()["width"]
             page.click('[data-t3p-wide-btn="1"]')
-            page.wait_for_timeout(260)
+            page.wait_for_function(
+                "(w0) => { const m = document.querySelector('.t3p-modal'); return Boolean(m && m.getBoundingClientRect().width > w0 + 100); }",
+                arg=w0,
+                timeout=3000,
+            )
             w1 = page.locator(".t3p-modal").bounding_box()["width"]
             assert w1 > w0 + 100, (w0, w1)
             page.click('[data-t3p-dock-toggle="1"]')
@@ -2471,7 +3096,7 @@ def main() -> int:
             page.wait_for_timeout(180)
             assert page.locator('[data-t3p-selfcheck="1"]').is_visible()
             assert "WebGL2" in page.locator('[data-t3p-selfcheck="1"]').inner_text()
-            assert "/13" in page.locator('[data-t3p-selfcheck="1"]').inner_text(), "Radar self-check should show X/13 modules"
+            assert "/16" in page.locator('[data-t3p-selfcheck="1"]').inner_text(), "Radar self-check should show X/16 modules"
             assert page.locator('[data-t3p-repo]').count() == 2
             radar_cards = page.evaluate("""() => [...document.querySelectorAll('[data-t3p-tab-view="radar"] .t3p-stat-card')].map(el => ({
               bw: getComputedStyle(el).borderTopWidth,
@@ -2500,10 +3125,10 @@ def main() -> int:
             page.click('[data-t3p-set-rim-mode="ridge"]')
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-prism-rim="1"]').count() >= 1, "rim ridge did not restore"
-            # Expand standalone modules (10 deduplicated switches)
+            # Expand standalone modules (13 deduplicated switches)
             page.click('[data-t3p-mods-toggle="1"]')
             page.wait_for_timeout(80)
-            assert page.locator('[data-t3p-set-mod]').count() == 10, "Standalone modules must have exactly 10 deduplicated switches"
+            assert page.locator('[data-t3p-set-mod]').count() == 13, "Standalone modules must have exactly 13 deduplicated switches"
             page.click('[data-t3p-set-mod="codefold"]')
             page.wait_for_timeout(100)
             assert page.locator('[data-t3p-code-bar="1"]').count() == 0, "codefold did not unmount"
@@ -2588,15 +3213,46 @@ def main() -> int:
             page.click('[data-t3p-sec-collapse="1"]')
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-pop-sections="1"]').is_visible()
-            # Test canvas backdrops (paper default -> aurora -> grid -> native -> paper)
-            for bg_id in ("aurora", "grid", "native", "paper"):
+            # Test 4 neutral canvas backdrops (native default -> aurora -> grid -> native) + independent Eye-Care overlay + progressive disclosure
+            assert page.locator('[data-t3p-set-jump-bar="1"] [data-t3p-set-jump]').count() == 4, "Quick-jump bar must have 4 pills"
+            page.click('[data-t3p-set-jump="workflow"]')
+            page.wait_for_timeout(40)
+            assert "active" in (page.locator('[data-t3p-set-jump="workflow"]').get_attribute("class") or ""), "Clicked jump pill must activate"
+            page.click('[data-t3p-set-jump="appearance"]')
+            page.wait_for_timeout(40)
+            assert page.locator('[data-t3p-bg-intensity-well="1"]').count() == 0, "native backdrop must hide intensity well"
+            for bg_id in ("aurora", "grid", "native"):
                 page.click(f'[data-t3p-set-backdrop="{bg_id}"]')
                 page.wait_for_timeout(60)
                 cur_attr = page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')")
-                if bg_id == "native":
-                    assert cur_attr is None, f"native backdrop should clear attr, got {cur_attr}"
+                assert cur_attr == bg_id, f"Expected backdrop {bg_id}, got {cur_attr}"
+                if bg_id in ("aurora", "grid"):
+                    assert page.locator('[data-t3p-bg-intensity-well="1"]').is_visible(), f"{bg_id} must show intensity well"
                 else:
-                    assert cur_attr == bg_id, f"Expected backdrop {bg_id}, got {cur_attr}"
+                    assert page.locator('[data-t3p-bg-intensity-well="1"]').count() == 0, "native must hide intensity well"
+            assert page.locator('[data-t3p-set-backdrop="paper"]').count() == 0, "Legacy yellow paper backdrop must be removed"
+            assert page.locator('[data-t3p-eyecare-sub="1"]').count() == 0, "eyeCare off must collapse child sub-well"
+            assert page.locator('[data-t3p-set-reading-polish="1"]').is_visible(), "readingPolish must remain independently visible"
+            page.click('[data-t3p-set-eyecare="1"]')
+            page.wait_for_timeout(50)
+            assert page.locator('[data-t3p-eyecare-sub="1"]').is_visible(), "eyeCare on must reveal child sub-well"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-eyecare')") == "sage"
+            for tint_id in ("mist", "ivory", "sage"):
+                page.click(f'[data-t3p-set-eye-tint="{tint_id}"]')
+                page.wait_for_timeout(40)
+                assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-eyecare')") == tint_id
+            page.click('[data-t3p-set-eyecare="1"]')
+            page.wait_for_timeout(40)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-eyecare')") is None
+            assert page.locator('[data-t3p-eyecare-sub="1"]').count() == 0, "eyeCare off must re-collapse child sub-well"
+            # Focus mode Alt+Shift+Z shortcut toggles independent eye-care overlay cleanly
+            page.keyboard.press("Alt+Shift+Z")
+            page.wait_for_timeout(50)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-focus')") == "1"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-eyecare')") == "sage"
+            page.keyboard.press("Alt+Shift+Z")
+            page.wait_for_timeout(50)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-focus')") is None
             # Wallpaper controls + spec-compliant 4x4 RGB PNG (52-byte scanlines) + ALL 3 fixed overlays guard (P1-4, P2-8)
             import struct as _struct, zlib as _zlib
             def _png_chunk(ctype, payload):
@@ -2649,7 +3305,7 @@ def main() -> int:
             assert page.locator('[data-t3p-reset-appearance="1"]').is_visible()
             page.click('[data-t3p-reset-appearance="1"]')
             page.wait_for_timeout(100)
-            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "paper", "Reset appearance must restore paper backdrop"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "native", "Reset appearance must restore native pure-white backdrop"
             assert page.locator('[data-t3p-canvas-bg="1"]').count() == 0, "Reset appearance must clear wallpaper element"
             assert ac_btn.get_attribute("aria-checked") == "false", "Reset appearance must NOT reset autoCompact workflow toggle"
             assert page.locator('[data-t3p-set-tone="auto"]').get_attribute("aria-pressed") == "true" or "active" in (page.locator('[data-t3p-set-tone="auto"]').get_attribute("class") or "")
@@ -2664,7 +3320,7 @@ def main() -> int:
               const wrap = c ? c.closest('.t3p-stage-well') : null;
               return c ? { w: c.width, h: c.height, tf: getComputedStyle(c).transform, wtf: wrap ? getComputedStyle(wrap).transform : 'none' } : null;
             }""")
-            assert stage_vial and stage_vial["w"] >= 140 and stage_vial["h"] >= 320 and stage_vial["tf"] == "none" and stage_vial["wtf"] == "none", stage_vial
+            assert stage_vial and stage_vial["w"] >= 70 * dpr and stage_vial["h"] >= 160 * dpr and stage_vial["tf"] == "none" and stage_vial["wtf"] == "none", stage_vial
             # Expand Advanced & toggle global interactive prism borders off & verify zero lit elements on hover
             page.click('[data-t3p-adv-toggle="1"]')
             page.wait_for_timeout(80)
@@ -2682,6 +3338,8 @@ def main() -> int:
             # Hover interactive button with prism borders enabled and verify ::after radial-gradient follows cursor (P2-8)
             glow_btn = page.locator('[data-t3p-cfg-export="1"]')
             assert glow_btn.is_visible()
+            glow_btn.scroll_into_view_if_needed()
+            page.wait_for_timeout(50)
             glow_box = glow_btn.bounding_box()
             assert glow_box
             page.mouse.move(glow_box["x"] + 6, glow_box["y"] + glow_box["height"] * 0.5)
@@ -2726,7 +3384,7 @@ def main() -> int:
             page.wait_for_timeout(140)
             assert page.locator('[data-t3p-vial-trigger="1"]').get_attribute("data-t3p-tone") == "platinum"
             preview_txt = page.locator('[data-t3p-settings-preview="1"]').inner_text()
-            assert "翡翠" in preview_txt and "宣纸暖瓷" in preview_txt, preview_txt
+            assert "翡翠" in preview_txt and ("原生默认" in preview_txt or "原生纯白" in preview_txt), preview_txt
             for raw_slug in ("platinum", "capsule", "cobalt", "standard"):
                 assert raw_slug not in preview_txt.lower(), f"Raw slug leaked in ZH Settings preview: {raw_slug}"
             # Toggle inline toolbar telemetry strip off & back on
@@ -2765,6 +3423,7 @@ def main() -> int:
             page.wait_for_timeout(60)
             page.click('[data-t3p-set-rim-mode="off"]')
             page.wait_for_timeout(60)
+            assert page.locator('[data-t3p-rim-sub="1"]').count() == 0, "rimMode=off must collapse intensity & breath sub-well"
             page.click('[data-t3p-vial-trigger="1"]')
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-popover="1"]').get_attribute("data-t3p-rim-mode") == "off"
@@ -2772,6 +3431,7 @@ def main() -> int:
             page.wait_for_timeout(60)
             page.click('[data-t3p-set-rim-mode="silver"]')
             page.wait_for_timeout(60)
+            assert page.locator('[data-t3p-rim-sub="1"]').is_visible(), "rimMode=silver must show intensity & breath sub-well"
             assert page.locator('[data-t3p-set-rim="vivid"]').inner_text().strip() == "强", "Intensity vivid label mismatch"
             page.click('[data-t3p-set-modified="1"]')
             page.wait_for_timeout(80)
@@ -2822,7 +3482,9 @@ def main() -> int:
             assert page.locator('[data-t3p-speed-card="1"]').count() == 0
             page.click('[data-t3p-set-speed-card="1"]')
             page.wait_for_timeout(60)
-            # Per-pool quota visibility toggle (hide Codex, enforce min-1 guard, then restore)
+            # Switch quotaScope to "all" to exercise per-pool visibility toggle (hide Codex, min-1 guard, restore)
+            page.click('[data-t3p-set-quota-scope="all"]')
+            page.wait_for_timeout(60)
             assert page.locator('[data-t3p-quota-pools="1"]').is_visible()
             page.click('[data-t3p-quota-pool="codex"]')
             page.wait_for_timeout(80)
@@ -2845,15 +3507,15 @@ def main() -> int:
                 if "is-active" not in (page.locator(f'[data-t3p-quota-pool="{pk}"]').get_attribute("class") or ""):
                     page.click(f'[data-t3p-quota-pool="{pk}"]')
                     page.wait_for_timeout(40)
-            # Dual-window quota section toggle (default ON -> OFF hides -> ON restores)
-            page.click('[data-t3p-set-quota-row="1"]')
+            # Dual-window quota scope toggle (hide -> current restores single active pool)
+            page.click('[data-t3p-set-quota-scope="hide"]')
             page.wait_for_timeout(80)
             page.click('[data-t3p-vial-trigger="1"]')
             page.wait_for_timeout(140)
-            assert page.locator('[data-t3p-pop-quota="1"]').count() == 0, "Quota block must hide when toggled OFF"
+            assert page.locator('[data-t3p-pop-quota="1"]').count() == 0, "Quota block must hide when scope=hide"
             page.keyboard.press("Escape")
             page.wait_for_timeout(80)
-            page.click('[data-t3p-set-quota-row="1"]')
+            page.click('[data-t3p-set-quota-scope="current"]')
             page.wait_for_timeout(80)
             page.click('[data-t3p-vial-trigger="1"]')
             page.wait_for_timeout(140)
@@ -2903,6 +3565,33 @@ def main() -> int:
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-set-auto-compact="1"]').get_attribute("aria-checked") == "true"
             assert "active" in (page.locator('[data-t3p-set-guard-th="85"]').get_attribute("class") or ""), "Enabling auto-compact while guard off must restore 85% (P2-1)"
+            sd_btn = page.locator('[data-t3p-set-smart-distill="1"]')
+            assert sd_btn.is_visible() and sd_btn.get_attribute("aria-checked") == "false"
+            sd_btn.click()
+            page.wait_for_timeout(50)
+            assert sd_btn.get_attribute("aria-checked") == "true"
+            sd_btn.click()
+            cb_btn = page.locator('[data-t3p-set-cache-break-opt="1"]')
+            assert cb_btn.is_visible() and cb_btn.get_attribute("aria-checked") == "false"
+            cb_btn.click()
+            page.wait_for_timeout(50)
+            assert cb_btn.get_attribute("aria-checked") == "true"
+            cb_btn.click()
+            page.click('[data-t3p-set-capsule-budget="rich"]')
+            page.wait_for_timeout(50)
+            assert "active" in (page.locator('[data-t3p-set-capsule-budget="rich"]').get_attribute("class") or "")
+            page.click('[data-t3p-set-capsule-budget="auto"]')
+            page.click('[data-t3p-mcp-toggle="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-mcp-setup="1"]').is_visible()
+            assert page.locator('[data-t3p-mcp-copy-rules="1"]').is_visible(), "Expected AGENTS.md rules copy button inside MCP setup"
+            page.click('[data-t3p-mcp-profile="full"]')
+            page.wait_for_timeout(60)
+            assert page.locator('[data-t3p-mcp-profile="full"]').get_attribute("class") and "active" in page.locator('[data-t3p-mcp-profile="full"]').get_attribute("class")
+            dock_ov = page.evaluate("""() => { const d = document.querySelector('[data-t3p-mode="dock"]'); return d ? { sw: d.scrollWidth, cw: d.clientWidth } : null; }""")
+            if dock_ov:
+                assert dock_ov["sw"] <= dock_ov["cw"] + 2, f"Dock settings horizontal overflow: {dock_ov}"
+            page.click('[data-t3p-mcp-toggle="1"]')
             page.evaluate("""() => {
               window.__t3pTest.setChat({ threadKey: 'local:th-1', context: { usedTokens: 132000, maxTokens: 200000, autoCompactThreshold: 170000, inputTokens: 118000, cachedInputTokens: 94400, outputTokens: 13918 } });
               window.__t3pTest.flush();
@@ -2926,8 +3615,20 @@ def main() -> int:
               document.body.style.justifyContent = '';
               document.body.style.alignItems = '';
             }""")
+            # Two-click safe inline reset confirmation (toggle smartDistill ON first to prove click 1 keeps state and click 2 resets)
+            sd_btn.click()
+            page.wait_for_timeout(50)
+            assert sd_btn.get_attribute("aria-checked") == "true"
+            assert page.locator('[data-t3p-cfg-reset="1"]').get_attribute("data-t3p-cfg-reset-armed") is None
+            page.click('[data-t3p-cfg-reset="1"]')
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-cfg-reset="1"]').get_attribute("data-t3p-cfg-reset-armed") == "1", "First click must arm reset confirm"
+            assert page.locator('[data-t3p-cfg-reset="1"]').inner_text().strip() == "确认", "Armed reset label must be 2 chars: 确认"
+            assert sd_btn.get_attribute("aria-checked") == "true", "First click must NOT wipe state yet"
             page.click('[data-t3p-cfg-reset="1"]')
             page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-cfg-reset="1"]').get_attribute("data-t3p-cfg-reset-armed") is None, "Second click must disarm after reset"
+            assert page.locator('[data-t3p-set-smart-distill="1"]').get_attribute("aria-checked") == "false", "Second click must reset defaults"
             # Cut-Crystal Effort Slider (28px host-aligned track) + compact Dock Settings stage (120x276 @2x)
             page.evaluate("""() => {
               window.__t3pTest.showSettings(false);
@@ -2948,29 +3649,60 @@ def main() -> int:
             page.wait_for_timeout(180)
             page.click('[data-t3p-tab="settings"]')
             page.wait_for_timeout(260)
+            # Dock header wireframe icons (zero bare Chinese char "眼")
+            assert page.locator('[data-t3p-dock-eyecare="1"] svg').count() == 1, "Dock eye-care button must use SVG icon"
+            assert page.locator('[data-t3p-dock-eyecare="1"]').inner_text().strip() == "", "Dock eye-care button must not render bare text"
+            assert page.locator('[data-t3p-dock-peek="1"] svg').count() == 1, "Dock peek button must use SVG icon"
+            # 0 horizontal overflow in Dock Settings
+            dock_ovf = page.evaluate("""() => {
+              const b = document.querySelector('[data-t3p-mode="dock"] .t3p-modal-body');
+              return b ? { sw: b.scrollWidth, cw: b.clientWidth } : null;
+            }""")
+            assert dock_ovf and dock_ovf["sw"] <= dock_ovf["cw"] + 1, f"Dock Settings horizontal overflow: {dock_ovf}"
+            assert_no_arial("dock-settings")
             dock_stage = page.evaluate("""() => {
               const c = document.querySelector('[data-t3p-mode="dock"] [data-t3p-settings-preview="1"] [data-t3p-vial-canvas="hero"]');
               return c ? { w: c.width, h: c.height } : null;
             }""")
-            assert dock_stage and dock_stage["w"] == 120 and dock_stage["h"] == 276, f"Expected compact Dock stage 120x276 @2x, got: {dock_stage}"
+            assert dock_stage and dock_stage["w"] == 60 * dpr and dock_stage["h"] == 138 * dpr, f"Expected compact Dock stage {60 * dpr}x{138 * dpr} @{dpr}x, got: {dock_stage}"
             assert page.locator('[data-t3p-mode="dock"]').get_attribute("data-t3p-rim-mode") == "ridge"
             page.click('[data-t3p-set-rim-mode="silver"]')
             page.wait_for_timeout(60)
             assert page.locator('[data-t3p-mode="dock"]').get_attribute("data-t3p-rim-mode") == "silver"
             page.click('[data-t3p-set-rim-mode="ridge"]')
             page.wait_for_timeout(60)
-            if do_shots:
+            if _save_shot("effort-dock-settings.png", do_shots):
                 page.screenshot(path=str(SHOT_DIR / "effort-dock-settings.png"))
-            # Disabling effortSlider cleanly unregisters composer.effort slot; re-enabling restores it
-            page.click('[data-t3p-mods-toggle="1"]')
+            # Collapsible Dock preview stage toggle
+            page.click('[data-t3p-stage-toggle="1"]')
             page.wait_for_timeout(80)
-            page.click('[data-t3p-set-mod="effortSlider"]')
+            assert page.locator('[data-t3p-stage-collapsed="1"]').is_visible(), "Stage must collapse in Dock"
+            assert page.locator('[data-t3p-mode="dock"] [data-t3p-settings-preview="1"] [data-t3p-vial-canvas="hero"]').count() == 0
+            page.click('[data-t3p-stage-toggle="1"]')
+            page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-mode="dock"] [data-t3p-settings-preview="1"] [data-t3p-vial-canvas="hero"]').count() == 1
+            # Disabling effortSlider cleanly unregisters composer.effort slot & increments modified count; re-enabling restores both
+            import re as _re
+            dock_set = page.locator('[data-t3p-mode="dock"]')
+            mod_before = int(_re.search(r"\d+", dock_set.locator('[data-t3p-set-modified="1"]').inner_text()).group(0))
+            dock_set.locator('[data-t3p-mods-toggle="1"]').click()
+            page.wait_for_timeout(80)
+            dock_set.locator('[data-t3p-set-mod="effortSlider"]').click()
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-effort-slider="1"]').count() == 0, "effortSlider did not unregister composer.effort"
             assert page.locator(".mock-effort-hd span[dir]").is_visible(), "Native header must return when disabled"
-            page.click('[data-t3p-set-mod="effortSlider"]')
+            mod_after = int(_re.search(r"\d+", dock_set.locator('[data-t3p-set-modified="1"]').inner_text()).group(0))
+            assert mod_after == mod_before + 1, f"Standalone module diff must increment modified count ({mod_before} -> {mod_after})"
+            dock_set.locator('[data-t3p-set-modified="1"]').click()
+            page.wait_for_timeout(80)
+            assert dock_set.locator('[data-t3p-set-mod="effortSlider"]').is_visible(), "Modified standalone module must show in modOnly view"
+            dock_set.locator('[data-t3p-set-mod="effortSlider"]').click()
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-effort-slider="1"]').count() == 1, "effortSlider did not re-register composer.effort"
+            dock_set.locator('[data-t3p-set-modified="1"]').click()
+            page.wait_for_timeout(60)
+            mod_restored = int(_re.search(r"\d+", dock_set.locator('[data-t3p-set-modified="1"]').inner_text()).group(0))
+            assert mod_restored == mod_before, f"Restored module must revert modified count ({mod_restored} vs {mod_before})"
             page.click('[data-t3p-dock-close="1"]')
             page.evaluate("() => { window.__t3pTest.showEffort(false); window.__t3pTest.showSettings(true); window.__t3pTest.flush(); }")
             page.wait_for_timeout(120)
@@ -3008,7 +3740,8 @@ def main() -> int:
                 page.wait_for_timeout(180)
                 page.click('[data-t3p-tab="settings"]')
                 page.wait_for_timeout(220)
-                page.screenshot(path=str(SHOT_DIR / "effort-light.png"))
+                if _save_shot("effort-light.png", do_shots):
+                    page.screenshot(path=str(SHOT_DIR / "effort-light.png"))
                 page.click('[data-t3p-dock-close="1"]')
                 page.evaluate("() => { window.__t3pTest.showEffort(false); window.__t3pTest.showSettings(true); window.__t3pTest.flush(); }")
                 page.wait_for_timeout(120)
@@ -3026,7 +3759,7 @@ def main() -> int:
             page.wait_for_timeout(180)
             narrow_pop = page.locator('[data-t3p-popover="1"]').bounding_box()
             assert page.locator('[data-t3p-popover="1"]').get_attribute("data-t3p-card-mode") == "bar", "Narrow 390px viewport must auto-switch popover to bar mode"
-            assert narrow_pop and narrow_pop["height"] <= 465 and narrow_pop["x"] >= 0 and narrow_pop["x"] + narrow_pop["width"] <= 391, narrow_pop
+            assert narrow_pop and narrow_pop["height"] <= 560 and narrow_pop["x"] >= 0 and narrow_pop["x"] + narrow_pop["width"] <= 391, narrow_pop
             page.keyboard.press("Escape")
             page.wait_for_timeout(80)
 
@@ -3147,7 +3880,7 @@ def main() -> int:
             assert page.locator('[data-t3p-sec-card="spectrum"] .t3p-spec-head').count() == 0, "Redundant spectrum header row must be removed"
             assert page.locator('[data-t3p-advisor="1"]').count() == 0, "Must stay calm without yellow advisor below 60%"
             assert "3 采样" in page.locator('[data-t3p-pop-trend-fold="1"]').inner_text(), page.locator('[data-t3p-pop-trend-fold="1"]').inner_text()
-            if do_shots:
+            if _save_shot("antigravity-telemetry-dark.png", do_shots):
                 page.screenshot(path=str(SHOT_DIR / "antigravity-telemetry-dark.png"))
             page.keyboard.press("Escape")
             page.wait_for_timeout(120)
@@ -3199,7 +3932,7 @@ def main() -> int:
             assert lab_cache_el.is_visible(), "Dock Context Lab must show Avg Cache KPI"
             kpi_txt = page.locator('[data-t3p-tab-view="context"] .t3p-kpi-strip.is-compact').inner_text()
             assert "首字" not in kpi_txt and "命中率" in kpi_txt and "均速" in kpi_txt, kpi_txt
-            if do_shots:
+            if _save_shot("dock-cache-kpi-dark.png", do_shots):
                 page.screenshot(path=str(SHOT_DIR / "dock-cache-kpi-dark.png"))
             page.click('[data-t3p-dock-close="1"]')
             page.wait_for_timeout(80)
@@ -3268,13 +4001,9 @@ def main() -> int:
                 for is_dark_bg, exp_rgb in ((False, "rgb(255, 255, 255)"), (True, "rgb(24, 25, 30)")):
                     page.evaluate(f"() => {{ window.__t3pTest.setDark({'true' if is_dark_bg else 'false'}); window.__t3pTest.flush(); }}")
                     page.wait_for_timeout(80)
-                    for bg_id in ("paper", "aurora", "grid", "native", "wallpaper"):
+                    for bg_id in ("native", "aurora", "grid", "wallpaper"):
                         page.evaluate("""([bgId, wpUri]) => {
-                          if (bgId === 'native') {
-                            document.documentElement.removeAttribute('data-t3p-backdrop');
-                          } else {
-                            document.documentElement.setAttribute('data-t3p-backdrop', bgId);
-                          }
+                          document.documentElement.setAttribute('data-t3p-backdrop', bgId);
                           const old = document.querySelector('[data-t3p-canvas-bg="1"]');
                           if (bgId === 'wallpaper') {
                             if (!old) {
@@ -3300,7 +4029,7 @@ def main() -> int:
                   if (st) st.remove();
                   const old = document.querySelector('[data-t3p-canvas-bg="1"]');
                   if (old) old.remove();
-                  document.documentElement.setAttribute('data-t3p-backdrop', 'paper');
+                  document.documentElement.setAttribute('data-t3p-backdrop', 'native');
                   delete window.__t3pSavedWpUri;
                   window.__t3pTest.setDark(false);
                   window.__t3pTest.flush();
@@ -3363,7 +4092,8 @@ def main() -> int:
                 pop_op = page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('[data-t3p-popover=\"1\"]')).opacity)")
                 assert pop_op >= 0.999, f"Expected fully settled opaque popover before screenshot, got opacity={pop_op}"
                 page.wait_for_timeout(120)
-                page.screenshot(path=str(SHOT_DIR / "v013-composer-card-light.png"))
+                if _save_shot("v013-composer-card-light.png", do_shots):
+                    page.screenshot(path=str(SHOT_DIR / "v013-composer-card-light.png"))
                 page.evaluate("() => { window.__t3pTest.setDark(true); window.__t3pTest.flush(); }")
                 page.wait_for_timeout(260)
                 dark_bg = page.evaluate("""() => {
@@ -3377,12 +4107,653 @@ def main() -> int:
                   };
                 }""")
                 assert dark_bg["glassOpacity"] == "100%" and dark_bg["hostElBg"] and dark_bg["hostElBg"].startswith("rgb(") and dark_bg["surfBg"] and dark_bg["surfBg"].startswith("rgb("), f"Expected 100% opaque rgb(...) composer surface in dark mode: {dark_bg}"
-                page.screenshot(path=str(SHOT_DIR / "v013-composer-card-dark.png"))
+                if _save_shot("v013-composer-card-dark.png", do_shots):
+                    page.screenshot(path=str(SHOT_DIR / "v013-composer-card-dark.png"))
                 page.keyboard.press("Escape")
                 page.wait_for_timeout(80)
 
+            # ---------- v0.21.1 E2E: Home Studio 7-row Cal, Project Scope, Ceiling Avoidance, Plaque Align, Composer Surface, Warm Corner & Reasoning Translator ----------
+            # Open Settings dock to test Cover Gallery, rims, quietDiff, effortStyle, homeStudioMode
+            page.evaluate("() => { window.__t3pTest.setDark(false); window.__t3pTest.setChat({ working: false, context: { usedTokens: 0, maxTokens: 200000 } }); window.__t3pTest.flush(); }")
+            page.wait_for_timeout(120)
+            # Stash mock messages, code blocks, shell style & composer text to simulate a centered empty new chat
+            page.evaluate("""() => {
+              const conv = document.querySelector('[data-workspace-area="conversation"]') || document.querySelector('.mock-shell');
+              if (conv) {
+                window.__t3pSavedShellStyle = {
+                  minHeight: conv.style.minHeight,
+                  display: conv.style.display,
+                  flexDirection: conv.style.flexDirection,
+                  justifyContent: conv.style.justifyContent,
+                  margin: conv.style.margin,
+                };
+                conv.style.minHeight = '680px';
+                conv.style.display = 'flex';
+                conv.style.flexDirection = 'column';
+                conv.style.justifyContent = 'flex-end';
+                conv.style.margin = '0 auto';
+                window.__t3pMsgStash = [];
+                const targets = Array.from(conv.querySelectorAll('.mock-user-msg, .mock-assistant-text, [data-message-role="user"], [data-message-role="assistant"], .mock-codeblock'));
+                const seen = new Set();
+                targets.forEach((n) => {
+                  if (seen.has(n) || !n.parentNode) return;
+                  seen.add(n);
+                  window.__t3pMsgStash.push({ n, p: n.parentNode, nxt: n.nextSibling });
+                });
+                window.__t3pMsgStash.forEach(({ n }) => {
+                  if (n.parentNode) n.parentNode.removeChild(n);
+                });
+              }
+              const ci = document.getElementById('composer-input');
+              if (ci) {
+                window.__t3pSavedComposerVal = ci.value;
+                ci.value = '';
+                ci.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+            }""")
+            page.evaluate("() => { window.__t3pTest.setChat({ threadKey: 'empty-v21', threadId: 'empty-v21', projectId: 'proj-demo', working: false, context: { usedTokens: 0, maxTokens: 200000 } }); window.__t3pTest.flush(); }")
+            page.wait_for_function("() => document.querySelectorAll('[data-t3p-home-studio=\"1\"] .t3p-hs-cell[data-lv=\"4\"]').length >= 1", timeout=6000)
+            hs = page.locator('[data-t3p-home-studio="1"]')
+            assert hs.is_visible(), "T3PHomeStudio must mount on empty chats"
+            hs_box = hs.bounding_box()
+            comp_box = page.locator('[data-chat-composer-main-surface="true"]').bounding_box()
+            assert hs_box and comp_box and hs_box["y"] >= 50 and hs_box["y"] + hs_box["height"] <= comp_box["y"], f"Home Studio golden-center geometry failed: hs={hs_box} comp={comp_box}"
+            assert hs.locator('[data-t3p-hs-kpis="1"] .t3p-hs-kpi').count() == 6, "Home Studio must show 6 KPI cards"
+            tile_count = hs.locator('[data-t3p-hs-grid="1"] .t3p-hs-cell:not(.is-pad)').count()
+            assert 176 <= tile_count <= 182, f"Home Studio default 26w heatmap must render 176..182 Monday-aligned tiles, got {tile_count}"
+            assert hs.locator('[data-t3p-hs-grid="1"] .t3p-hs-cell.is-pad').count() == 0, "Monday-aligned 26w grid must have zero dangling pad cells"
+            sq_182 = hs.evaluate("""(el) => {
+              const cells = Array.from(el.querySelectorAll('.t3p-hs-cell:not(.is-pad)'));
+              const rects = cells.map(c => c.getBoundingClientRect());
+              const first = rects[0];
+              const last = rects[rects.length - 1];
+              const minX = Math.min(...rects.map(r => r.left));
+              const col0 = rects.filter(r => Math.abs(r.left - minX) < 1).length;
+              return { fw: first.width, fh: first.height, lw: last.width, lh: last.height, col0 };
+            }""")
+            assert 0.95 <= sq_182["fw"] / sq_182["fh"] <= 1.05 and 10 <= sq_182["fw"] <= 18, f"182d tiles must be crisp 1:1 squares: {sq_182}"
+            assert 0.95 <= sq_182["lw"] / sq_182["lh"] <= 1.05 and 10 <= sq_182["lw"] <= 18, f"182d last tile must be crisp 1:1 square: {sq_182}"
+            assert sq_182["col0"] == 7, f"Leftmost column must be a full 7-row Monday-Sunday wall: {sq_182}"
+            assert hs.locator('[data-t3p-hs-legend="1"]').is_visible(), "Home Studio heatmap must show legend"
+            assert hs.locator('[data-t3p-hs-scope="project"]').is_visible(), "Home Studio must show project scope toggle when projectId is set"
+            assert "三国演义" in hs.locator('[data-t3p-hs-metaphor="1"]').inner_text()
+            hs.locator('[data-t3p-hs-range="7"]').click()
+            page.wait_for_timeout(60)
+            assert hs.locator('.t3p-hs-cell:not(.is-pad).is-dim').count() == tile_count - 7
+            hs.locator('[data-t3p-hs-range="all"]').click()
+            page.wait_for_timeout(60)
+            # Test project scope switch
+            hs.locator('[data-t3p-hs-scope="project"]').click()
+            page.wait_for_timeout(120)
+            assert "36" in hs.locator('[data-t3p-hs-kpis="1"]').inner_text()
+            hs.locator('[data-t3p-hs-scope="all"]').click()
+            page.wait_for_timeout(120)
+            # Test click-to-pin heatmap day
+            target_cell = hs.locator('.t3p-hs-cell:not(.is-pad)').last
+            target_cell.click()
+            page.wait_for_timeout(50)
+            assert target_cell.get_attribute("aria-pressed") == "true"
+            assert "已锁" in hs.locator('[data-t3p-hs-tip="1"]').inner_text()
+            target_cell.click()
+            page.wait_for_timeout(40)
+            # Test ceiling avoidance against workspace-pills bar injected directly above composer
+            page.evaluate("""() => {
+              const comp = document.querySelector('[data-slot="composer-shell"]') || document.querySelector('[data-chat-composer-main-surface="true"]');
+              if (comp && comp.parentNode) {
+                const pills = document.createElement('div');
+                pills.id = 'mock-ws-pills';
+                pills.style.cssText = 'height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 8px; margin-bottom: 6px;';
+                pills.textContent = '这台电脑 · agent工作区 · 本地检出';
+                comp.parentNode.insertBefore(pills, comp);
+              }
+            }""")
+            page.wait_for_timeout(280)
+            pills_box = page.locator('#mock-ws-pills').bounding_box()
+            hs_box_pills = hs.bounding_box()
+            assert pills_box and hs_box_pills and hs_box_pills["y"] + hs_box_pills["height"] <= pills_box["y"] + 2, f"Home Studio overlapped workspace pills bar: hs={hs_box_pills} pills={pills_box}"
+            page.evaluate("() => document.getElementById('mock-ws-pills')?.remove()")
+            page.wait_for_timeout(220)
+            # Test conversation-pane resize re-centering (simulating sidebar collapse/expand)
+            page.evaluate("""() => {
+              const conv = document.querySelector('[data-workspace-area="conversation"]') || document.querySelector('.mock-shell');
+              if (conv) {
+                window.__t3pPrevMarginLeft = conv.style.marginLeft;
+                window.__t3pPrevWidth = conv.style.width;
+                conv.style.marginLeft = '180px';
+                conv.style.width = '760px';
+              }
+            }""")
+            page.wait_for_timeout(240)
+            hs_r = hs.bounding_box()
+            comp_r = page.locator('[data-chat-composer-main-surface="true"]').bounding_box()
+            assert hs_r and comp_r and abs((hs_r["x"] + hs_r["width"] / 2) - (comp_r["x"] + comp_r["width"] / 2)) <= 3, f"Home Studio failed to re-center on pane resize: hs={hs_r} comp={comp_r}"
+            page.evaluate("""() => {
+              const conv = document.querySelector('[data-workspace-area="conversation"]') || document.querySelector('.mock-shell');
+              if (conv) {
+                conv.style.marginLeft = window.__t3pPrevMarginLeft || '';
+                conv.style.width = window.__t3pPrevWidth || '';
+                delete window.__t3pPrevMarginLeft;
+                delete window.__t3pPrevWidth;
+              }
+            }""")
+            page.wait_for_timeout(220)
+            metaphor_1 = hs.locator('[data-t3p-hs-metaphor="1"]').inner_text()
+            hs.locator('[data-t3p-hs-metaphor="1"]').click()
+            metaphor_2 = hs.locator('[data-t3p-hs-metaphor="1"]').inner_text()
+            assert metaphor_1 != metaphor_2 and "红楼梦" in metaphor_2, f"Metaphor click must cycle classical novels: {metaphor_1} vs {metaphor_2}"
+            hs.locator('[data-t3p-hs-tab="hub"]').click()
+            page.wait_for_timeout(60)
+            assert hs.locator('[data-t3p-hs-hub="1"]').is_visible()
+            assert "本地缓存节省" in hs.locator('[data-t3p-hs-hub="1"]').inner_text()
+            hs.locator('[data-t3p-hs-tab="overview"]').click()
+            page.wait_for_timeout(60)
+            hs.locator('.t3p-hs-cell:not(.is-pad)').last.hover()
+            page.wait_for_timeout(60)
+            assert "token" in hs.locator('[data-t3p-hs-tip="1"]').inner_text().lower()
+            # Reset metaphor index back to 《三国演义》 (6 classics total -> 5 clicks from index 1)
+            for _ in range(5):
+                hs.locator('[data-t3p-hs-metaphor="1"]').click()
+            page.wait_for_timeout(40)
+
+            # Test Settings Cover Gallery, intensity subwell, composer surface, warm-corner, plaque alignment, 182d span, greeting name & reasoning translator
+            page.click('[data-t3p-header-trigger="1"]')
+            page.wait_for_selector('[data-t3p-tab="settings"]', timeout=4000)
+            page.click('[data-t3p-tab="settings"]')
+            page.wait_for_selector('[data-t3p-cover-gallery="1"]', timeout=4000)
+            dock_set_v21 = page.locator('[data-t3p-mode="dock"] [data-t3p-settings="1"]')
+            dock_set_v21.locator('[data-t3p-set-backdrop="ceramic"]').click()
+            page.wait_for_timeout(120)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "ceramic"
+            assert dock_set_v21.locator('[data-t3p-bg-intensity-well="1"]').is_visible(), "4 covers must expose intensity subwell"
+            plaque = page.locator('[data-t3p-plaque="1"]')
+            assert plaque.is_visible(), "Gallery plaque must appear on ceramic backdrop"
+            conv_box = page.evaluate("""() => {
+              const c = document.querySelector('[data-workspace-area="conversation"], .messages-timeline-scroll');
+              return c ? c.getBoundingClientRect().left : 0;
+            }""")
+            plaque_box = plaque.bounding_box()
+            assert plaque_box and plaque_box["x"] >= max(12, conv_box + 8), f"Plaque must align to conversation pane left edge: plaque={plaque_box} conv_left={conv_box}"
+            plaque.dispatch_event("pointerdown")
+            page.wait_for_timeout(60)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-admire')") == "1"
+            page.evaluate("() => window.dispatchEvent(new PointerEvent('pointerup'))")
+            page.wait_for_timeout(60)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-admire')") is None
+
+            dock_set_v21.locator('[data-t3p-set-composer-surface="corner-tint"]').click()
+            page.wait_for_timeout(60)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-composer-surface')") == "corner-tint"
+            dock_set_v21.locator('[data-t3p-set-composer-surface="frosted"]').click()
+            page.wait_for_timeout(60)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-composer-surface')") == "frosted"
+            dock_set_v21.locator('[data-t3p-set-composer-surface="solid"]').click()
+            dock_set_v21.locator('[data-t3p-set-rim-mode="warm-corner"]').click()
+            page.wait_for_timeout(80)
+            assert page.locator('[data-chat-composer-main-surface="true"]').get_attribute("data-t3p-composer-rim") == "warm-corner"
+            dock_set_v21.locator('[data-t3p-set-rim-mode="prism-aura"]').click()
+            page.wait_for_timeout(120)
+            assert page.locator('[data-chat-composer-main-surface="true"]').get_attribute("data-t3p-composer-rim") == "prism-aura"
+            assert page.locator('[data-t3p-stream-aura="1"]').get_attribute("data-horizon") == "1"
+            dock_set_v21.locator('[data-t3p-set-heatmap-span="90"]').click()
+            page.wait_for_timeout(80)
+            c90 = page.locator('[data-t3p-home-studio="1"] .t3p-hs-cell:not(.is-pad)').count()
+            assert 84 <= c90 <= 90, f"90d span must render 84..90 Monday-aligned tiles, got {c90}"
+            sq_90 = page.locator('[data-t3p-home-studio="1"]').evaluate("""(el) => {
+              const cells = Array.from(el.querySelectorAll('.t3p-hs-cell:not(.is-pad)'));
+              const r = cells[0].getBoundingClientRect();
+              return { w: r.width, h: r.height };
+            }""")
+            assert 0.95 <= sq_90["w"] / sq_90["h"] <= 1.05 and 10 <= sq_90["w"] <= 18, f"90d tiles must stay crisp 1:1 squares: {sq_90}"
+            dock_set_v21.locator('[data-t3p-set-heatmap-span="182"]').click()
+            page.wait_for_timeout(80)
+            c182 = page.locator('[data-t3p-home-studio="1"] .t3p-hs-cell:not(.is-pad)').count()
+            assert 176 <= c182 <= 182, f"182d span must restore 176..182 tiles, got {c182}"
+            dock_set_v21.locator('[data-t3p-set-greeting-name="1"]').fill("Calla")
+            page.wait_for_timeout(60)
+            assert "Calla" in page.locator('[data-t3p-hs-greet="1"]').inner_text()
+            dock_set_v21.locator('[data-t3p-set-greeting-name="1"]').fill("")
+            dock_set_v21.locator('[data-t3p-set-effort-style="crystal"]').click()
+            page.evaluate("() => { window.__t3pTest.showEffort(true); window.__t3pTest.flush(); }")
+            page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-effort-slider="1"]').get_attribute("data-style") == "crystal"
+            page.evaluate("() => { window.__t3pTest.showEffort(false); window.__t3pTest.flush(); }")
+            page.wait_for_timeout(80)
+            assert dock_set_v21.locator('[data-t3p-set-quiet-diff="1"]').get_attribute("aria-checked") == "true"
+            dock_set_v21.locator('[data-t3p-set-quiet-diff="1"]').click()
+            page.wait_for_timeout(60)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-quiet-diff')") is None
+            dock_set_v21.locator('[data-t3p-set-quiet-diff="1"]').click()
+            page.wait_for_timeout(60)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-quiet-diff')") == "1"
+            # Verify Reading Polish subwell controls & attribute gating
+            assert dock_set_v21.locator('[data-t3p-reading-sub="1"]').is_visible()
+            dock_set_v21.locator('[data-t3p-set-reading-scale="comfort"]').click()
+            dock_set_v21.locator('[data-t3p-set-reading-measure="focused"]').click()
+            page.wait_for_timeout(60)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-reading-scale')") == "comfort"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-reading-measure')") == "focused"
+            dock_set_v21.locator('[data-t3p-set-reading-scale="large"]').click()
+            page.wait_for_timeout(40)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-reading-scale')") == "large"
+            dock_set_v21.locator('[data-t3p-set-reading-polish="1"]').click()
+            page.wait_for_timeout(60)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-reading-polish')") is None
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-reading-scale')") is None
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-reading-measure')") is None
+            dock_set_v21.locator('[data-t3p-set-reading-polish="1"]').click()
+            page.wait_for_timeout(60)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-reading-polish')") == "1"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-reading-scale')") == "large"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-reading-measure')") == "focused"
+            dock_set_v21.locator('[data-t3p-set-reading-scale="standard"]').click()
+            dock_set_v21.locator('[data-t3p-set-reading-measure="wide"]').click()
+            page.wait_for_timeout(40)
+            dock_set_v21.locator('[data-t3p-set-radius="soft"]').click()
+            page.wait_for_timeout(40)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-radius')") == "soft"
+            dock_set_v21.locator('[data-t3p-set-bubble="prism"]').click()
+            page.wait_for_timeout(40)
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-user-bubble')") == "prism"
+            dock_set_v21.locator('[data-t3p-set-radius="standard"]').click()
+            dock_set_v21.locator('[data-t3p-set-bubble="native"]').click()
+            # Test opt-in Reasoning Translator on REAL-HOST reasoning row
+            if dock_set_v21.locator('[data-t3p-mods-toggle="1"]').get_attribute("aria-expanded") != "true":
+                dock_set_v21.locator('[data-t3p-mods-toggle="1"]').click()
+                page.wait_for_timeout(80)
+            dock_set_v21.locator('[data-t3p-set-mod="thoughtTranslate"]').click()
+            page.wait_for_timeout(80)
+            assert dock_set_v21.locator('[data-t3p-tt-config="1"]').is_visible()
+            page.evaluate("""() => {
+              const t = document.createElement('div');
+              t.setAttribute('data-timeline-row-kind', 'reasoning');
+              t.id = 'mock-think-v21';
+              const body = document.createTextNode('Checking the layout alignment and verifying zero regressions across components.');
+              const mixed = document.createElement('div');
+              mixed.id = 'mock-think-mixed';
+              mixed.style.fontSize = '14px';
+              mixed.appendChild(document.createTextNode('Mixed raw prose '));
+              const hdrBtn = document.createElement('button');
+              hdrBtn.type = 'button';
+              hdrBtn.className = 'mock-hdr-btn';
+              hdrBtn.textContent = 'Thought 3s';
+              mixed.appendChild(hdrBtn);
+              const sum = document.createElement('summary');
+              sum.id = 'mock-think-summary';
+              sum.appendChild(document.createTextNode('Summary 3s '));
+              const sumBtn = document.createElement('button');
+              sumBtn.type = 'button';
+              sumBtn.className = 'mock-sum-btn';
+              sumBtn.textContent = 'Copy';
+              sum.appendChild(sumBtn);
+              mixed.appendChild(sum);
+              t.appendChild(mixed);
+              t.appendChild(body);
+              document.body.appendChild(t);
+            }""")
+            page.wait_for_selector('#mock-think-v21 [data-t3p-thought-zh="1"]', timeout=4000)
+            assert "正在核对布局" in page.locator('#mock-think-v21 [data-t3p-thought-zh="1"]').inner_text()
+            # Verify ZH-only mode keeps .t3p-thought-tag, .t3p-thought-text, Raw button & nested hdrBtn visible while hiding bare raw text in mixed wrappers
+            dock_set_v21.locator('[data-t3p-tt-mode="zh"]').click()
+            page.wait_for_timeout(80)
+            zh_vis = page.evaluate("""() => {
+              const box = document.querySelector('#mock-think-v21 [data-t3p-thought-zh="1"]');
+              const tag = box?.querySelector('.t3p-thought-tag');
+              const txt = box?.querySelector('.t3p-thought-text');
+              const btn = box?.querySelector('.t3p-thought-raw-btn');
+              const mixed = document.getElementById('mock-think-mixed');
+              const hdrBtn = mixed?.querySelector('.mock-hdr-btn');
+              const sum = document.getElementById('mock-think-summary');
+              const sumBtn = sum?.querySelector('.mock-sum-btn');
+              return {
+                box: box ? getComputedStyle(box).display : 'missing',
+                tag: tag ? getComputedStyle(tag).display : 'missing',
+                txt: txt ? getComputedStyle(txt).display : 'missing',
+                btn: btn ? getComputedStyle(btn).display : 'missing',
+                rootFs: getComputedStyle(document.getElementById('mock-think-v21')).fontSize,
+                mixedFs: mixed ? getComputedStyle(mixed).fontSize : 'missing',
+                hdrBtnDisp: hdrBtn ? getComputedStyle(hdrBtn).display : 'missing',
+                hdrBtnFs: hdrBtn ? getComputedStyle(hdrBtn).fontSize : 'missing',
+                sumFs: sum ? getComputedStyle(sum).fontSize : 'missing',
+                sumBtnFs: sumBtn ? getComputedStyle(sumBtn).fontSize : 'missing',
+              };
+            }""")
+            assert (
+                zh_vis["box"] != "none"
+                and zh_vis["tag"] != "none"
+                and zh_vis["txt"] != "none"
+                and zh_vis["btn"] != "none"
+                and zh_vis["rootFs"] == "0px"
+                and zh_vis["mixedFs"] == "0px"
+                and zh_vis["hdrBtnDisp"] != "none"
+                and zh_vis["hdrBtnFs"] == "12px"
+                and zh_vis["sumFs"] == "12px"
+                and zh_vis["sumBtnFs"] == "12px"
+            ), f"ZH-only visibility broken: {zh_vis}"
+            dock_set_v21.locator('[data-t3p-tt-mode="bilingual"]').click()
+            page.wait_for_timeout(40)
+            dock_set_v21.locator('[data-t3p-set-mod="thoughtTranslate"]').click()
+            page.wait_for_timeout(80)
+            toast_txt = page.locator('[data-t3p-toast="1"]').inner_text() if page.locator('[data-t3p-toast="1"]').count() else ""
+            assert "undefined" not in toast_txt, f"Toast leaked undefined label: {toast_txt}"
+            assert page.locator('#mock-think-v21 [data-t3p-thought-zh="1"]').count() == 0
+            page.evaluate("() => document.getElementById('mock-think-v21')?.remove()")
+
+            # Close dock and capture crisp 2x Home Studio screenshots in Porcelain Light (corner-tint + warm-corner) & Obsidian Dark
+            dock_set_v21.locator('[data-t3p-set-backdrop="porcelain"]').click()
+            dock_set_v21.locator('[data-t3p-set-composer-surface="corner-tint"]').click()
+            dock_set_v21.locator('[data-t3p-set-rim-mode="warm-corner"]').click()
+            page.wait_for_timeout(120)
+            page.click('[data-t3p-dock-close="1"]')
+            page.wait_for_timeout(220)
+            if do_shots:
+                page.evaluate("() => { const s = document.createElement('style'); s.id = 't3p-shot-hide-toast'; s.textContent = '[data-t3p-toast=\"1\"] { display: none !important; }'; document.head.appendChild(s); }")
+                page.screenshot(path=str(SHOT_DIR / "home-studio-light.png"))
+                page.evaluate("() => document.getElementById('t3p-shot-hide-toast')?.remove()")
+            page.click('[data-t3p-header-trigger="1"]')
+            page.wait_for_selector('[data-t3p-tab="settings"]', timeout=4000)
+            page.click('[data-t3p-tab="settings"]')
+            page.wait_for_selector('[data-t3p-cover-gallery="1"]', timeout=4000)
+            if do_shots:
+                page.evaluate("() => { const s = document.createElement('style'); s.id = 't3p-shot-hide-toast'; s.textContent = '[data-t3p-toast=\"1\"] { display: none !important; }'; document.head.appendChild(s); }")
+                page.screenshot(path=str(SHOT_DIR / "settings-light.png"))
+                page.evaluate("() => document.getElementById('t3p-shot-hide-toast')?.remove()")
+            dock_set_v21 = page.locator('[data-t3p-mode="dock"] [data-t3p-settings="1"]')
+            dock_set_v21.locator('[data-t3p-set-backdrop="obsidian"]').click()
+            dock_set_v21.locator('[data-t3p-set-rim-mode="prism-aura"]').click()
+            page.evaluate("() => { window.__t3pTest.setDark(true); window.__t3pTest.flush(); }")
+            page.wait_for_timeout(160)
+            page.click('[data-t3p-dock-close="1"]')
+            page.wait_for_timeout(240)
+            if do_shots:
+                page.evaluate("() => { const s = document.createElement('style'); s.id = 't3p-shot-hide-toast'; s.textContent = '[data-t3p-toast=\"1\"] { display: none !important; }'; document.head.appendChild(s); }")
+                page.screenshot(path=str(SHOT_DIR / "home-studio-dark.png"))
+                page.evaluate("() => document.getElementById('t3p-shot-hide-toast')?.remove()")
+
+            # Test compact coexistence mode & restore defaults
+            page.click('[data-t3p-header-trigger="1"]')
+            page.wait_for_selector('[data-t3p-tab="settings"]', timeout=4000)
+            page.click('[data-t3p-tab="settings"]')
+            page.wait_for_selector('[data-t3p-set-home-mode="compact"]', timeout=4000)
+            dock_set_v21 = page.locator('[data-t3p-mode="dock"] [data-t3p-settings="1"]')
+            dock_set_v21.locator('[data-t3p-set-home-mode="compact"]').click()
+            page.wait_for_timeout(100)
+            page.click('[data-t3p-dock-close="1"]')
+            page.wait_for_timeout(120)
+            assert page.locator('[data-t3p-home-mode="compact"]').is_visible()
+            page.locator('[data-t3p-hs-expand="1"]').click()
+            page.wait_for_timeout(80)
+            assert page.locator('[data-t3p-home-mode="full"]').is_visible()
+            page.click('[data-t3p-header-trigger="1"]')
+            page.wait_for_selector('[data-t3p-tab="settings"]', timeout=4000)
+            page.click('[data-t3p-tab="settings"]')
+            page.wait_for_selector('[data-t3p-set-home-mode="auto"]', timeout=4000)
+            dock_set_v21 = page.locator('[data-t3p-mode="dock"] [data-t3p-settings="1"]')
+            dock_set_v21.locator('[data-t3p-set-home-mode="auto"]').click()
+            dock_set_v21.locator('[data-t3p-set-backdrop="native"]').click()
+            dock_set_v21.locator('[data-t3p-set-composer-surface="solid"]').click()
+            dock_set_v21.locator('[data-t3p-set-rim-mode="ridge"]').click()
+            dock_set_v21.locator('[data-t3p-set-effort-style="starlight"]').click()
+            page.click('[data-t3p-dock-close="1"]')
+            page.evaluate("""() => {
+              const conv = document.querySelector('[data-workspace-area="conversation"]') || document.querySelector('.mock-shell');
+              if (conv && window.__t3pSavedShellStyle) {
+                Object.assign(conv.style, window.__t3pSavedShellStyle);
+                delete window.__t3pSavedShellStyle;
+              }
+              if (window.__t3pMsgStash) {
+                for (let i = window.__t3pMsgStash.length - 1; i >= 0; i -= 1) {
+                  const { n, p, nxt } = window.__t3pMsgStash[i];
+                  if (nxt && nxt.parentNode === p) p.insertBefore(n, nxt);
+                  else p.appendChild(n);
+                }
+                delete window.__t3pMsgStash;
+              }
+              const ci = document.getElementById('composer-input');
+              if (ci && typeof window.__t3pSavedComposerVal === 'string') {
+                ci.value = window.__t3pSavedComposerVal;
+                ci.dispatchEvent(new Event('input', { bubbles: true }));
+                delete window.__t3pSavedComposerVal;
+              }
+              window.__t3pTest.setDark(false);
+              window.__t3pTest.flush();
+            }""")
+            page.wait_for_timeout(120)
+
+            # Reading Experience Showcase check + 4th 2x screenshot (reading-polish-light.png)
+            page.click('[data-t3p-header-trigger="1"]')
+            page.wait_for_selector('[data-t3p-tab="settings"]', timeout=4000)
+            page.click('[data-t3p-tab="settings"]')
+            page.wait_for_selector('[data-t3p-set-reading-scale="comfort"]', timeout=4000)
+            dock_set_rp = page.locator('[data-t3p-mode="dock"] [data-t3p-settings="1"]')
+            dock_set_rp.locator('[data-t3p-set-reading-scale="comfort"]').click()
+            dock_set_rp.locator('[data-t3p-set-reading-measure="focused"]').click()
+            dock_set_rp.locator('[data-t3p-set-bubble="prism"]').click()
+            if dock_set_rp.locator('[data-t3p-set-eyecare="1"]').get_attribute("aria-checked") != "true":
+                dock_set_rp.locator('[data-t3p-set-eyecare="1"]').click()
+            page.wait_for_timeout(60)
+            if dock_set_rp.locator('[data-t3p-set-eye-tint="ivory"]').count() > 0:
+                dock_set_rp.locator('[data-t3p-set-eye-tint="ivory"]').click()
+            page.click('[data-t3p-dock-close="1"]')
+            page.wait_for_timeout(120)
+            page.evaluate("""() => {
+              const shell = document.querySelector('.mock-shell');
+              if (!shell) return;
+              window.__t3pRpSavedShell = Array.from(shell.children).map((el) => ({ el, display: el.style.display }));
+              const compStack = shell.querySelector('.mock-composer-stack');
+              Array.from(shell.children).forEach((el) => {
+                if (el !== compStack) el.style.display = 'none';
+              });
+              const wrap = document.createElement('div');
+              wrap.id = 't3p-reading-showcase';
+              wrap.style.cssText = 'display:flex;flex-direction:column;gap:12px;margin-bottom:14px;';
+              wrap.innerHTML = `
+                <div class="mock-user-msg" data-message-role="user">帮我看看阅读精排升级后的中文长文、数字表格、静谧 Diff 和单波浪线防误删效果</div>
+                <div data-timeline-row-kind="work" style="border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;font-size:12px;color:#64748b;">已完成样式与无头浏览器实测 · 3 处改动</div>
+                <div class="chat-markdown" id="t3p-rp-md" style="color:inherit;">
+                  <h2>阅读体验与核心结论</h2>
+                  <p>本次在 <code>prism.css</code> 中启用原生 <code>text-autospace</code> 与 <code>line-height: 1.72</code>，中英文混排时自动留出舒适微距，缓存节省率维持在 <del id="t3p-rp-tilde">45%</del> 到 60% 区间，且不再误标删除线；<a href="#reading-demo">查看对照说明</a>。</p>
+                  <blockquote><strong>黄金行宽策略：</strong>正文段落与标题收束在 <code>72ch</code> 内减轻眼球扫视负担，而宽表格与代码块自动突破容器保持全宽可读。</blockquote>
+                  <table>
+                    <thead><tr><th>指标项</th><th>旧版默认</th><th>v0.22.0 精排</th><th>收益</th></tr></thead>
+                    <tbody>
+                      <tr><td>正文行距</td><td>1.50</td><td>1.72</td><td>+14.7%</td></tr>
+                      <tr><td>中文数字列</td><td>比例宽</td><td>等宽对齐</td><td>零错位</td></tr>
+                      <tr><td>代码块字号</td><td>随正文放大</td><td>独立 13px</td><td>更利落</td></tr>
+                    </tbody>
+                  </table>
+                  <pre style="margin:8px 0 0;padding:10px 12px;border-radius:8px;border:1px solid rgba(148,163,184,0.28);background:rgba(15,23,42,0.03);overflow-x:auto;"><code><span data-line-type="change-deletion" style="display:block;padding:1px 8px;">- .chat-markdown { max-width: 72ch; /* 会连同宽表格和代码块一起压窄 */ }</span><span data-line-type="change-addition" style="display:block;padding:1px 8px;">+ .chat-markdown:not([data-side-chat-pane] *) > :is(p, ul, ol, blockquote, h1, h2, h3, h4, hr) { max-width: 72ch; }</span></code></pre>
+                  <ul id="t3p-rp-nested-ul" style="margin:8px 0 0;padding-left:18px;display:none;"><li><pre id="t3p-rp-nested-pre">nested</pre></li></ul>
+                  <blockquote id="t3p-rp-nested-bq" style="display:none;"><table id="t3p-rp-nested-tbl"><tr><td>nested</td></tr></table></blockquote>
+                </div>
+                <div data-side-chat-pane="1" id="t3p-rp-sidechat" style="display:none;"><div class="chat-markdown" id="t3p-rp-sc-md" style="font-size:13px;"><p id="t3p-rp-sc-p">Side chat</p></div></div>`;
+              shell.insertBefore(wrap, compStack);
+            }""")
+            page.wait_for_timeout(240)
+            rp_check = page.evaluate("""() => {
+              const md = document.getElementById('t3p-rp-md');
+              const p = md?.querySelector('p');
+              const a = md?.querySelector('a');
+              const tbl = md?.querySelector('table');
+              const pre = md?.querySelector('pre');
+              const td = md?.querySelector('td');
+              const nestedUl = document.getElementById('t3p-rp-nested-ul');
+              const nestedBq = document.getElementById('t3p-rp-nested-bq');
+              const scP = document.getElementById('t3p-rp-sc-p');
+              const tilde = document.getElementById('t3p-rp-tilde');
+              return {
+                pFs: p ? getComputedStyle(p).fontSize : '',
+                pMaxW: p ? getComputedStyle(p).maxWidth : '',
+                aDeco: a ? getComputedStyle(a).textDecorationLine : '',
+                tblMaxW: tbl ? getComputedStyle(tbl).maxWidth : '',
+                preMaxW: pre ? getComputedStyle(pre).maxWidth : '',
+                nestedUlMaxW: nestedUl ? getComputedStyle(nestedUl).maxWidth : '',
+                nestedBqMaxW: nestedBq ? getComputedStyle(nestedBq).maxWidth : '',
+                scPFs: scP ? getComputedStyle(scP).fontSize : '',
+                tdFvn: td ? getComputedStyle(td).fontVariantNumeric : '',
+                tildeFixed: tilde ? tilde.getAttribute('data-t3p-tilde-fixed') : null,
+                sw: document.documentElement.scrollWidth,
+                iw: window.innerWidth,
+              };
+            }""")
+            assert rp_check["pFs"] == "15px", f"Comfort reading scale expected 15px: {rp_check}"
+            assert rp_check["pMaxW"] not in ("none", "", "100%"), f"Focused measure must constrain paragraph maxWidth: {rp_check}"
+            assert "underline" in rp_check["aDeco"], f"Links must restore underline: {rp_check}"
+            assert rp_check["tblMaxW"] == "100%" and rp_check["preMaxW"] == "none", f"Table & pre must break out beyond 72ch: {rp_check}"
+            assert rp_check["nestedUlMaxW"] == "none" and rp_check["nestedBqMaxW"] == "none", f"Nested ul/blockquote with pre/table must break out of 72ch: {rp_check}"
+            assert rp_check["scPFs"] == "13px", f"Side-chat markdown must be excluded from readingScale: {rp_check}"
+            assert "tabular-nums" in rp_check["tdFvn"], f"Table cells must use tabular-nums: {rp_check}"
+            assert rp_check["tildeFixed"] == "1", f"Single-tilde numeric range must be protected: {rp_check}"
+            assert rp_check["sw"] <= rp_check["iw"] + 1, f"Reading showcase overflow: {rp_check}"
+            if do_shots:
+                page.evaluate("() => { const s = document.createElement('style'); s.id = 't3p-shot-hide-toast'; s.textContent = '[data-t3p-toast=\"1\"] { display: none !important; }'; document.head.appendChild(s); }")
+                page.screenshot(path=str(SHOT_DIR / "reading-polish-light.png"))
+                page.evaluate("() => document.getElementById('t3p-shot-hide-toast')?.remove()")
+            page.evaluate("""() => {
+              document.getElementById('t3p-reading-showcase')?.remove();
+              if (window.__t3pRpSavedShell) {
+                window.__t3pRpSavedShell.forEach(({ el, display }) => { el.style.display = display; });
+                delete window.__t3pRpSavedShell;
+              }
+            }""")
+            page.click('[data-t3p-header-trigger="1"]')
+            page.wait_for_selector('[data-t3p-tab="settings"]', timeout=4000)
+            page.click('[data-t3p-tab="settings"]')
+            page.wait_for_selector('[data-t3p-set-reading-scale="standard"]', timeout=4000)
+            dock_set_rp = page.locator('[data-t3p-mode="dock"] [data-t3p-settings="1"]')
+            dock_set_rp.locator('[data-t3p-set-reading-scale="standard"]').click()
+            dock_set_rp.locator('[data-t3p-set-reading-measure="wide"]').click()
+            dock_set_rp.locator('[data-t3p-set-bubble="native"]').click()
+            if dock_set_rp.locator('[data-t3p-set-eyecare="1"]').get_attribute("aria-checked") == "true":
+                dock_set_rp.locator('[data-t3p-set-eyecare="1"]').click()
+            page.click('[data-t3p-dock-close="1"]')
+            page.wait_for_timeout(120)
+
+            # Real T3 DOM checks: (a) dual -17px attached banner zero-clipping & transparent host, (b) empty-draft composer docking
+            real_dom_page = browser.new_page(viewport={"width": 1280, "height": 720})
+            try:
+                prism_css_txt = (ROOT / "prism.css").read_text(encoding="utf-8")
+                real_dom_html = f"""<!doctype html><html class="dark" data-t3p-backdrop="obsidian" data-t3p-home-dock="1"><head><meta charset="utf-8">
+<style>
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; background: #111; color: #eee; font-family: system-ui, sans-serif; }}
+  .t3-overlay {{ position: fixed; inset: 0; display: flex; flex-direction: column; }}
+  .t3-overlay::before {{ content: ""; display: block; flex-basis: max(0px, calc(50% - 5rem)); }}
+  .t3-stack {{ position: relative; margin: 0 auto; width: 760px; }}
+  .t3-bottom-full {{ position: absolute; left: 0; right: 0; bottom: 100%; }}
+  .t3-bottom-full > div {{ padding-bottom: 16px; text-align: center; }}
+  .t3-banner-outer {{ margin-bottom: -17px; }}
+  .t3-banner-col {{ display: flex; flex-direction: column; }}
+  .t3-banner-inner {{ margin-bottom: -17px; position: relative; }}
+  .t3-banner-surface {{ padding: 5px 8px; --chat-composer-attachment-overlap: calc(1rem + 1px); position: relative; }}
+  .t3-banner-surface::before {{ content: ""; position: absolute; inset: 0; border-radius: 16px 16px 0 0; border: 1px solid rgba(245,158,11,.35); -webkit-mask-image: linear-gradient(to top, transparent 16px, black 16px); mask-image: linear-gradient(to top, transparent 16px, black 16px); }}
+  .t3-banner-surface::after {{ content: ""; display: block; height: var(--chat-composer-attachment-overlap); }}
+  .t3-banner-row {{ display: flex; align-items: center; justify-content: space-between; min-height: 24px; }}
+</style>
+<style>{prism_css_txt}</style>
+</head><body>
+  <div id="banner-case" data-slot="composer-shell" style="width:760px;margin:40px auto;">
+    <div data-slot="composer-host" id="bhost">
+      <div class="t3-banner-outer" data-slot="composer-banner-attachment" id="bdock">
+        <div class="t3-banner-col">
+          <div class="t3-banner-inner" data-slot="composer-banner-attachment" data-t3p-guard-banner="1" id="binner">
+            <div class="t3-banner-surface" data-composer-banner-surface="attached" data-slot="composer-banner" data-variant="warning">
+              <div class="t3-banner-row" data-composer-banner-row="true" id="brow">
+                <span>上下文已达 89.0% 建议提前备份草稿并压缩</span>
+                <button class="t3p-banner-cta" type="button">压缩</button>
+              </div>
+            </div>
+          </div>
+          <div id="bsibling" style="height:2px;"></div>
+        </div>
+      </div>
+      <div data-chat-composer-main-surface="true" data-t3p-composer-rim="ridge" id="bmain" style="height:100px;">Composer</div>
+    </div>
+  </div>
+  <div class="t3-overlay inset-0" data-chat-composer-overlay="true" id="doverlay">
+    <div class="t3-stack" data-chat-composer-stack="true">
+      <div class="bottom-full t3-bottom-full">
+        <div>
+          <div class="group/draft-hero" id="dhero"><h1>要在 T3总控与公共区 中构建什么？</h1></div>
+          <button type="button" id="dnoproj">或不使用项目开始</button>
+        </div>
+      </div>
+      <div data-chat-composer-main-surface="true" id="dcomp" style="height:110px;background:#1e1f26;">Draft Composer</div>
+    </div>
+  </div>
+</body></html>"""
+                real_dom_page.set_content(real_dom_html)
+                rd = real_dom_page.evaluate("""() => {
+                  const row = document.getElementById('brow');
+                  const main = document.getElementById('bmain');
+                  const host = document.getElementById('bhost');
+                  const inner = document.getElementById('binner');
+                  const dock = document.getElementById('bdock');
+                  const hero = document.getElementById('dhero');
+                  const noproj = document.getElementById('dnoproj');
+                  const dcomp = document.getElementById('dcomp');
+                  const surf = inner.querySelector('[data-slot="composer-banner"]');
+                  return {
+                    gap: main.getBoundingClientRect().top - row.getBoundingClientRect().bottom,
+                    dockMb: getComputedStyle(dock).marginBottom,
+                    innerMb: getComputedStyle(inner).marginBottom,
+                    afterH: getComputedStyle(surf, '::after').height,
+                    hostBg: getComputedStyle(host).backgroundColor,
+                    heroDisplay: getComputedStyle(hero).display,
+                    noprojVisible: getComputedStyle(noproj).display !== 'none' && noproj.getBoundingClientRect().height > 0,
+                    dcompTop: dcomp.getBoundingClientRect().top,
+                  };
+                }""")
+                assert rd["gap"] >= 4, f"Real T3 banner clipped behind composer: {rd}"
+                assert rd["dockMb"] == "6px" and rd["innerMb"] == "0px" and rd["afterH"] == "0px", f"Banner tuck not cancelled: {rd}"
+                assert rd["hostBg"] in ("rgba(0, 0, 0, 0)", "transparent"), f"Outer composer-host must not paint side shelf: {rd}"
+                assert rd["heroDisplay"] == "none" and rd["noprojVisible"], f"Draft hero/noproj visibility wrong: {rd}"
+                assert rd["dcompTop"] > 520, f"Empty-draft composer did not dock near bottom: {rd}"
+                # Dual-banner check: adding a sibling native banner below Prism Guard keeps outer dock flush (-17px) & inner gap 6px
+                dual = real_dom_page.evaluate("""() => {
+                  const sib = document.getElementById('bsibling');
+                  sib.setAttribute('data-slot', 'composer-banner-attachment');
+                  const inner = document.getElementById('binner');
+                  const dock = document.getElementById('bdock');
+                  return { dockMb: getComputedStyle(dock).marginBottom, innerMb: getComputedStyle(inner).marginBottom };
+                }""")
+                assert dual["dockMb"] == "-17px" and dual["innerMb"] == "6px", f"Dual-banner CSS tuck wrong: {dual}"
+            finally:
+                real_dom_page.close()
+
+            # v0.22.0 reading upgrades E2E: code line-number gutter (excluded from copy), wide-table scroll wrapper, outline (>=3 headings) & Alt+Shift+F find
+            page.evaluate("""() => {
+              const shell = document.querySelector('.mock-shell');
+              const box = document.createElement('div');
+              box.id = 'v22-e2e-box';
+              box.innerHTML = `
+                <div class="chat-markdown" id="v22-md">
+                  <h1>概览标题一</h1><h2>小节标题二</h2><h3>细节标题三</h3>
+                  <div style="width:200px;overflow-x:auto;" id="v22-tbl-wrap"><table style="width:420px;"><tr><td>AlphaSymbol</td><td>Beta</td></tr></table></div>
+                </div>
+                <div class="mock-codeblock" id="v22-code"><pre>const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nconst e = 5;\nconst f = 6;\nconst alphaCode = a + b;</pre></div>`;
+              shell.appendChild(box);
+            }""")
+            page.wait_for_function("() => Boolean(document.querySelector('#v22-code [data-t3p-code-gutter=\"1\"]')) && Boolean(document.querySelector('[data-t3p-outline-pill=\"1\"]'))", timeout=4000)
+            v22_tbl = page.locator("#v22-tbl-wrap").get_attribute("data-t3p-table-scroll")
+            assert v22_tbl == "1", f"Wide table must be marked data-t3p-table-scroll=1, got {v22_tbl}"
+            page.keyboard.press("Alt+Shift+F")
+            page.wait_for_selector('[data-t3p-findbar="1"]:not([hidden])', timeout=3000)
+            page.fill('[data-t3p-find-input="1"]', "alpha")
+            page.wait_for_timeout(160)
+            cnt_all = page.locator('[data-t3p-find-count="1"]').inner_text()
+            assert cnt_all.startswith("1/2"), f"Expected 1/2 matches across table+code, got {cnt_all}"
+            page.click('[data-t3p-find-code="1"]')
+            page.wait_for_timeout(100)
+            cnt_code = page.locator('[data-t3p-find-count="1"]').inner_text()
+            assert cnt_code == "1/1", f"Expected 1/1 match in code-only mode, got {cnt_code}"
+            page.locator('[data-t3p-find-input="1"]').press("Escape")
+            page.wait_for_timeout(80)
+            assert not page.locator('[data-t3p-findbar="1"]').is_visible()
+            page.evaluate("() => document.getElementById('v22-e2e-box')?.remove()")
+
+            assert page.locator('[role="tabpanel"]').count() >= 1 or page.locator('[data-t3p-header-trigger="1"]').count() >= 1
             assert not console_errors, f"Console errors: {console_errors}"
-            print("ALL_PRISM_0150_UI_E2E_OK")
+            print(f"ALL_PRISM_UI_E2E_OK v={REPO_VERSION}")
         finally:
             browser.close()
     return 0

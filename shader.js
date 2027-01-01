@@ -5,21 +5,21 @@
 const T3P_GEO = {
   W: 96,
   H: 220,
-  CX: 54.5,
-  R_OUT: 18.0,
-  R_IN: 15.8,
-  TOP_OUT: 16.0,
-  TOP_IN: 18.4,
-  FLOOR_OUT: 198.5,
-  FLOOR_IN: 188.0,
-  RC_TOP_OUT: 6.2,
-  RC_BOT_OUT: 4.0,
-  RC_TOP_IN: 4.6,
-  RC_BOT_IN: 2.6,
-  RC_OUT: 4.0,
-  RC_IN: 2.6,
-  CH_TOP: 24.5,
-  CH_BOT: 184.5,
+  CX: 48.0,
+  R_OUT: 21.8,
+  R_IN: 19.6,
+  TOP_OUT: 6.0,
+  TOP_IN: 8.4,
+  FLOOR_OUT: 206.0,
+  FLOOR_IN: 200.5,
+  RC_TOP_OUT: 5.4,
+  RC_BOT_OUT: 3.2,
+  RC_TOP_IN: 3.8,
+  RC_BOT_IN: 2.0,
+  RC_OUT: 3.2,
+  RC_IN: 2.0,
+  CH_TOP: 14.5,
+  CH_BOT: 197.0,
 };
 
 const T3P_ACCENT_INDEX = { cobalt: 0, iris: 1, amber: 2, mono: 3, platinum: 4, indigo: 5 };
@@ -69,24 +69,24 @@ uniform vec4 u_drops[4];    // x offset from CX, y px, r px, active
 uniform vec4 u_bubbles[8];  // x offset from CX, y px, r px, alpha
 uniform vec2 u_bubShape[8]; // aspect, unused
 
-const highp float CX = 54.5;
-const highp float R_OUT = 18.0;
-const highp float R_IN = 15.8;
-const highp float TOP_OUT = 16.0;
-const highp float TOP_IN = 18.4;
-const highp float FLOOR_OUT = 198.5;
-const highp float FLOOR_IN = 188.0;
-const highp float RC_TOP_OUT = 6.2;
-const highp float RC_BOT_OUT = 4.0;
-const highp float RC_TOP_IN = 4.6;
-const highp float RC_BOT_IN = 2.6;
-const highp float RC_OUT = 4.0;
-const highp float HALF_HO = 91.25;
-const highp float MID_YO = 107.25;
-const highp float HALF_HI = 84.80;
-const highp float MID_YI = 103.20;
-const highp float CH_TOP = 24.5;
-const highp float CH_BOT = 184.5;
+const highp float CX = 48.0;
+const highp float R_OUT = 21.8;
+const highp float R_IN = 19.6;
+const highp float TOP_OUT = 6.0;
+const highp float TOP_IN = 8.4;
+const highp float FLOOR_OUT = 206.0;
+const highp float FLOOR_IN = 200.5;
+const highp float RC_TOP_OUT = 5.4;
+const highp float RC_BOT_OUT = 3.2;
+const highp float RC_TOP_IN = 3.8;
+const highp float RC_BOT_IN = 2.0;
+const highp float RC_OUT = 3.2;
+const highp float HALF_HO = 100.0;
+const highp float MID_YO = 106.0;
+const highp float HALF_HI = 96.05;
+const highp float MID_YI = 104.45;
+const highp float CH_TOP = 14.5;
+const highp float CH_BOT = 197.0;
 
 // Clean optical spectrum ramps
 const vec3 DARK_DEEP = vec3(0.055, 0.090, 0.235);
@@ -268,8 +268,8 @@ void main() {
 
   highp float dOut = -sdTumbler(vec2(dx, py - MID_YO), vec2(R_OUT, HALF_HO), RC_TOP_OUT, RC_BOT_OUT);
   // Allow ground caustic shadow projection beneath FLOOR_OUT
-  highp float shDy = (py - (FLOOR_OUT + 4.6)) / 6.8;
-  highp float shDx = dx / 24.5;
+  highp float shDy = (py - (FLOOR_OUT + 4.2)) / 6.0;
+  highp float shDx = dx / 25.5;
   float inGround = exp(-shDx * shDx - shDy * shDy);
   if (dOut <= -1.2 && py < FLOOR_OUT - 2.0) {
     outColor = texture(u_scaleTex, sUv);
@@ -303,7 +303,7 @@ void main() {
     float cAlpha = inGround * (u_hasData > 0.5 ? mix(0.40, 0.38, u_dark) : mix(0.12, 0.22, u_dark));
     compositeOver(col, alpha, bayCaustic, cAlpha);
     // Crisp dark contact ellipse right under the rounded glass bottom
-    highp float contactD = exp(-pow(dx / 13.5, 2.0) - pow((py - (FLOOR_OUT + 1.3)) / 2.2, 2.0));
+    highp float contactD = exp(-((dx / 14.8) * (dx / 14.8)) - (((py - (FLOOR_OUT + 1.3)) / 2.2) * ((py - (FLOOR_OUT + 1.3)) / 2.2)));
     compositeOver(col, alpha, vec3(0.01, 0.02, 0.04), contactD * mix(0.30, 0.54, u_dark));
   }
 
@@ -338,7 +338,7 @@ void main() {
   } else {
     vec3 airLight = vec3(0.968, 0.975, 0.988);
     compositeOver(col, alpha, airLight, mix(0.12, 0.24, rimFalloff) * outerMask);
-    float edgeTint = clamp(max(smoothstep(3.4, 0.8, dOut) * 0.72, smoothstep(0.68, 0.98, aO) * 0.76) + (smoothstep(TOP_OUT + 6.5, TOP_OUT + 1.2, py) + smoothstep(FLOOR_OUT - 7.5, FLOOR_OUT - 1.2, py)) * 0.32, 0.0, 1.0);
+    float edgeTint = clamp(max((1.0 - smoothstep(0.8, 3.4, dOut)) * 0.72, smoothstep(0.68, 0.98, aO) * 0.76) + ((1.0 - smoothstep(TOP_OUT + 1.2, TOP_OUT + 6.5, py)) + (1.0 - smoothstep(FLOOR_OUT - 1.2, FLOOR_OUT - 7.5, py))) * 0.32, 0.0, 1.0);
     compositeOver(col, alpha, vec3(0.36, 0.40, 0.46), edgeTint * outerMask * 0.08);
   }
 
@@ -353,14 +353,16 @@ void main() {
   // Top glass dome neutral crystal specular crescent + recessed inner glass lip bevel
   if (py < TOP_OUT + RC_OUT + 4.0) {
     float dyTop = (py - (TOP_OUT + 2.8)) / 2.2;
-    float dxTop = (dx + 5.0) / 10.2;
+    float dxTop = (dx + 5.2) / 10.8;
     vec3 domeCol = u_dark > 0.5 ? vec3(0.92, 0.94, 0.97) : vec3(1.0);
     compositeOver(col, alpha, domeCol, exp(-dyTop * dyTop - dxTop * dxTop) * outerMask * mix(0.62, 0.38, u_dark));
     if (dx < -3.0) {
-      float shCatch = exp(-pow((dx + 12.2) / 3.8, 2.0) - pow((py - (TOP_OUT + 7.5)) / 4.2, 2.0)) * outerMask;
+      float _scx = (dx + 12.8) / 4.0;
+      float _scy = (py - (TOP_OUT + 7.5)) / 4.2;
+      float shCatch = exp(-(_scx * _scx) - (_scy * _scy)) * outerMask;
       compositeOver(col, alpha, vec3(0.97, 0.98, 1.0), shCatch * mix(0.38, 0.26, u_dark));
     }
-    float innerLip = (1.0 - smoothstep(0.35, 1.45, abs(dIn - 1.0))) * smoothstep(TOP_IN + 10.0, TOP_IN + 0.5, py) * smoothstep(-0.3, 0.4, dIn);
+    float innerLip = (1.0 - smoothstep(0.35, 1.45, abs(dIn - 1.0))) * (1.0 - smoothstep(TOP_IN + 0.5, TOP_IN + 10.0, py)) * smoothstep(-0.3, 0.4, dIn);
     compositeOver(col, alpha, u_dark > 0.5 ? vec3(0.88, 0.91, 0.95) : vec3(1.0), innerLip * mix(0.52, 0.34, u_dark));
   }
 
@@ -403,10 +405,10 @@ void main() {
       // Subsurface luminous glow band immediately beneath translucent meniscus
       bodyCol += palTop * exp(-depth / 6.2) * (0.38 + 0.62 * nz) * (0.24 + 0.10 * wShimmer);
       // Inner curved glass refraction wall glow
-      float innerWall = smoothstep(2.5, 0.35, dIn) * smoothstep(-0.2, 0.5, dIn);
+      float innerWall = (1.0 - smoothstep(0.35, 2.5, dIn)) * smoothstep(-0.2, 0.5, dIn);
       bodyCol = mix(bodyCol, mix(palTop, palIce, 0.34), innerWall * 0.42);
       // Bottom caustic focal pool
-      float bx = dx / 11.2;
+      float bx = dx / 12.0;
       float by = (py - (FLOOR_IN - 3.0)) / 3.8;
       bodyCol += palCore * exp(-bx * bx - by * by) * (0.24 + 0.08 * wShimmer);
     } else {
@@ -414,9 +416,9 @@ void main() {
       float wShimmerL = 0.5 + 0.5 * sin(uIn * 5.2 + u_time * 1.4 + waveDisp * 0.85);
       bodyCol = mix(edgeBaseL, specCol, 0.34 + 0.66 * nz) * (0.90 + 0.16 * nz) * (0.92 + 0.15 * conv);
       bodyCol += mix(palTop, vec3(1.0), 0.36) * exp(-depth / 6.2) * (0.38 + 0.62 * nz) * (0.24 + 0.10 * wShimmerL);
-      float innerWallL = smoothstep(2.6, 0.35, dIn) * smoothstep(-0.2, 0.5, dIn);
+      float innerWallL = (1.0 - smoothstep(0.35, 2.6, dIn)) * smoothstep(-0.2, 0.5, dIn);
       bodyCol = mix(bodyCol, palRimL, innerWallL * 0.30);
-      float bx = dx / 11.5;
+      float bx = dx / 12.0;
       float by = (py - (FLOOR_IN - 3.2)) / 3.8;
       bodyCol += palCore * exp(-bx * bx - by * by) * 0.24;
     }
@@ -532,7 +534,7 @@ void main() {
   // Wet-wall cling film trails above meniscus
   if (inCavity && py < sCenterY && u_hasData > 0.5) {
     vec3 wetCol = u_dark > 0.5 ? mix(palTop, palIce, 0.45) : palCore;
-    float wMask = smoothstep(2.0, 0.3, dIn) * smoothstep(-0.2, 0.3, dIn);
+    float wMask = (1.0 - smoothstep(0.3, 2.0, dIn)) * smoothstep(-0.2, 0.3, dIn);
     if (dx < 0.0 && u_wetL > 0.01 && py > sCenterY - u_wetL * 54.0) {
       compositeOver(col, alpha, wetCol, wMask * (1.0 - clamp((sCenterY - py) / (u_wetL * 54.0), 0.0, 1.0)) * 0.54);
     }
@@ -608,17 +610,19 @@ void main() {
     vec3 slabBase = u_dark > 0.5 ? vec3(0.55, 0.62, 0.72) : vec3(0.86, 0.89, 0.94);
     compositeOver(col, alpha, mix(slabBase, palCore, reflA), slabMask * (u_dark > 0.5 ? 0.42 : 0.55));
     // Crisp bright internal base reflection horizon line near bottom of flat crystal foot
-    float botHorizon = (1.0 - smoothstep(0.35, 1.35, abs(py - (FLOOR_OUT - 3.2)))) * smoothstep(2.4, 4.8, R_OUT - abs(dx));
+    float botHorizon = (1.0 - smoothstep(0.35, 1.35, abs(py - (FLOOR_OUT - 2.0)))) * smoothstep(2.4, 4.8, R_OUT - abs(dx));
     compositeOver(col, alpha, u_dark > 0.5 ? vec3(0.95, 0.97, 1.0) : vec3(1.0), botHorizon * (u_dark > 0.5 ? 0.76 : 0.92));
     // Soft liquid tint echo inside the thick bottom slab
     if (u_hasData > 0.5) {
-      float echoGlow = exp(-pow(dx / 12.0, 2.0) - pow((slabT - 0.25) / 0.36, 2.0));
+      float _egx = dx / 12.8;
+      float _egt = (slabT - 0.25) / 0.36;
+      float echoGlow = exp(-(_egx * _egx) - (_egt * _egt));
       compositeOver(col, alpha, mix(palTop, palIce, 0.4), echoGlow * slabMask * mix(0.45, 0.38, u_dark));
     }
   }
 
   // Neutral crystal-quartz outer glass rim with subtle refractive wet-wall bleed only when submerged
-  float rimMask = smoothstep(1.65, 0.92, dOut) * smoothstep(-0.35, 0.35, dOut);
+  float rimMask = (1.0 - smoothstep(0.92, 1.65, dOut)) * smoothstep(-0.35, 0.35, dOut);
   float wetWall = (u_hasData > 0.5 && py >= sCenterY - 2.0) ? smoothstep(sCenterY - 2.0, sCenterY + 5.0, py) : 0.0;
   vec3 rimCol;
   if (u_dark > 0.5) {
@@ -669,7 +673,13 @@ function t3pCompileShaderProgram(gl, vSrc, fSrc) {
     return sh;
   };
   const vs = compile(gl.VERTEX_SHADER, vSrc);
-  const fs = compile(gl.FRAGMENT_SHADER, fSrc);
+  let fs = null;
+  try {
+    fs = compile(gl.FRAGMENT_SHADER, fSrc);
+  } catch (err) {
+    gl.deleteShader(vs);
+    throw err;
+  }
   const prog = gl.createProgram();
   gl.attachShader(prog, vs);
   gl.attachShader(prog, fs);
@@ -677,7 +687,9 @@ function t3pCompileShaderProgram(gl, vSrc, fSrc) {
   gl.deleteShader(vs);
   gl.deleteShader(fs);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    throw new Error(gl.getProgramInfoLog(prog) || "program link error");
+    const log = gl.getProgramInfoLog(prog) || "program link error";
+    gl.deleteProgram(prog);
+    throw new Error(log);
   }
   return prog;
 }
@@ -702,7 +714,7 @@ function t3pTraceTumbler2D(ctx, cx, rSide, topY, botY, rTop, rBot) {
 
 function t3pDrawScaleTicks(ctx, vState, curFill) {
   const dark = Boolean(vState.isDark);
-  const tickX = T3P_GEO.CX - T3P_GEO.R_OUT - 2.5;
+  const tickX = T3P_GEO.CX - T3P_GEO.R_OUT - 1.5;
   const chH = T3P_GEO.CH_BOT - T3P_GEO.CH_TOP;
   const crit = Boolean(vState.critical);
   const comp = Boolean(vState.compacting);
@@ -719,7 +731,7 @@ function t3pDrawScaleTicks(ctx, vState, curFill) {
   const cols = activePalette[tone] || activePalette.cobalt;
 
   ctx.save();
-  ctx.font = '600 8.8px "Cascadia Code", Consolas, ui-monospace, monospace';
+  ctx.font = '600 7.5px "Cascadia Code", Consolas, ui-monospace, monospace';
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
 
@@ -748,11 +760,11 @@ function t3pDrawScaleTicks(ctx, vState, curFill) {
         ? dark ? "#FB7185" : "#E11D48"
         : cols[i]
       : dark ? "rgba(176, 194, 224, 0.36)" : "rgba(51, 65, 85, 0.40)";
-    ctx.fillRect(tickX - 3.6, ty - 0.55, 3.6, 1.1);
+    ctx.fillRect(tickX - 2.7, ty - 0.55, 2.7, 1.1);
     ctx.fillStyle = reached
       ? dark ? "rgba(232, 238, 250, 0.94)" : "rgba(28, 30, 38, 0.92)"
       : dark ? "rgba(164, 174, 194, 0.68)" : "rgba(71, 80, 97, 0.70)";
-    ctx.fillText(`${Math.round(frac * 100)}%`, tickX - 5.4, ty + 0.3);
+    ctx.fillText(`${Math.round(frac * 100)}%`, tickX - 3.6, ty + 0.3);
   }
 
   // Crimson guard threshold label & notch (tracks user guardThreshold or host compactPct)
@@ -760,9 +772,9 @@ function t3pDrawScaleTicks(ctx, vState, curFill) {
     const cy = Math.round(T3P_GEO.CH_BOT - cPct * chH);
     const guardCol = dark ? "#FB7185" : "#C81E48";
     ctx.fillStyle = guardCol;
-    ctx.fillRect(tickX - 4.0, cy - 0.65, 4.0, 1.3);
-    ctx.font = '700 8.8px "Cascadia Code", Consolas, ui-monospace, monospace';
-    ctx.fillText(`${Math.round(cPct * 100)}%`, tickX - 5.6, cy + 0.2);
+    ctx.fillRect(tickX - 3.0, cy - 0.65, 3.0, 1.3);
+    ctx.font = '700 7.7px "Cascadia Code", Consolas, ui-monospace, monospace';
+    ctx.fillText(`${Math.round(cPct * 100)}%`, tickX - 3.6, cy + 0.2);
   }
 
   ctx.restore();
@@ -782,12 +794,12 @@ function t3pDrawHero2DFallback(ctx, simState, vState, timeSec) {
 
   // Outer cast shadow & colored caustic beneath flat crystal base
   ctx.save();
-  const shGrad = ctx.createRadialGradient(cx, T3P_GEO.FLOOR_OUT + 5, 2, cx, T3P_GEO.FLOOR_OUT + 5, 23);
+  const shGrad = ctx.createRadialGradient(cx, T3P_GEO.FLOOR_OUT + 5, 2, cx, T3P_GEO.FLOOR_OUT + 5, 24);
   shGrad.addColorStop(0, dark ? "rgba(0,0,0,0.60)" : "rgba(71,80,97,0.22)");
   shGrad.addColorStop(1, "rgba(0,0,0,0)");
   ctx.fillStyle = shGrad;
   ctx.beginPath();
-  ctx.ellipse(cx, T3P_GEO.FLOOR_OUT + 5, 23, 5.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, T3P_GEO.FLOOR_OUT + 5, 24, 5.4, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
@@ -809,8 +821,8 @@ function t3pDrawHero2DFallback(ctx, simState, vState, timeSec) {
   ctx.strokeStyle = dark ? "rgba(255,255,255,0.68)" : "rgba(255,255,255,0.92)";
   ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.moveTo(cx - T3P_GEO.R_IN + 2, T3P_GEO.FLOOR_OUT - 3.2);
-  ctx.lineTo(cx + T3P_GEO.R_IN - 2, T3P_GEO.FLOOR_OUT - 3.2);
+  ctx.moveTo(cx - T3P_GEO.R_IN + 2, T3P_GEO.FLOOR_OUT - 2.0);
+  ctx.lineTo(cx + T3P_GEO.R_IN - 2, T3P_GEO.FLOOR_OUT - 2.0);
   ctx.stroke();
   ctx.restore();
 
@@ -873,7 +885,7 @@ function t3pDrawHero2DFallback(ctx, simState, vState, timeSec) {
     // Ion dots
     ctx.fillStyle = dark ? "rgba(200, 232, 255, 0.56)" : "rgba(255,255,255,0.72)";
     for (let i = 0; i < 14; i += 1) {
-      const px = cx - 10 + ((i * 19 + 7) % 20);
+      const px = cx - 12 + ((i * 19 + 7) % 24);
       const py = surfY + 8 + ((i * 29 + timeSec * 8) % Math.max(12, T3P_GEO.FLOOR_IN - surfY - 12));
       ctx.beginPath();
       ctx.arc(px, py, 0.85, 0, Math.PI * 2);
@@ -1210,8 +1222,8 @@ function t3pMiniColors(dark, crit, comp, hasData, tone) {
 function t3pDrawMiniVial(canvas, simState, vState) {
   if (!canvas) return;
   const style = vState.vialStyle === "capsule" ? "capsule" : vState.vialStyle === "ring" ? "ring" : "tube";
-  const cssW = style === "capsule" ? 22 : style === "ring" ? 16 : 15;
-  const cssH = style === "capsule" ? 7 : style === "ring" ? 16 : 21;
+  const cssW = style === "capsule" ? 22 : style === "ring" ? 16 : 16;
+  const cssH = style === "capsule" ? 7 : style === "ring" ? 16 : 22;
   const dpr = Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
   const tw = Math.round(cssW * dpr);
   const th = Math.round(cssH * dpr);
@@ -1323,14 +1335,14 @@ function t3pDrawMiniVial(canvas, simState, vState) {
     return;
   }
 
-  // "tube" (default Scheme-A flat-bottom thick-base micro crystal cup: 15x21)
-  const px = 1.8;
+  // "tube" (default Scheme-A flat-bottom thick-base micro crystal cup: 16x22, bright even at 5%-12%)
+  const px = 1.6;
   const py = 1.0;
-  const pw = 11.4;
-  const ph = 19.0;
-  const rTop = 2.0;
-  const rBot = 2.2;
-  const footH = 1.9;
+  const pw = 12.8;
+  const ph = 20.0;
+  const rTop = 2.2;
+  const rBot = 2.5;
+  const footH = 1.4;
   const traceCup = (x, y, w, h, rt, rb) => {
     ctx.beginPath();
     ctx.moveTo(x + rt, y);
@@ -1346,41 +1358,43 @@ function t3pDrawMiniVial(canvas, simState, vState) {
   };
 
   traceCup(px, py, pw, ph, rTop, rBot);
-  ctx.fillStyle = dark ? "rgba(18, 26, 44, 0.36)" : "rgba(24, 24, 27, 0.045)";
+  ctx.fillStyle = dark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)";
   ctx.fill();
 
   ctx.save();
-  traceCup(px + 0.65, py + 0.65, pw - 1.3, ph - 1.3 - footH, 1.45, 1.25);
+  traceCup(px + 0.7, py + 0.7, pw - 1.4, ph - 1.4 - footH, 1.5, 1.3);
   ctx.clip();
-  const cavBot = py + ph - 0.65 - footH;
-  const surfY = cavBot - 0.4 - lvl * (ph - 2.6 - footH);
-  const waveOsc = vState.working && hasData ? Math.sin((simState.clock || 0) * 4.2) * 0.50 : 0;
-  const slope = Math.tan(simState.tiltAngle || 0) * 2.4 + waveOsc;
-  const grad = ctx.createLinearGradient(0, cavBot, 0, surfY - 1.5);
+  const cavBot = py + ph - 0.7 - footH;
+  // Minimum visible jewel meniscus filament so low levels (5%..12%) stay clearly readable.
+  const visLvl = hasData ? Math.max(0.18, lvl) : 0.14;
+  const surfY = cavBot - 0.35 - visLvl * (ph - 2.6 - footH);
+  const waveOsc = vState.working && hasData ? Math.sin((simState.clock || 0) * 4.2) * 0.48 : 0;
+  const slope = Math.tan(simState.tiltAngle || 0) * 2.2 + waveOsc;
+  const grad = ctx.createLinearGradient(0, cavBot, 0, surfY - 1.4);
   grad.addColorStop(0, cDeep);
   grad.addColorStop(1, cTop);
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.moveTo(px, cavBot + 1);
   ctx.lineTo(px, surfY - slope);
-  ctx.quadraticCurveTo(px + pw * 0.5, surfY + 0.85, px + pw, surfY + slope);
+  ctx.quadraticCurveTo(px + pw * 0.5, surfY + 0.75, px + pw, surfY + slope);
   ctx.lineTo(px + pw, cavBot + 1);
   ctx.closePath();
   ctx.fill();
 
   if (hasData) {
     ctx.fillStyle = cLip;
-    ctx.globalAlpha = dark ? 0.56 : 0.62;
+    ctx.globalAlpha = dark ? 0.68 : 0.76;
     ctx.beginPath();
     ctx.ellipse(px + pw * 0.5, surfY + 0.05, pw * 0.43, 1.15, (simState.tiltAngle || 0) * 0.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
 
-    ctx.strokeStyle = cLip;
-    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = "rgba(255,255,255,0.92)";
+    ctx.lineWidth = 1.05;
     ctx.beginPath();
-    ctx.moveTo(px + 0.55, surfY - slope);
-    ctx.quadraticCurveTo(px + pw * 0.5, surfY + 0.85, px + pw - 0.55, surfY + slope);
+    ctx.moveTo(px + 0.6, surfY - slope);
+    ctx.quadraticCurveTo(px + pw * 0.5, surfY + 0.75, px + pw - 0.6, surfY + slope);
     ctx.stroke();
 
     if (lvl > 0.24) {
@@ -1389,43 +1403,49 @@ function t3pDrawMiniVial(canvas, simState, vState) {
       const b1y = surfY + 1.4 + ((t * 4.8 + 0.22 * colSpan) % colSpan);
       ctx.fillStyle = dark ? "rgba(255,255,255,0.68)" : "rgba(255,255,255,0.86)";
       ctx.beginPath();
-      ctx.arc(px + pw * 0.38, b1y, 0.62, 0, Math.PI * 2);
+      ctx.arc(px + pw * 0.38, b1y, 0.65, 0, Math.PI * 2);
       ctx.fill();
     }
   }
-  ctx.fillStyle = dark ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.72)";
-  ctx.fillRect(px + 1.75, py + 2.2, 0.9, ph - 4.6 - footH);
+  ctx.fillStyle = dark ? "rgba(255,255,255,0.34)" : "rgba(255,255,255,0.82)";
+  ctx.fillRect(px + 1.7, py + 2.2, 1.05, ph - 4.8 - footH);
   ctx.restore();
 
-  // Bright thick refracted flat glass base slab at bottom of micro-cup
+  // Prismatic thick refracted flat glass base slab at bottom of micro-cup
   ctx.save();
-  traceCup(px + 0.6, py + ph - footH - 0.4, pw - 1.2, footH, 0.5, 1.5);
-  ctx.fillStyle = dark ? "rgba(226, 232, 240, 0.26)" : "rgba(255, 255, 255, 0.84)";
+  traceCup(px + 0.7, py + ph - footH - 0.45, pw - 1.4, footH, 0.5, 1.6);
+  const footGrad = ctx.createLinearGradient(px, py + ph - footH, px + pw, py + ph);
+  footGrad.addColorStop(0, cTop);
+  footGrad.addColorStop(0.5, dark ? "rgba(226, 232, 240, 0.38)" : "rgba(255, 255, 255, 0.88)");
+  footGrad.addColorStop(1, cTop);
+  ctx.globalAlpha = dark ? 0.55 : 0.46;
+  ctx.fillStyle = footGrad;
   ctx.fill();
-  ctx.strokeStyle = dark ? "rgba(255, 255, 255, 0.52)" : "rgba(255, 255, 255, 0.95)";
-  ctx.lineWidth = 0.65;
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = dark ? "rgba(255, 255, 255, 0.62)" : "rgba(255, 255, 255, 0.96)";
+  ctx.lineWidth = 0.7;
   ctx.beginPath();
-  ctx.moveTo(px + 1.8, py + ph - 1.15);
-  ctx.lineTo(px + pw - 1.8, py + ph - 1.15);
+  ctx.moveTo(px + 1.9, py + ph - 0.9);
+  ctx.lineTo(px + pw - 1.9, py + ph - 0.9);
   ctx.stroke();
   ctx.restore();
 
   // Open-rim top horizontal glass sheen
-  ctx.strokeStyle = dark ? "rgba(255, 255, 255, 0.48)" : "rgba(255, 255, 255, 0.82)";
-  ctx.lineWidth = 0.72;
+  ctx.strokeStyle = dark ? "rgba(255, 255, 255, 0.54)" : "rgba(255, 255, 255, 0.88)";
+  ctx.lineWidth = 0.78;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(px + 2.2, py + 0.45);
-  ctx.lineTo(px + pw - 2.2, py + 0.45);
+  ctx.moveTo(px + 2.3, py + 0.5);
+  ctx.lineTo(px + pw - 2.3, py + 0.5);
   ctx.stroke();
 
   traceCup(px, py, pw, ph, rTop, rBot);
-  ctx.strokeStyle = crit || comp
+  ctx.strokeStyle = crit || comp || lvl <= 0.16
     ? cRim
     : dark
-    ? "rgba(255,255,255,0.22)"
-    : "rgba(24,24,27,0.20)";
-  ctx.lineWidth = 0.78;
+    ? "rgba(255,255,255,0.34)"
+    : "rgba(15,23,42,0.30)";
+  ctx.lineWidth = lvl <= 0.16 ? 1.05 : 0.92;
   ctx.stroke();
 }
 
@@ -1437,14 +1457,18 @@ function t3pCreateComposerRim(options) {
   const getComposerEl = () => {
     if (options && typeof options.getComposer === "function") {
       const el = options.getComposer();
-      if (el && el.isConnected) {
+      if (el && el.isConnected && !el.closest?.("[data-side-chat-pane]")) {
         if (el.matches?.('[data-chat-composer-main-surface="true"]')) return el;
         const inner = el.querySelector?.('[data-chat-composer-main-surface="true"]');
         if (inner && inner.isConnected) return inner;
         if (!isForbiddenHostBgEl(el)) return el;
       }
     }
-    return document.querySelector('[data-chat-composer-main-surface="true"], .mock-composer');
+    const candidates = document.querySelectorAll('[data-chat-composer-main-surface="true"], .mock-composer');
+    for (const c of candidates) {
+      if (c && c.isConnected && !c.closest?.("[data-side-chat-pane]")) return c;
+    }
+    return null;
   };
 
   const canvas = document.createElement("canvas");
@@ -1481,6 +1505,7 @@ function t3pCreateComposerRim(options) {
     critical: false,
     lowQuotaBreath: false,
     accentTone: "cobalt",
+    rawAccentTone: "auto",
     rimMode: "ridge",
     intensity: "standard",
     sensitivity: "normal",
@@ -1492,7 +1517,17 @@ function t3pCreateComposerRim(options) {
     el.removeAttribute("data-t3p-rim-intensity");
     el.removeAttribute("data-t3p-rim-state");
     el.removeAttribute("data-t3p-tone");
+    el.style?.removeProperty?.("--t3p-cmx");
+    el.style?.removeProperty?.("--t3p-cmy");
   };
+
+  const normRimAttr = (m) =>
+    ["silver", "warm-corner", "prism-corner", "horizon-aura", "prism-aura"].includes(m) ? m : "ridge";
+
+  const wantsCornerTrack = () =>
+    (state.rimMode === "prism-corner" || state.rimMode === "prism-aura" || state.rimMode === "warm-corner") &&
+    state.sensitivity !== "static" &&
+    !document.hidden;
 
   const syncAmbientAttr = () => {
     const el = getComposerEl();
@@ -1507,13 +1542,24 @@ function t3pCreateComposerRim(options) {
       try { ro?.disconnect(); } catch {}
       return;
     }
-    el.setAttribute("data-t3p-composer-rim", state.rimMode === "silver" ? "silver" : "ridge");
+    const modeAttr = normRimAttr(state.rimMode);
+    el.setAttribute("data-t3p-composer-rim", modeAttr);
     el.setAttribute("data-t3p-rim-intensity", state.intensity || "standard");
     el.setAttribute(
       "data-t3p-rim-state",
       state.compacting ? "compacting" : state.critical ? "critical" : state.working ? "working" : "idle"
     );
-    el.setAttribute("data-t3p-tone", state.accentTone || "cobalt");
+    const attrTone = modeAttr === "warm-corner" && state.rawAccentTone === "auto" ? "amber" : (state.accentTone || "cobalt");
+    el.setAttribute("data-t3p-tone", attrTone);
+    if (modeAttr === "prism-corner" || modeAttr === "prism-aura" || modeAttr === "warm-corner") {
+      if (!el.style.getPropertyValue("--t3p-cmx")) {
+        el.style.setProperty("--t3p-cmx", modeAttr === "warm-corner" ? "90%" : "78%");
+        el.style.setProperty("--t3p-cmy", modeAttr === "warm-corner" ? "10%" : "16%");
+      }
+    } else {
+      el.style?.removeProperty?.("--t3p-cmx");
+      el.style?.removeProperty?.("--t3p-cmy");
+    }
     appliedEl = el;
     if (prevEl !== el) {
       cachedRect = null;
@@ -1543,6 +1589,11 @@ function t3pCreateComposerRim(options) {
       return state.isDark
         ? [[0, "rgba(255,255,255,0.98)"], [0.28, "#E2E8F0"], [0.62, "#94A3B8"], [1, "rgba(148,163,184,0)"]]
         : [[0, "rgba(255,255,255,0.98)"], [0.32, "#94A3B8"], [0.68, "#64748B"], [1, "rgba(100,116,139,0)"]];
+    }
+    if (state.rimMode === "warm-corner" && (state.rawAccentTone === "auto" || state.accentTone === "amber")) {
+      return state.isDark
+        ? [[0, "rgba(255,247,237,0.96)"], [0.3, "#FDBA74"], [0.68, "#FB923C"], [1, "rgba(251,146,60,0)"]]
+        : [[0, "#EA580C"], [0.34, "#FB923C"], [0.7, "#FDBA74"], [1, "rgba(253,186,116,0)"]];
     }
     if (state.accentTone === "platinum") {
       return state.isDark
@@ -1614,8 +1665,8 @@ function t3pCreateComposerRim(options) {
     const dist = Math.hypot(dxEdge, dyEdge);
     const activePtr = ptrX > -1000 && dist < 240;
     const ambientOn = Boolean(state.working || state.compacting || state.critical || state.lowQuotaBreath);
-
-    if (!activePtr && !ambientOn) {
+    const rm = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if ((!activePtr && !ambientOn) || rm) {
       clearSleep();
       return;
     }
@@ -1730,6 +1781,11 @@ function t3pCreateComposerRim(options) {
 
   const schedule = () => {
     if (disposed || raf) return;
+    const rm = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (rm || state.sensitivity === "static" || state.rimMode === "off") {
+      clearSleep();
+      return;
+    }
     raf = window.requestAnimationFrame(drawFrame);
   };
 
@@ -1751,11 +1807,27 @@ function t3pCreateComposerRim(options) {
       const dyEdge = ptrY < r.top ? r.top - ptrY : ptrY > r.bottom ? ptrY - r.bottom : 0;
       if (Math.hypot(dxEdge, dyEdge) > 260) return;
     }
+    if (wantsCornerTrack()) {
+      const el = appliedEl && appliedEl.isConnected ? appliedEl : getComposerEl();
+      if (el && el.getBoundingClientRect) {
+        const cr = el.getBoundingClientRect();
+        if (cr.width > 16 && cr.height > 16) {
+          const cx = Math.max(0, Math.min(100, ((ptrX - cr.left) / cr.width) * 100));
+          const cy = Math.max(0, Math.min(100, ((ptrY - cr.top) / cr.height) * 100));
+          el.style.setProperty("--t3p-cmx", cx.toFixed(1) + "%");
+          el.style.setProperty("--t3p-cmy", cy.toFixed(1) + "%");
+        }
+      }
+    }
     schedule();
   };
   const onLeave = () => {
     ptrX = -9999;
     ptrY = -9999;
+    if (appliedEl && appliedEl.isConnected && (state.rimMode === "prism-corner" || state.rimMode === "prism-aura" || state.rimMode === "warm-corner")) {
+      appliedEl.style.setProperty("--t3p-cmx", state.rimMode === "warm-corner" ? "90%" : "78%");
+      appliedEl.style.setProperty("--t3p-cmy", state.rimMode === "warm-corner" ? "10%" : "16%");
+    }
     schedule();
   };
   const onResize = () => {

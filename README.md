@@ -1,56 +1,103 @@
 # T3 棱镜工具箱（`t3code-prism`）
 
-面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室实现的 **MIT 开源**光学遥测与多 Agent 工作流增强套件（`v0.15.0`）。
+面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室编写的 **MIT 开源**光学遥测、空会话 Home Studio、单源脱敏压缩中枢与多 Agent 工作流增强套件（**`v0.22.0`**）。
 
-> **独立边界**：本插件与 `t3code-quota-panel` **完全独立**（独立仓库、扩展 ID `t3-prism`、独立存储与样式，不含任何额度进度条、端口或账单代码）；仅通过可选只读浏览器事件 `t3x:carrier-pulse` 实现零耦合联动，未装额度面板时静默独立运行。
+> **独立边界**：本插件与 `t3code-quota-panel` **完全独立**（独立扩展 ID `t3-prism`、独立存储与样式，不含任何端口、额度后端或账单逻辑）；仅通过可选只读浏览器事件 `t3x:carrier-pulse` 联动（未装额度面板时静默独立运行）。除可选被动展示外，插件还提供用于定位额度面板的双向事件跳转。
 
-## `v0.15.0` 方案 A 原创视觉重塑、氛围背景与 4 组精简设置
+## 快速开始（推荐通用 ZIP 安装）
 
-- **平底厚壁晶柱杯（`shader.js`）**：原创竖直平底厚壁晶柱杯（`10.5px` 实底折射玻璃座、左外侧 `25% / 50% / 75%` 蚀刻刻度 + 绯红 `85%` 警戒虚线、同步平底微晶杯底栏图标），告别圆底试管轮廓与彩虹全周光边。
-- **顶部单色折光脊 + 100% 实底不透明输入框**：默认采用居中的 `2px` 载体品牌色顶部折光脊（`ridge`，可选 `银玻` 或 `关闭`），全场景锁定输入框 `100%` 实底不透明。
-- **4 套画布氛围背景 + 可选本地壁纸遮罩**：内置 `宣纸暖瓷`（默认，告别刺眼纯白）、`极光微晕`、`精密晶格`、`原生纯白/曜石`，支持 `柔 / 标 / 浓` 三档氛围浓度；支持上传本地图片壁纸（前端自动缩放校验）与 `40%–95%` 护眼遮罩滑块。
-- **全界面 `命中率` 统一与顶部胶囊抽屉**：底栏、大卡片、独立速率小窗与抽屉全面统一 **`命中率`**（`晶柱杯` 替代旧名称）；移除 `44px` 右侧竖排图标轨、`01 /` 斜杠标题与重复模块弹窗，改用顶部胶囊分段栏（`概览 / 指令 / 会话 / 雷达 / 设置`）；原创双斜切晶杯入口图标。
-- **4 组精简设置 + 零卡死后台**：重构为 `背景与光学外观` / `底栏、晶杯与大卡片` / `自动压缩与工作流` / `模块与系统` 四大组（10 项去重独立模块 + 折叠 `区块排序` / `高级选项`）；完整保留零 `SCAN` `worker_threads` 异步 SQLite 遥测、纯英文星光推理滑块与静默后台自动压缩。
+1. 前往 Releases 下载 **`t3code-prism-v0.22.0.zip`**（运行包已瘦身 **~95%**，仅约 `475 KB`）并核对 **`SHA256SUMS.txt`**；
+2. 打开 T3 Code Extensions → **Settings → Extensions** → 选择 ZIP 安装启用；
+3. 快捷键 **`Ctrl+Alt+P`**（macOS **`⌘⌥P`**）呼出 Prism Dock 抽屉，**`Alt+Shift+Z`** 开关专注模式，**`Alt+Shift+F`** 页内查找对话与代码。
 
-## 当前核心能力概览（历史版本详情见 [CHANGELOG.md](./CHANGELOG.md)）
+## 平台兼容性与权限说明
 
-- **全系模型原色统一（零冲突）**：`t3pCarrierKey` 按模型名优先识别，全插件晶柱杯、光脊、光标、色卡、雷达圆点与纯英文星光推理滑块保持统一：
-  - **DeepSeek / DSH / OpenCode Go** → **深海蓝**（`cobalt`，`#2563eb / #38bdf8`）
-  - **Claude（Opus / Sonnet / Haiku）** → **克劳德橙**（`amber`，`#ea580c / #fb923c`）
-  - **Codex（OpenAI / GPT / Astra）** → **翡翠绿**（`platinum`，`#059669 / #34d399`）
-  - **Gemini（Antigravity / Neon / Helium / Carbon / Hydrogen）** → **星云紫晶**（`iris`，`#7c3aed / #c084fc`）
-  - **高占用告警（`≥85%`）** → **绯红**（`#e11d48 / #fb7185`）。
-- **纯英文星光能量推理滑块（`effort.js`）**：全部标题、档位与 `Default` 徽章保持 **100% 纯英文**，按档位呈现三阶光感并实时跟随当前模型换色。
-- **静默后台自动压缩（`后台自动压缩`）**：接入 T3 原生 `host.agent.useSend()`（排队执行纯净 `"/compact"`），默认开启并联动 `守护触发阈值`（`85%`）；回合结束后静默触发、绝不改写草稿，支持 10 分钟冷却、`+5%` 平台期防循环与不支持引擎静默熔断。
-- **根级防遮挡大卡片与全局 `均值 ↔ 实时` 切换**：支持 `晶柱杯 ↔ 极简长条` 一键切换、双窗口配额区（可按池隐藏，至少保留 1 个）、底栏 `命中率` 指标与点击切换 `均值 / 实时`。
-- **顶部胶囊抽屉（Prism Dock）**：`Ctrl+Alt+P`（macOS `⌘⌥P`）即开，左侧边 `360–580px` 自由拖宽，采用顶部胶囊分段栏（`概览 / 指令 / 会话 / 雷达 / 设置`）；内置 **4 层防抖测速与缓存断层检测**、**草稿保险库（5 会话上限 / 每会话 3 版 / 置顶保护）**、**多 Agent 指令库**、**会话雷达**与**只读系统雷达（4 路并发 Git 巡检、MCP 零密钥摘要）**。
-- **10 项去重独立模块**：设置页统一收纳 `星光推理滑块 / 丝滑惯性光标 / 墨水渐显吐字 / 流式防抢焦点 / 划词浮条 / 长代码折叠 / 轮次导航条 / 快捷指令 / 会话雷达 / 系统体检`；晶杯、光脊与守护开关直接归入对应设置组，支持独立「恢复默认外观」与「全局重置」及配置 JSON 导入/导出（不含草稿与本地壁纸大图）。
-- **零 `SCAN` 异步 SQLite 遥测**：`server.mjs` 通过内联 `node:worker_threads` 异步执行索引化只读查询（`PRAGMA query_only = ON` + `PRAGMA busy_timeout = 1000`），主线程零阻塞并支持受控强制刷新。
-
-## 零耦合跨插件联动（可选）
-- 仅在检测到 `t3x:carrier-pulse` 广播时启用：
-  - **L1 双风险预警**：上下文将满且当前引擎余量 `<20%` 时，预警条给出健康接力引擎建议；
-  - **L2 智能切引擎**：当余量 `<25%` 且上下文将满时提示切换健康引擎；
-  - **L3 一键跳转**：控制台底栏仅此时显现细微仪表图标，点击平滑定位并高亮右侧额度面板；
-  - **L4 低余量光边呼吸（默认关）**：需在设置页手动开启，当前引擎 `<15%` 时柔和琥珀呼吸。
-
-## 实测预览（2× 截图）
-
-| WebGL2 宝石玻璃五态 | 双栏控制台（暗色） | Prism Dock（暗色） | 设置实时预览（暗色） |
+| 平台 | ZIP 扩展安装 | 离线替换安装 (`safe_install.py`) | 数据与权限 |
 |---|---|---|---|
-| ![vial-states](./screenshots/vial-states.png) | ![vial-dark](./screenshots/vial-dark.png) | ![toolbox-dark](./screenshots/toolbox-dark.png) | ![settings-dark](./screenshots/settings-dark.png) |
+| **Windows** | 推荐 | 支持（WMI 脱离式后台切换） | `ui` / `agent` / `server`；本地数据存 `~/.t3/userdata/t3x-server/data/t3-prism/` |
+| **macOS** | **强烈推荐**（避免破坏 `.app` 签名） | 支持布局校验（仅限无签名/本地自签） | 同上；POSIX 文件自动锁定 `0600 / 0700` |
+| **Linux** | 推荐 | 支持（保持原文件权限与属主） | 同上；POSIX 文件自动锁定 `0600 / 0700` |
 
-## 本地验证
+- **隐私与零外发**：所有遥测、草稿保险库、CCR/FTS5 缓存与跨 Agent 项目记忆仅落本机磁盘，自动递归脱敏密钥、对象型凭据与 PowerShell 敏感参数，绝不上传第三方服务器。
+- **可选 MCP 伴侣**：需 **Node.js `>= 22.5`**（依赖内置 `node:sqlite`，零 npm 依赖），直接复用共享模块 `lib/prism-storage.mjs`。
 
-```bash
-node --test tests/test_prism_core.mjs
-python -B -X utf8 tests/test_prism_ui.py --screenshots
-python -B -X utf8 scripts/safe_install.py --doctor
-python -B -X utf8 scripts/safe_install.py --apply
+## `v0.22.0` 核心亮点
+
+- **全视口零遮挡边界避让**：共享会话区边界感知器，画廊铭牌、批注篮与轮次导航条严格跟随 `[data-workspace-area="conversation"]` 并在窄屏/右分栏/抽屉/弹窗下自动翻转、上移或隐退；长草稿软预算胶囊遇到预警横幅自动内收右上角；双横幅精确消除 `17px` 空裙边；模态框层高于抽屉（`9996 > 9994`）；超矮屏 Home Studio 自动切紧凑条零裁切。
+- **下一代阅读体验增强（零 `innerHTML`）**：长回复右上角浮动标题大纲（`>= 3` 个 `h1–h3` 自动显现，一键平滑跳段）、零 DOM 侵入 `CSS.highlights` 页内查找（`Alt+Shift+F`，支持「仅代码」过滤与 `Enter`/`Shift+Enter`/`Esc`）、代码块可开关行号（默认开，复制自动剔除行号）与宽表格左右横滚阴影。
+- **架构与清理加固**：修复克隆存储下的配置引用比较 P2（改用外部启用序号 + 值比较）；`safe_install.py` 自动跳过与基线同哈希的重复 180MB 滚动备份并在切换后清理空暂存目录；`build_release.py` 额外校验 `server.mjs` 回退版本并自动清理 `dist/` 旧版 ZIP；CI/Release 双工作流补齐 `effort.js` 零中文、额度独立性与大纲/查找冒烟。
+
+- **黄金居中空会话 Home Studio（零耦合额度面板）**：卡片在顶栏与输入框之间黄金居中，外置左对齐时段问候与右上角棱镜微光，内置 `概览`（3×2 六宫格指标、7 行周序日历热力图、古典名著比喻）与 `压缩中枢`（本地缓存节省、缓存命中、跨引擎记忆、按范围安全清理）双页签；统计只读（无活跃 WAL/SHM 时走 `immutable=1` 避免生成旁文件，已有活跃 WAL/SHM 时以 `readOnly + query_only=ON` 读取）。
+- **5 项洁净室手感增强（均按需启停）**：划词「批注篮」（攒多条意见一键填入输入框）、步骤流去硬框与单 `~` 防误删保护、全局圆角 3 档 / 代码等宽字体连字 / 轻棱镜用户气泡、Windows 中键丝滑巡航滚屏（默认关），以及 **英文思考过程英译中**（默认关、发前自动脱敏、严格 SSRF 护栏、API Key 仅存本机绝不导出）。
+- **清瓷/暖陶/曜石/云母封面画廊 & A+B 输入框光轨**：设置页 4 款光学主题封面；`棱镜角` / `底缘雾` / `角+雾` 光轨、220ms 按住透视铭牌、Shadow DOM 静谧 Diff 细轨、纯英文切面水晶推理条与 `Alt+↑/↓` 跳轮。
+- **精排版阅读增强升级**：中文 `1.72` 行距 + 原生 `text-autospace` 中英微距 + `h2` 细线分层 + 等宽数字表头/悬停高亮，并在设置子栏新增可选 `阅读字号`（标准 / 舒适 `15px` / 大字 `16px`，代码块独立清晰）与 `行宽`（全宽 / `舒阅 72ch` 正文黄金行宽，代码与表格自动全宽突破，侧聊区不受影响）。
+- **延续 `v0.20.0` 单源压缩与安全底座**：全链路单源脱敏、`BEGIN IMMEDIATE` 事务存储、`--restore / --uninstall` 永久基线回滚与 `< 550 KiB` 可复现瘦身包。
+
+> 完整历史版本变更见 [CHANGELOG.md](./CHANGELOG.md)。
+
+## 离线替换、恢复与卸载（`scripts/safe_install.py`）
+
+- **只读体检、任务状态与离线预演（不会关闭或重启宿主）**：
+  ```bash
+  python3 -B -X utf8 scripts/safe_install.py --doctor
+  python3 -B -X utf8 scripts/safe_install.py --status
+  python3 -B -X utf8 scripts/safe_install.py --stage-only
+  ```
+- **正式替换安装**（Windows / macOS / Linux，等活跃会话空闲后安全备份替换）：
+  ```powershell
+  python -B -X utf8 scripts/safe_install.py --apply --wait-idle
+  ```
+  > 注：后台 worker 启动后会写入任务状态 JSON 文件（日志目录内 `t3code-prism-job-<id>.json`），返回 `0` 仅代表任务已启动，请查看终态 JSON 或日志确认安装成功。
+- **回滚恢复 / 卸载还原**（优先还原首次保存的原始 `server-baseline-original.asar.bak`，或通过 `--backup <path>` 指定）：
+  ```bash
+  python3 -B -X utf8 scripts/safe_install.py --restore --wait-idle
+  python3 -B -X utf8 scripts/safe_install.py --uninstall --wait-idle
+  ```
+  卸载或恢复不会删除本机 `~/.t3/userdata/t3x-server/data/t3-prism/ccr-memory.sqlite`（如需彻底清除历史记忆与缓存，请手动删除该文件）。
+
+## 可选零依赖 MCP 伴侣配置
+
+在插件设置页展开「MCP 伴侣配置」可一键复制，也可手动写入（需替换 `<abs-path-to-t3code-prism>` 为实际解压目录；Windows JSON 内路径使用 `/` 或 `\\`）：
+
+```json
+{
+  "mcpServers": {
+    "prism_context": {
+      "command": "node",
+      "args": [
+        "<abs-path-to-t3code-prism>/mcp/prism-context-mcp.mjs",
+        "--profile=minimal",
+        "--db=<home>/.t3/userdata/t3x-server/data/t3-prism/ccr-memory.sqlite"
+      ]
+    }
+  }
+}
 ```
 
-- `scripts/safe_install.py --doctor`：只读体检磁盘 `server.asar` 完整性、关键脚本语法、以及是否存在旧 ASAR 偏移缓存或版本不一致。
-- `scripts/safe_install.py --apply`：先离线构建并校验暂存 `server.asar`，绝不在 T3 运行中原地覆盖；等待其他活跃会话空闲后安全关闭 T3 → 备份替换 → 重启并复核 `status.json`。
+- `--profile=minimal`（3 工具）：`prism_run`、`prism_retrieve`、`prism_memory`
+- `--profile=full`（4 工具）：额外增加 `prism_outline` 代码骨架提取
+- 自检：`node "<path>/mcp/prism-context-mcp.mjs" --self-test`（自动校验 Node `>= v22.5.0`、`node:sqlite`、FTS5、DB 读写与工具列表；Windows / macOS / Linux 通用）。
+- 移除：从 T3 / MCP 客户端配置中删除 `prism_context` 条目即可。
+
+## 本地开发验证（不会修改实机宿主）
+
+```bash
+python -B -X utf8 scripts/sync_context_engine.py --check
+node --test tests/test_prism_core.mjs
+python -B -X utf8 -m unittest discover -s tests -p "test_safe_install.py" -v
+python -B -X utf8 scripts/safe_install.py --doctor
+python -B -X utf8 scripts/safe_install.py --stage-only
+```
+
+## 实测预览（2× 截图，保存在源码仓 `screenshots/`）
+
+| 首页工作台（亮色） | 首页工作台（暗色） | 阅读精修与大纲/查找 | 设置实时预览（暗色） |
+|---|---|---|---|
+| ![home-studio-light](./screenshots/home-studio-light.png) | ![home-studio-dark](./screenshots/home-studio-dark.png) | ![reading-polish-light](./screenshots/reading-polish-light.png) | ![settings-dark](./screenshots/settings-dark.png) |
+
+| 双栏控制台（暗色） | Prism Dock（暗色） | WebGL2 宝石玻璃五态 |
+|---|---|---|
+| ![vial-dark](./screenshots/vial-dark.png) | ![toolbox-dark](./screenshots/toolbox-dark.png) | ![vial-states](./screenshots/vial-states.png) |
 
 ## 开源协议
 

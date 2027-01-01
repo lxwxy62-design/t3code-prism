@@ -5,9 +5,17 @@ on:
     branches: ["main"]
   pull_request:
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,9 +24,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Static checks and restricted-word guard
+      - name: Static checks, sync guard and restricted-word guard
         run: |
-          python -m py_compile scripts/build_release.py scripts/safe_install.py tests/test_safe_install.py
+          python -m py_compile scripts/build_release.py scripts/safe_install.py scripts/sync_context_engine.py tests/test_safe_install.py tests/test_prism_ui.py
+          python scripts/sync_context_engine.py --check
+          node --check context-engine.mjs
+          node --check lib/prism-storage.mjs
           node --check physics.js
           node --check shader.js
           node --check enhance.js
@@ -28,11 +39,16 @@ jobs:
           node --check settings.js
           node --check web.js
           node --check server.mjs
+          node --check mcp/prism-context-mcp.mjs
           node --check tests/test_prism_core.mjs
-          node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('plugin.json','utf8'));if(m.id!=='t3-prism'||m.apiVersion!==11)throw new Error('bad manifest id/apiVersion');if(!Array.isArray(m.permissions)||!m.permissions.includes('ui')||!m.permissions.includes('agent')||!m.permissions.includes('server'))throw new Error('missing permissions');if((m.description||'').length>300||((m.locales&&m.locales.en&&m.locales.en.description)||'').length>300)throw new Error('description exceeds 300 chars');const web=m.entries.web.map(f=>fs.readFileSync(f,'utf8')).join('\n;\n');new Function('host',\"'use strict';\n\"+web);"
+          node -e "const fs=require('fs');const ver=fs.readFileSync('VERSION','utf8').trim();const m=JSON.parse(fs.readFileSync('plugin.json','utf8'));if(m.id!=='t3-prism'||m.apiVersion!==11)throw new Error('bad manifest id/apiVersion');if(m.version!==ver)throw new Error('VERSION mismatch: '+ver+' vs '+m.version);if(!Array.isArray(m.permissions)||!m.permissions.includes('ui')||!m.permissions.includes('agent')||!m.permissions.includes('server'))throw new Error('missing permissions');if((m.description||'').length>300||((m.locales&&m.locales.en&&m.locales.en.description)||'').length>300)throw new Error('description exceeds 300 chars');const web=m.entries.web.map(f=>fs.readFileSync(f,'utf8')).join('\n;\n');new Function('host',\"'use strict';\n\"+web);"
           python -c "import pathlib,re;pat=re.compile(r'\u53cd\u4ee3|reverse[\s-]*proxy|\bproxied\b',re.I);hits=[];[hits.append(f'{p}:{i+1}') for p in sorted(pathlib.Path('.').rglob('*')) if p.is_file() and not any(x in p.parts for x in ('.git','__pycache__','dist','screenshots')) and p.suffix in ('.py','.js','.mjs','.css','.md','.json','.yml','.yaml') for i,l in enumerate(p.read_text('utf-8',errors='ignore').splitlines()) if pat.search(l)];assert not hits, f'Restricted wording found: {hits}'"
-          python -c "import pathlib;web=''.join(pathlib.Path(f).read_text('utf-8') for f in ('physics.js','shader.js','enhance.js','vial.js','toolbox.js','effort.js','settings.js','web.js','server.mjs'));assert '48673' not in web and 'dsh-go-quota' not in web and 't3-quota-panel' not in web, 'Must remain 100% independent from quota panel'"
-      - name: Node core & server unit tests
+          python -c "import pathlib,re;eff=pathlib.Path('effort.js').read_text('utf-8');assert not re.search(r'[\u4e00-\u9fff]',eff),'effort.js must stay 100% English';web=''.join(pathlib.Path(f).read_text('utf-8') for f in ('physics.js','shader.js','enhance.js','vial.js','toolbox.js','effort.js','settings.js','web.js','server.mjs','lib/prism-storage.mjs'));assert '48673' not in web and 'dsh-go-quota' not in web and 't3-quota-panel' not in web, 'Must remain 100% independent from quota panel'"
+      - name: Node core & installer unit tests
         run: |
           node --test tests/test_prism_core.mjs
           python -m unittest discover -s tests -p "test_safe_install.py" -v
+      - name: Build and verify reproducible slim archive
+        run: |
+          python scripts/build_release.py
+          python -c "import hashlib,pathlib,shutil,subprocess,tempfile,zipfile;ver=pathlib.Path('VERSION').read_text('utf-8').strip();name=f't3code-prism-v{ver}.zip';zp=pathlib.Path('dist')/name;sp=pathlib.Path('dist')/'SHA256SUMS.txt';assert zp.is_file() and sp.is_file();assert zp.stat().st_size<=550*1024, zp.stat().st_size;digest=hashlib.sha256(zp.read_bytes()).hexdigest();assert sp.read_text('utf-8').strip()==f'{digest}  {name}';zf=zipfile.ZipFile(zp);assert zf.testzip() is None;names=set(zf.namelist());assert 'context-engine.mjs' in names and 'lib/prism-storage.mjs' in names and 'mcp/prism-context-mcp.mjs' in names;assert not any(n.startswith('screenshots/') for n in names);td=pathlib.Path(tempfile.mkdtemp(prefix='t3p-ci-'));zf.extractall(td);zf.close();(lambda: [(subprocess.run(['node','--check',str(td/j)],check=True)) for j in ('context-engine.mjs','lib/prism-storage.mjs','mcp/prism-context-mcp.mjs','server.mjs','physics.js','web.js','vial.js','toolbox.js','settings.js','effort.js','shader.js','enhance.js')])();subprocess.run(['node','-e',r'''const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),root=process.argv[1];const parts=['physics.js','shader.js','enhance.js','effort.js','toolbox.js','settings.js','vial.js','web.js'];new Function('host',\"'use strict';\n\"+parts.map(p=>fs.readFileSync(path.join(root,p),'utf8')).join('\n;\n'));const noop=()=>{},vis=[];const mkEl=(tag)=>({tagName:String(tag||'div').toUpperCase(),className:'',textContent:'',value:'',hidden:false,style:{},dataset:{},children:[],classList:{toggle:noop,add:noop,remove:noop},setAttribute:noop,removeAttribute:noop,getAttribute:()=>null,appendChild(c){this.children.push(c);return c;},remove:noop,addEventListener:noop,removeEventListener:noop,focus:noop,select:noop,contains:()=>false,querySelectorAll:()=>[],querySelector:()=>null,getBoundingClientRect:()=>({left:0,top:0,right:100,bottom:30,width:100,height:30})});const ctx=vm.createContext({window:{innerWidth:1280,innerHeight:800,cancelAnimationFrame:noop,requestAnimationFrame:()=>1,setTimeout:()=>1,clearTimeout:noop,dispatchEvent:noop,addEventListener:noop,removeEventListener:noop},document:{hidden:false,documentElement:{clientWidth:1280,clientHeight:800},body:{appendChild:noop,querySelectorAll:()=>[],querySelector:()=>null},createElement:mkEl,querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(e,f)=>{if(e==='visibilitychange')vis.push(f);},removeEventListener:noop},Event:function(t){this.type=t;},MutationObserver:function(){this.observe=noop;this.disconnect=noop;},Date,Math,Number,String,Array,Object,Boolean,RegExp,Set,Map,Float32Array,console,vis,t3pEstimateDraftTokens:s=>({draftChars:s.length,draftEstTokens:Math.ceil(s.length*0.5)})});vm.runInContext(fs.readFileSync(path.join(root,'enhance.js'),'utf8')+';const st=t3pCreateStreamMeter({});st.updateState({working:true,threadKey:\"ci\"});vis.forEach(f=>f());st.updateState({working:false,threadKey:\"ci\"});st.dispose();const ol=t3pCreateReplyOutline({tr:a=>a});ol.updateState();ol.dispose();const fd=t3pCreateInPageFind({tr:a=>a});fd.open();fd.close();fd.dispose();',ctx);import('file:///'+path.join(root,'context-engine.mjs').replace(/\\\\/g,'/')).then(eng=>{const nested=JSON.stringify(JSON.stringify({token:{value:'SAMPLE_ONLY_123'}}));const nestedBrace='log '+JSON.stringify(JSON.stringify({token:{value:'foo}SAMPLE_ONLY_123'}}));const longObj='log '+JSON.stringify(JSON.stringify({token:{pad:'x'.repeat(8500),v:'LONG_OBJ_SECRET_123'}}));const longArr='log '+JSON.stringify(JSON.stringify({token:['x'.repeat(4500),'LONG_ARR_SECRET_456']}));const manyObj={};for(let i=0;i<130;i++)manyObj['k'+i]={token:{v:'MANY_SECRET_'+i}};const many='log '+JSON.stringify(JSON.stringify(manyObj));const cred='log '+JSON.stringify(JSON.stringify({credential:{v:'CRED_OBJ_1'},credentials:['CRED_ARR_2'],aws_credentials:{s:'AWS_CRED_3'}}));if(eng.redactSecrets(nested).includes('SAMPLE_ONLY_123')||eng.redactSecrets(nestedBrace).includes('SAMPLE_ONLY_123')||eng.redactSecrets(longObj).includes('LONG_OBJ_SECRET_123')||eng.redactSecrets(longArr).includes('LONG_ARR_SECRET_456')||eng.redactSecrets(many).includes('MANY_SECRET_128')||eng.redactSecrets(cred).includes('CRED_OBJ_1')||eng.redactSecrets(cred).includes('CRED_ARR_2')||eng.redactSecrets(cred).includes('AWS_CRED_3'))throw new Error('nested redaction leak');});''',str(td)],check=True);st=subprocess.run(['node',str(td/'mcp/prism-context-mcp.mjs'),'--self-test','--db='+str(td/'selftest.sqlite')],capture_output=True,text=True,check=True);assert '\"ok\": true' in st.stdout, st.stdout;shutil.rmtree(td,ignore_errors=True);print('CI_ARCHIVE_OK',name,zp.stat().st_size,len(names))"

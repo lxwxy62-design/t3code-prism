@@ -1,27 +1,102 @@
 # T3 Prism (`t3code-prism`)
 
-Clean-room **MIT-licensed** optical, telemetry, and multi-agent workflow suite (`v0.15.0`) for **T3 Code Extensions** (`apiVersion 11`) — strictly independent from `t3code-quota-panel` with zero global theme hijacking.
+Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.0`**) for **T3 Code Extensions** (`apiVersion 11`).
 
-## Highlights (`v0.15.0`)
+> **Strict Independence**: Completely standalone from `t3code-quota-panel` (extension ID `t3-prism`, isolated storage and CSS, zero port/billing/quota backend code). Optional read-only pulse events (`t3x:carrier-pulse`) and a 1-click locate event are supported when both are installed; otherwise T3 Prism runs silently on its own.
 
-- **Scheme-A Flat-Bottom Crystal Cup & Top Brand Ridge (`v0.15.0`)**: Replaces the rounded test-tube with an original thick-base flat-bottom crystal tumbler (`10.5px` refractive slab, crisp left-outside `25%/50%/75%` ticks + crimson `85%` guard line, matching flat-bottom mini cup, dual-bevel crystal entry icon). Replaces the 6-color rainbow border with a centered `2px` top brand optical horizon ridge (`ridge` / `silver` / `off`) while preserving a **100% solid opaque composer** across all backdrops.
-- **Atmospheric Canvas Backdrops & Local Wallpaper Scrim**: Adds 0fps built-in backdrops (`paper` Warm Porcelain default, `aurora` brand-tinted mist, `grid` optical dot-matrix, `native` pure white/obsidian) with `soft / standard / vivid` intensity, plus optional client-side local image wallpaper upload with a `40%–95%` eye-care scrim slider (default `80%`).
-- **Global Hit Rate, Top-Pill Drawer & 4-Group Settings**: Unifies cache metrics to **Hit Rate** (`命中率`) and `Crystal` (`晶柱杯`) across every surface, removes the `44px` right icon rail and duplicate module menu popover, adopts a top segmented pill nav bar, consolidates Settings into 4 crisp groups (10 deduplicated standalone modules + collapsible section order & Advanced), and hardens quota pool deduplication.
+## Quick Start (ZIP Install — Recommended)
 
-## Core Features (earlier release history lives in [CHANGELOG.md](./CHANGELOG.md))
+1. Download **`t3code-prism-v0.22.0.zip`** (~`475 KB`, **~95% slimmer** runtime-only archive) and verify against **`SHA256SUMS.txt`**.
+2. In T3 Code Extensions, open **Settings → Extensions** and install from ZIP.
+3. Press **`Ctrl+Alt+P`** (`⌘⌥P` on macOS) for Prism Dock; **`Alt+Shift+Z`** toggles focus mode; **`Alt+Shift+F`** opens in-page conversation & code find.
 
-- **Unified Brand Palettes & English Starlight Effort Slider (`effort.js`)**: Model-first `t3pCarrierKey` matches cups, ridges, carets, swatches, radar dots, and the **100% English** 3-tier Starlight Effort Slider (**DeepSeek/DSH** `cobalt` blue, **Claude** `amber` orange, **Codex** `platinum` emerald, **Gemini/Antigravity** `iris` violet, **Guard `≥85%`** crimson).
-- **Silent Background Auto-Compaction**: Dispatches exact unmodified `"/compact"` via `host.agent.useSend()` when a turn finishes above threshold (default **ON**, linked to `guardThreshold` `85%`), leaving drafts untouched with 10m cooldown, `+5%` plateau guard, and silent unsupported-provider circuit-breaker.
-- **Root-Hoisted Big Card & Global `Avg ↔ Live` Toggle**: Switches between `Crystal ↔ Bar`, shows dual-window quota pools (customizable, min 1), unifies cache metrics to **Hit Rate**, and prevents host buttons from overlapping `Compact`.
-- **Top-Pill Prism Dock & 4-Group Settings**: Opens with `Ctrl+Alt+P` (`⌘⌥P`) with a top segmented pill bar (`Context / Snippets / Threads / Radar / Settings`), resizable `360–580px` width, 10 deduplicated standalone modules, separate **Reset Appearance** and **Reset All** actions, and JSON config backup/import (excluding drafts and wallpaper bytes).
-- **Zero-`SCAN` Async SQLite Telemetry**: `server.mjs` executes indexed read-only queries (`PRAGMA query_only = ON`, `PRAGMA busy_timeout = 1000`) exclusively inside an isolated `node:worker_threads` worker with controlled forced refresh.
+## Compatibility & Privacy
 
-## Verification
+| Platform | ZIP Install | Offline Swap (`safe_install.py`) | Local Data & Permissions |
+|---|---|---|---|
+| **Windows** | Recommended | Supported (WMI detached worker) | `ui` / `agent` / `server`; stored in `~/.t3/userdata/t3x-server/data/t3-prism/` |
+| **macOS** | **Strongly recommended** (preserves `.app` signature) | Layout check supported (unsigned/ad-hoc only) | Same; POSIX files locked to `0600 / 0700` |
+| **Linux** | Recommended | Supported (preserves mode & owner) | Same; POSIX files locked to `0600 / 0700` |
+
+- **100% Local & Redacted**: Telemetry, Draft Vault, CCR/FTS5 store, and cross-agent memory stay strictly on disk and redact secrets (including structured JSON objects and PowerShell `-Token`/`-Password` flags).
+- **Optional MCP Companion**: Requires **Node.js `>= 22.5`** (`node:sqlite`, zero npm dependencies), importing shared `lib/prism-storage.mjs`.
+
+## Highlights (`v0.22.0`)
+
+- **Zero-Occlusion Conversation-Aware Layout**: Shared bounds helper anchors the Gallery Plaque, Annotation Basket, and Turn Bar strictly inside `[data-workspace-area="conversation"]`, auto-flipping/lifting/hiding around narrow viewports, right split panes, Dock, Popovers, and Modals; Draft Budget Pill tucks neatly inside the composer top-right when a Guard Banner is active; dual-banner CSS eliminates the extra `17px` skirt; Modal backdrop sits above Dock (`9996 > 9994`); short mobile Home Studio auto-compacts with zero clipping.
+- **Next-Gen Reading Upgrades (Zero `innerHTML`)**: Floating **Reply Heading Outline** (`>= 3` `h1–h3` headings, smooth jump), non-mutating **`CSS.highlights` In-Page Find** (`Alt+Shift+F`, optional **Code-only** filter, `Enter`/`Shift+Enter`/`Esc`), toggleable **Code Line Numbers** (default on, stripped on copy), and **Wide-Table Scroll Shadows**.
+- **Architecture & Cleanup Hardening**: Fixed cloning-storage reference check P2 in `web.js` (sequence counter + value check); `safe_install.py` skips duplicate 180 MB backups identical to baseline SHA-256 and removes empty stage dirs; `build_release.py` verifies `server.mjs` fallback version and prunes older `dist/*.zip`; CI/Release workflows enforce `effort.js` 0-CJK, quota independence, and Outline/Find VM smoke checks.
+
+- **Golden-Centered Home Studio (Zero Quota Coupling)**: Centered between header and composer with an external left-aligned greeting, subtle top-right prism glint, **`Overview`** (3×2 KPI grid, 7-row weekly calendar heatmap with 90d/6m & project scope, clickable classical-novel metaphors) and **`Context Hub`** tabs (local cache savings, cache hit, project memory, scope-safe prune). Strictly read-only (uses `immutable=1` to avoid creating sidecars when no live WAL/SHM exists; falls back to `readOnly + query_only=ON` when WAL/SHM is active).
+- **5 Clean-Room Workflow & Craft Enhancements**: Selection **Annotation Basket** (`Note` collects up to 12 excerpts and inserts Markdown into the composer), **Clean Steps** & **Single-Tilde Guard** (protects `~45%` numeric ranges), **Global Radii / Code Fonts & Ligatures / Prism User Bubbles**, opt-in **Windows Middle-Button Autoscroll**, and opt-in **English Reasoning Translator** (off by default, secret-redacted before sending, strict HTTPS/DNS/IP SSRF guard, local-only never-exported API key).
+- **4-Theme Cover Gallery, A+B Rims & Craft Polish**: `Porcelain / Ceramic / Obsidian / Mica` covers, `prism-corner` / `horizon-aura` / `prism-aura` rims, `220ms` hold-to-peek plaque, Shadow DOM Quiet Diff overrides, pure-English `starlight / crystal / auto` effort bar, and guarded `Alt+Arrow` turn jumping.
+- **Upgraded Reading Polish**: CJK+Latin rhythm (`line-height: 1.72`, `text-autospace: normal`), `h2` hairline hierarchy, `tabular-nums` tables with tinted headers and hover tint, plus optional `readingScale` (`standard` / `comfort 15px` / `large 16px`, keeping code crisp) and prose-only `readingMeasure` (`wide` / `focused 72ch`, excluded from `[data-side-chat-pane]`).
+- **Built on `v0.20.0` Reliability**: Single-source redaction, transactional SQLite CCR/FTS5, `--restore / --uninstall` immutable baseline installer, and `< 550 KiB` reproducible archives.
+
+> Full release history lives in [CHANGELOG.md](./CHANGELOG.md).
+
+## Offline Swap, Restore & Uninstall (`scripts/safe_install.py`)
+
+- **Read-only check, latest job status & dry-run staging (never stops or restarts T3)**:
+  ```bash
+  python3 -B -X utf8 scripts/safe_install.py --doctor
+  python3 -B -X utf8 scripts/safe_install.py --status
+  python3 -B -X utf8 scripts/safe_install.py --stage-only
+  ```
+- **Apply offline swap** (waits for active threads, keeps permanent baseline backup):
+  ```powershell
+  python -B -X utf8 scripts/safe_install.py --apply --wait-idle
+  ```
+  > Exit `0` confirms the detached worker started; check `t3code-prism-job-<id>.json` or the install log for final status.
+- **Restore / Uninstall** (restores original `server-baseline-original.asar.bak`, or specify `--backup <path>`):
+  ```bash
+  python3 -B -X utf8 scripts/safe_install.py --restore --wait-idle
+  python3 -B -X utf8 scripts/safe_install.py --uninstall --wait-idle
+  ```
+  Local CCR data (`~/.t3/userdata/t3x-server/data/t3-prism/ccr-memory.sqlite`) is preserved across uninstall/restore; delete it manually to wipe cached memory.
+
+## Optional Zero-Dependency MCP Companion
+
+Replace `<abs-path-to-t3code-prism>` with your install directory (use `/` or `\\` in Windows JSON paths):
+
+```json
+{
+  "mcpServers": {
+    "prism_context": {
+      "command": "node",
+      "args": [
+        "<abs-path-to-t3code-prism>/mcp/prism-context-mcp.mjs",
+        "--profile=minimal",
+        "--db=<home>/.t3/userdata/t3x-server/data/t3-prism/ccr-memory.sqlite"
+      ]
+    }
+  }
+}
+```
+
+- `--profile=minimal` (3 tools): `prism_run`, `prism_retrieve`, `prism_memory`
+- `--profile=full` (4 tools): adds `prism_outline` code skeletonizer
+- Self-check: run `node "<path>/mcp/prism-context-mcp.mjs" --self-test` (verifies Node `>= v22.5.0`, `node:sqlite`, FTS5, DB access, and tools across Windows/macOS/Linux). To disable, remove `prism_context` from your MCP client config.
+
+## Local Verification (Safe, Read-Only)
 
 ```bash
+python -B -X utf8 scripts/sync_context_engine.py --check
 node --test tests/test_prism_core.mjs
-python -B -X utf8 tests/test_prism_ui.py --screenshots
+python -B -X utf8 -m unittest discover -s tests -p "test_safe_install.py" -v
+python -B -X utf8 scripts/safe_install.py --doctor
+python -B -X utf8 scripts/safe_install.py --stage-only
 ```
+
+## Preview Screenshots (2× captures stored in source repo `screenshots/`)
+
+| Home Studio (Light) | Home Studio (Dark) | Reading Polish & Outline/Find | Settings Live Preview (Dark) |
+|---|---|---|---|
+| ![home-studio-light](./screenshots/home-studio-light.png) | ![home-studio-dark](./screenshots/home-studio-dark.png) | ![reading-polish-light](./screenshots/reading-polish-light.png) | ![settings-dark](./screenshots/settings-dark.png) |
+
+| Dual-Column Popover (Dark) | Prism Dock (Dark) | WebGL2 Crystal States |
+|---|---|---|
+| ![vial-dark](./screenshots/vial-dark.png) | ![toolbox-dark](./screenshots/toolbox-dark.png) | ![vial-states](./screenshots/vial-states.png) |
 
 ## License
 

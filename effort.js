@@ -115,9 +115,12 @@ function T3PPrismEffortSlider({ host, useStore, label, steps, activeIndex, disab
   );
   const list = Array.isArray(steps) && steps.length ? steps : [];
   const n = list.length;
+  const lang = typeof host.useLang === "function" ? host.useLang() : "zh";
+  const isZh = lang !== "en";
   const isReasoning = /^(reasoning( effort)?|effort|\u63a8\u7406\u5f3a\u5ea6)$/i.test(String(label || "").trim());
   const rawHeading = String(label || "").trim();
   const heading = isReasoning || !rawHeading || T3P_EFFORT_CJK_RE.test(rawHeading) ? "Reasoning effort" : rawHeading;
+  const a11yHeading = isReasoning && isZh ? "\u63a8\u7406\u5f3a\u5ea6" : heading;
   // Always keep provider step order and IDs, normalizing display labels to pure English.
   const nameOf = (step) => t3pEffortEnglishLabel(step);
   const index = Math.max(0, Math.min(Math.max(0, n - 1), Math.trunc(Number(activeIndex)) || 0));
@@ -177,6 +180,14 @@ function T3PPrismEffortSlider({ host, useStore, label, steps, activeIndex, disab
   const curStep = list[displayIndex] || {};
   const hint = t3pEffortEnglishHint(curStep.description);
   const spoken = [nameOf(curStep), curStep.isDefault && "default"].filter(Boolean).join(" · ");
+  const rawStyle = String(snap.effortStyle || "starlight").toLowerCase();
+  const modelForStyle = String(pickedModel || snap.active?.model || "");
+  const resolvedStyle =
+    rawStyle === "crystal"
+      ? "crystal"
+      : rawStyle === "auto" && /orchestrator|\bauto\b/i.test(modelForStyle)
+      ? "crystal"
+      : "starlight";
   if (!n) return null;
 
   return h(
@@ -186,6 +197,7 @@ function T3PPrismEffortSlider({ host, useStore, label, steps, activeIndex, disab
       className: "t3p-effort",
       "data-t3p-effort-slider": "1",
       "data-t3p-tone": resolvedTone,
+      "data-style": resolvedStyle,
       "data-tier": energy.tier,
       "data-motion": snap.vialSensitivity,
       "data-disabled": locked ? "true" : undefined,
@@ -230,7 +242,7 @@ function T3PPrismEffortSlider({ host, useStore, label, steps, activeIndex, disab
           value: displayIndex,
           disabled: locked,
           "aria-orientation": "vertical",
-          "aria-label": heading,
+          "aria-label": a11yHeading,
           "aria-valuetext": spoken,
           "data-effort-row": "true",
           "data-effort-level": nameOf(curStep),

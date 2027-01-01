@@ -29,6 +29,28 @@ function t3pNormalizeThreads(raw) {
   return [];
 }
 
+function t3pNormEnv(v) {
+  return String(v || "").trim() || "local";
+}
+
+function t3pScopedThreadId(envId, tid) {
+  const id = String(tid || "").trim();
+  if (!id) return "";
+  const e = t3pNormEnv(envId);
+  return e === "local" ? `local\0${id}` : `env\0${e}\0${id}`;
+}
+
+function t3pLookupHandoffLink(linksMap, envId, tid) {
+  if (!linksMap || typeof linksMap !== "object") return null;
+  const id = String(tid || "").trim();
+  if (!id) return null;
+  const e = t3pNormEnv(envId);
+  const sk = t3pScopedThreadId(e, id);
+  if (sk && Object.hasOwn(linksMap, sk)) return linksMap[sk] || null;
+  if (e === "local" && Object.hasOwn(linksMap, id)) return linksMap[id] || null;
+  return null;
+}
+
 function t3pNormalizeProjects(raw) {
   if (Array.isArray(raw)) return raw;
   if (raw && Array.isArray(raw.projects)) return raw.projects;
@@ -49,6 +71,14 @@ function t3pCopyText(text, notify, okMsg, failMsg) {
   return false;
 }
 
+function t3pCarrierLabel(carrierKey, tr) {
+  if (carrierKey === "antigravity") return "Antigravity";
+  if (carrierKey === "codex") return "Codex";
+  if (carrierKey === "claude") return "Claude";
+  if (carrierKey === "dsh") return "DSH";
+  return tr("上一引擎", "Prev agent");
+}
+
 function T3PContextLabTab({
   host,
   isDock,
@@ -62,12 +92,29 @@ function T3PContextLabTab({
   telemetryMode = "avg",
   toggleTelemetryMode,
   onRendererMode,
+  triggerHandoff,
+  fetchContextXRay,
+  buildThreadCapsule,
+  fetchCheckpoints,
+  deleteCheckpoint,
+  reinjectCheckpoint,
+  fetchCcrStats,
+  searchCcrCache,
+  pruneCcrCache,
+  resolveActiveProjectInfo,
+  fetchProjectMemory,
+  mutateProjectMemory,
+  markProjectMemorySeen,
+  foldHandoffParent,
+  dismissHandoffLineage,
+  getAvailableProviders,
   restoreDraft,
   toggleVaultPin,
   deleteDraft,
   saveDraftSnapshot,
   notify,
   tr,
+  isZh = true,
 }) {
   const { React, h } = host;
   const isDark = t3pUseDarkMode(React);
@@ -88,6 +135,39 @@ function T3PContextLabTab({
   const [verSel, setVerSel] = React.useState({});
   const [scrubIdx, setScrubIdx] = React.useState(null);
   const [expandedVaultKey, setExpandedVaultKey] = React.useState(null);
+  const [capsuleOpen, setCapsuleOpen] = React.useState(false);
+  const [capsuleDraft, setCapsuleDraft] = React.useState("");
+  const [capsuleDirty, setCapsuleDirty] = React.useState(false);
+  const [targetChoice, setTargetChoice] = React.useState("");
+  const [capsuleBusy, setCapsuleBusy] = React.useState(false);
+  const [ccrQuery, setCcrQuery] = React.useState("");
+  const [ccrProject, setCcrProject] = React.useState("");
+  const [ccrSearched, setCcrSearched] = React.useState(false);
+  const [ccrHits, setCcrHits] = React.useState([]);
+  const [ccrBusy, setCcrBusy] = React.useState(false);
+  const [ccrError, setCcrError] = React.useState("");
+  const [ccrExpandedRef, setCcrExpandedRef] = React.useState("");
+  const [ccrRawState, setCcrRawState] = React.useState({ refId: "", text: "", nextOffset: null, loading: false, error: "", truncated: false });
+  const [pmemOpenOverride, setPmemOpenOverride] = React.useState(null);
+  const [pmemDismissedKey, setPmemDismissedKey] = React.useState({});
+  const [pmemClearArmed, setPmemClearArmed] = React.useState(false);
+  const pmemClearTimerRef = React.useRef(null);
+  React.useEffect(() => {
+    return () => {
+      if (pmemClearTimerRef.current) window.clearTimeout(pmemClearTimerRef.current);
+    };
+  }, []);
+  const ccrReqSeqRef = React.useRef(0);
+  const ccrExpandSeqRef = React.useRef(0);
+  const previewReqSeqRef = React.useRef(0);
+  const copyReqSeqRef = React.useRef(0);
+  const capsuleEditSeqRef = React.useRef(0);
+  const threadKeyRef = React.useRef(threadKey);
+  threadKeyRef.current = threadKey;
+  const activeProject =
+    typeof resolveActiveProjectInfo === "function"
+      ? resolveActiveProjectInfo(state)
+      : { projectKey: "", workspaceRoot: "", projectTitle: "" };
   const trendRef = React.useRef(null);
   const [trendWidth, setTrendWidth] = React.useState(320);
   React.useEffect(() => {
@@ -109,7 +189,172 @@ function T3PContextLabTab({
     } catch {
       setDraftText("");
     }
-  }, [host, threadKey]);
+    const tid = state?.threadId || "";
+    const envId = state?.environmentId || "local";
+    if (tid) {
+      if (typeof fetchContextXRay === "function") void fetchContextXRay(threadKey, tid, false, envId);
+      if (typeof fetchCheckpoints === "function") void fetchCheckpoints(threadKey, tid, envId);
+      if (typeof fetchCcrStats === "function") void fetchCcrStats(ccrProject || "");
+    }
+    previewReqSeqRef.current += 1;
+    copyReqSeqRef.current += 1;
+    capsuleEditSeqRef.current += 1;
+    ccrReqSeqRef.current += 1;
+    ccrExpandSeqRef.current += 1;
+    setTargetChoice("");
+    setCapsuleDraft("");
+    setCapsuleDirty(false);
+    setCapsuleOpen(false);
+    setCapsuleBusy(false);
+    setCcrQuery("");
+    setCcrSearched(false);
+    setCcrHits([]);
+    setCcrError("");
+    setCcrBusy(false);
+    setCcrExpandedRef("");
+    setCcrRawState({ refId: "", text: "", nextOffset: null, loading: false, error: "", truncated: false });
+    setPmemOpenOverride(null);
+    setPmemClearArmed(false);
+    if (pmemClearTimerRef.current) {
+      window.clearTimeout(pmemClearTimerRef.current);
+      pmemClearTimerRef.current = null;
+    }
+  }, [host, threadKey, state?.threadId]);
+
+  React.useEffect(() => {
+    if (typeof fetchProjectMemory !== "function") return;
+    if (!activeProject.projectKey && !activeProject.workspaceRoot) return;
+    void fetchProjectMemory(activeProject.projectKey, activeProject.workspaceRoot, state?.threadId || "", state?.environmentId || "local");
+  }, [activeProject.projectKey, activeProject.workspaceRoot, state?.threadId, state?.environmentId, state?.model]);
+
+  const activeXRay = (snap.xrayByThread && snap.xrayByThread[threadKey]) || null;
+  const activeCapsule = (snap.capsuleByThread && snap.capsuleByThread[threadKey]) || null;
+  const checkpoints = (snap.checkpointsByThread && snap.checkpointsByThread[threadKey]) || [];
+  const provs =
+    Array.isArray(snap.availableProviders) && snap.availableProviders.length > 0
+      ? snap.availableProviders
+      : typeof getAvailableProviders === "function"
+      ? getAvailableProviders()
+      : [];
+  const targetOptions = [{ value: "", label: tr("同模型接力", "Same model") }];
+  for (const p of provs) {
+    if (!p || p.enabled === false || !Array.isArray(p.models)) continue;
+    for (const m of p.models.slice(0, 12)) {
+      const slug = typeof m === "string" ? m : m?.slug || m?.id || "";
+      if (!slug) continue;
+      const lbl = typeof m === "object" && m?.name ? m.name : slug;
+      targetOptions.push({ value: `${p.instanceId || p.driver || ""}||${slug}`, label: `${p.name || p.instanceId || p.driver} · ${lbl}` });
+    }
+  }
+  const effectiveTargetChoice = targetOptions.some((o) => o.value === targetChoice) ? targetChoice : "";
+  React.useEffect(() => {
+    if (targetChoice && effectiveTargetChoice !== targetChoice) setTargetChoice("");
+  }, [targetChoice, effectiveTargetChoice]);
+
+  const onPreviewCapsule = async () => {
+    if (capsuleOpen) {
+      previewReqSeqRef.current += 1;
+      setCapsuleOpen(false);
+      return;
+    }
+    if (capsuleDirty) {
+      setCapsuleOpen(true);
+      return;
+    }
+    const reqSeq = ++previewReqSeqRef.current;
+    const editSeq = capsuleEditSeqRef.current;
+    const reqKey = threadKey;
+    setCapsuleBusy(true);
+    try {
+      const cap = typeof buildThreadCapsule === "function"
+        ? await buildThreadCapsule(reqKey, state?.threadId || "", { readOnly: true, saveCheckpoint: false, reason: "preview", environmentId: state?.environmentId || "local" })
+        : null;
+      if (previewReqSeqRef.current !== reqSeq || capsuleEditSeqRef.current !== editSeq || threadKeyRef.current !== reqKey) return;
+      if (cap?.markdown) setCapsuleDraft(cap.markdown);
+      setCapsuleDirty(false);
+      setCapsuleOpen(true);
+    } finally {
+      if (previewReqSeqRef.current === reqSeq && threadKeyRef.current === reqKey) {
+        setCapsuleBusy(false);
+      }
+    }
+  };
+
+  const onResetCapsule = async () => {
+    const reqSeq = ++previewReqSeqRef.current;
+    const editSeq = capsuleEditSeqRef.current;
+    const reqKey = threadKey;
+    setCapsuleDirty(false);
+    setCapsuleDraft("");
+    if (!capsuleOpen || typeof buildThreadCapsule !== "function") {
+      setCapsuleBusy(false);
+      return;
+    }
+    setCapsuleBusy(true);
+    try {
+      const cap = await buildThreadCapsule(reqKey, state?.threadId || "", { saveCheckpoint: false, reason: "preview", environmentId: state?.environmentId || "local" });
+      if (previewReqSeqRef.current !== reqSeq || capsuleEditSeqRef.current !== editSeq || threadKeyRef.current !== reqKey) return;
+      if (cap?.markdown) setCapsuleDraft(cap.markdown);
+    } finally {
+      if (previewReqSeqRef.current === reqSeq && threadKeyRef.current === reqKey) {
+        setCapsuleBusy(false);
+      }
+    }
+  };
+
+  const onCopyCapsule = async () => {
+    const reqKey = threadKey;
+    if (capsuleDirty) {
+      if (!capsuleDraft.trim()) {
+        if (typeof notify === "function") notify(tr("胶囊内容已清空，未复制", "Capsule draft is empty — nothing copied"));
+        return;
+      }
+      t3pCopyText(capsuleDraft, notify, tr("已复制记忆胶囊", "Capsule copied"), tr("复制失败", "Copy failed"));
+      return;
+    }
+    let text = capsuleDraft || activeCapsule?.markdown || "";
+    if (!text && typeof buildThreadCapsule === "function") {
+      const reqSeq = ++copyReqSeqRef.current;
+      const cap = await buildThreadCapsule(reqKey, state?.threadId || "", { saveCheckpoint: false, reason: "copy", environmentId: state?.environmentId || "local" });
+      if (copyReqSeqRef.current !== reqSeq || threadKeyRef.current !== reqKey) return;
+      text = cap?.markdown || "";
+    }
+    if (!text) return;
+    t3pCopyText(text, notify, tr("已复制记忆胶囊", "Capsule copied"), tr("复制失败", "Copy failed"));
+  };
+
+  const onLaunchHandoff = async () => {
+    if (typeof triggerHandoff !== "function") return;
+    if (capsuleDirty && !capsuleDraft.trim()) {
+      if (typeof notify === "function") notify(tr("胶囊内容已清空，已取消接力", "Capsule draft is empty — handoff cancelled"));
+      return;
+    }
+    let targetInstanceId = "";
+    let targetModel = "";
+    if (effectiveTargetChoice && effectiveTargetChoice.includes("||")) {
+      const [inst, mod] = effectiveTargetChoice.split("||");
+      targetInstanceId = inst;
+      targetModel = mod;
+    }
+    await triggerHandoff({
+      source: "dock",
+      expectedThreadKey: threadKey,
+      expectedThreadId: state?.threadId || undefined,
+      expectedEnvironmentId: t3pNormEnv(state?.environmentId),
+      expectedProjectId: state?.projectId || "",
+      targetInstanceId: targetInstanceId || undefined,
+      targetModel: targetModel || undefined,
+      customCapsuleText: capsuleDirty ? capsuleDraft : undefined,
+    });
+  };
+
+  const xrayLabels = {
+    user: tr("用户", "User"),
+    assistant: tr("助手", "Asst"),
+    commands: tr("命令", "Cmd"),
+    tools: tr("工具", "Tool"),
+    reasoning: tr("推理", "Think"),
+  };
 
   const metrics = React.useMemo(
     () => t3pComputeContextMetrics(state?.context || null, history, draftText, { model: modelLabel, guardThreshold: snap?.guardThreshold, telemetry: threadTelemetry }),
@@ -187,9 +432,262 @@ function T3PContextLabTab({
       ? tr("<1轮", "<1t")
       : tr(`约 ${metrics.estTurnsLeft} 轮`, `~${metrics.estTurnsLeft}`);
 
+  const pmemCacheKey = activeProject.cacheKey || activeProject.projectKey || activeProject.workspaceRoot || "";
+  const activeMem = pmemCacheKey && snap.projectMemoryByKey ? snap.projectMemoryByKey[pmemCacheKey] || null : null;
+  const memHasContent = Boolean(
+    activeMem &&
+      (activeMem.goal ||
+        (Array.isArray(activeMem.verified) && activeMem.verified.length > 0) ||
+        (Array.isArray(activeMem.deadEnds) && activeMem.deadEnds.length > 0) ||
+        (Array.isArray(activeMem.todos) && activeMem.todos.length > 0) ||
+        (Array.isArray(activeMem.lockedEntities) && activeMem.lockedEntities.length > 0))
+  );
+  const memDismissToken = activeMem ? `${activeMem.projectKey || pmemCacheKey}:${activeMem.updatedAt || ""}` : "";
+  const prevCarrier = activeMem && typeof t3pCarrierKey === "function" ? t3pCarrierKey(activeMem.lastDriver, activeMem.lastModel) : "other";
+  const memAgeMs = activeMem?.updatedAt ? Date.now() - Date.parse(activeMem.updatedAt) : NaN;
+  const isMemStale = Number.isFinite(memAgeMs) && memAgeMs > 72 * 3600 * 1000;
+  const activeBranch = String(activeXRay?.threadMeta?.branch || activeXRay?.branch || state?.branch || "").trim();
+  const memBranch = String(activeMem?.branch || "").trim();
+  const branchMismatch = Boolean(memBranch && (!activeBranch || activeBranch !== memBranch));
+  const isEngineSwitch = Boolean(
+    activeMem &&
+      activeMem.lastThreadId &&
+      state?.threadId &&
+      activeMem.lastThreadId !== state.threadId &&
+      (prevCarrier !== activeCarrier || (activeMem.lastModel && state?.model && activeMem.lastModel !== state.model))
+  );
+  const showPmemCard = Boolean(memHasContent && !pmemDismissedKey[memDismissToken]);
+  const pmemExpanded = pmemOpenOverride !== null ? pmemOpenOverride : (isEngineSwitch && !isMemStale && !branchMismatch);
+  const ccrSavedTokensTotal = Math.max(0, Number(snap.ccrStats?.totalSavedTokens) || 0);
+  const compactSavedTokensTotal = compactions.reduce((sum, c) => sum + Math.max(0, Number(c?.freedTokens || c?.savedTokens || ((Number(c?.fromTokens) || 0) - (Number(c?.toTokens) || 0))) || 0), 0);
+  React.useEffect(() => {
+    if (showPmemCard && pmemExpanded && activeMem?.updatedAt && pmemCacheKey && typeof markProjectMemorySeen === "function") {
+      markProjectMemorySeen(pmemCacheKey, activeMem.updatedAt);
+    }
+  }, [showPmemCard, pmemExpanded, activeMem?.updatedAt, pmemCacheKey]);
+  React.useEffect(() => {
+    setPmemClearArmed(false);
+    if (pmemClearTimerRef.current) {
+      window.clearTimeout(pmemClearTimerRef.current);
+      pmemClearTimerRef.current = null;
+    }
+  }, [activeMem?.projectKey, activeMem?.updatedAt]);
+  const stateEnvId = t3pNormEnv(state?.environmentId);
+  const lineageEntry = state?.threadId ? t3pLookupHandoffLink(snap.handoffLinks, stateEnvId, state.threadId) : null;
+  const showLineageBar = Boolean(lineageEntry && !lineageEntry.dismissed && lineageEntry.parentThreadId);
+  const parentEnvKey = showLineageBar ? t3pNormEnv(lineageEntry.parentEnvId) : "local";
+  const parentScopedId = showLineageBar ? t3pScopedThreadId(parentEnvKey, lineageEntry.parentThreadId) : "";
+  const parentFolded = Boolean(
+    showLineageBar &&
+      Array.isArray(snap.foldedHandoffThreads) &&
+      (snap.foldedHandoffThreads.includes(parentScopedId) ||
+        (parentEnvKey === "local" && snap.foldedHandoffThreads.includes(lineageEntry.parentThreadId)))
+  );
+
   return h(
     "div",
     { "data-t3p-tab-view": "context" },
+    showPmemCard
+      ? h(
+          "div",
+          { className: "t3p-pmem-card" + (isEngineSwitch ? " is-switch" : ""), "data-t3p-pmem-card": "1", "data-t3p-pmem-switch": isEngineSwitch ? "1" : "0" },
+          h(
+            "div",
+            { className: "t3p-pmem-head" },
+            h(
+              "div",
+              { className: "t3p-pmem-title-wrap" },
+              h("span", { className: "t3p-carrier-dot is-" + prevCarrier, "aria-hidden": "true" }),
+              h("span", { className: "t3p-pmem-title" }, isEngineSwitch ? tr(`来自 ${t3pCarrierLabel(prevCarrier, tr)}`, `From ${t3pCarrierLabel(prevCarrier, tr)}`) : tr("项目接棒记忆", "Project Memory")),
+              memBranch
+                ? h(
+                    "span",
+                    {
+                      className: "t3p-pill t3p-mono t3p-pmem-branch" + (branchMismatch ? " warn" : ""),
+                      "data-t3p-pmem-branch": "1",
+                      title: branchMismatch ? tr(`当前分支为 ${activeBranch}，与记忆分支 ${memBranch} 不同`, `Active branch ${activeBranch} differs from ${memBranch}`) : memBranch,
+                    },
+                    memBranch
+                  )
+                : null,
+              isMemStale
+                ? h("span", { className: "t3p-pill warn t3p-pmem-stale", "data-t3p-pmem-stale": "1" }, tr("超72h", "Stale"))
+                : null,
+              h(
+                "span",
+                { className: "t3p-pmem-counts t3p-num" },
+                tr(
+                  `已验 ${(activeMem.verified || []).length} · 避坑 ${(activeMem.deadEnds || []).length} · 待办 ${(activeMem.todos || []).length}`,
+                  `V ${(activeMem.verified || []).length} · D ${(activeMem.deadEnds || []).length} · T ${(activeMem.todos || []).length}`
+                )
+              )
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "t3p-icon-btn",
+                "data-t3p-pmem-dismiss": "1",
+                "aria-label": tr("收起", "Dismiss"),
+                title: tr("本版本不再提示", "Dismiss for this update"),
+                onClick: () => {
+                  setPmemDismissedKey((prev) => ({ ...prev, [memDismissToken]: true }));
+                  if (activeMem?.updatedAt && pmemCacheKey && typeof markProjectMemorySeen === "function") {
+                    markProjectMemorySeen(pmemCacheKey, activeMem.updatedAt);
+                  }
+                },
+              },
+              h(T3PIcon, { h, name: "close", size: 11.5 })
+            )
+          ),
+          activeMem.goal ? h("div", { className: "t3p-pmem-goal" }, activeMem.goal) : null,
+          pmemExpanded
+            ? h(
+                "div",
+                { className: "t3p-pmem-body", "data-t3p-pmem-body": "1" },
+                [
+                  ["verified", tr("已验证", "Verified"), activeMem.verified, 4],
+                  ["deadEnds", tr("避坑", "Dead ends"), activeMem.deadEnds, 3],
+                  ["todos", tr("待办", "Todos"), activeMem.todos, 4],
+                ]
+                  .filter(([, , arr]) => Array.isArray(arr) && arr.length > 0)
+                  .map(([k, lbl, arr, cap]) =>
+                    h(
+                      "div",
+                      { key: k, className: "t3p-pmem-sec" },
+                      h("span", { className: "t3p-pmem-sec-lbl" }, lbl),
+                      h(
+                        "ul",
+                        { className: "t3p-pmem-list" },
+                        arr.slice(0, cap).map((ln, idx) =>
+                          h(
+                            "li",
+                            { key: `${k}:${idx}:${ln.slice(0, 24)}` },
+                            h("span", { className: "t3p-pmem-li-txt" }, ln),
+                            typeof mutateProjectMemory === "function"
+                              ? h(
+                                  "button",
+                                  {
+                                    type: "button",
+                                    className: "t3p-pmem-del-item",
+                                    "data-t3p-pmem-del": k,
+                                    "aria-label": tr(`移除条目：${ln.slice(0, 40)}`, `Remove item: ${ln.slice(0, 40)}`),
+                                    title: tr("移除此条", "Remove item"),
+                                    onClick: async () => {
+                                      const res = await mutateProjectMemory({
+                                        action: "remove_item",
+                                        field: k,
+                                        value: ln,
+                                        projectKey: activeMem.projectKey || activeProject.projectKey,
+                                        workspaceRoot: activeMem.workspaceRoot || activeProject.workspaceRoot,
+                                        threadId: state?.threadId || "",
+                                        environmentId: state?.environmentId || "local",
+                                      });
+                                      if (res && res.ok && res.removed) notify?.(tr("已移除该条记忆", "Memory item removed"));
+                                      else if (res && res.ok) notify?.(tr("该条目已不在记忆中", "Item was already removed"));
+                                      else notify?.(tr("移除失败", "Failed to remove item"));
+                                    },
+                                  },
+                                  h(T3PIcon, { h, name: "close", size: 9.5 })
+                                )
+                              : null
+                          )
+                        )
+                      )
+                    )
+                  ),
+                Array.isArray(activeMem.lockedEntities) && activeMem.lockedEntities.length > 0
+                  ? h("div", { className: "t3p-pmem-entities t3p-mono" }, activeMem.lockedEntities.slice(0, 6).join(" · "))
+                  : null
+              )
+            : null,
+          h(
+            "div",
+            { className: "t3p-pmem-acts" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "t3p-btn t3p-btn-sm t3p-btn-primary",
+                "data-t3p-pmem-inject": "1",
+                onClick: () => {
+                  const brief =
+                    typeof t3pFormatProjectMemoryBrief === "function"
+                      ? t3pFormatProjectMemoryBrief(activeMem, isZh ? "zh" : "en")
+                      : activeMem.goal || "";
+                  if (brief) void reinjectCheckpoint?.(brief);
+                },
+              },
+              tr("注入", "Inject")
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "t3p-btn t3p-btn-sm",
+                "data-t3p-pmem-toggle": "1",
+                onClick: () => setPmemOpenOverride(!pmemExpanded),
+              },
+              pmemExpanded ? tr("收起", "Hide") : tr("展开", "Expand")
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "t3p-btn t3p-btn-sm",
+                "data-t3p-pmem-copy": "1",
+                onClick: () => {
+                  const brief =
+                    typeof t3pFormatProjectMemoryBrief === "function"
+                      ? t3pFormatProjectMemoryBrief(activeMem, isZh ? "zh" : "en")
+                      : activeMem.goal || "";
+                  if (brief) t3pCopyText(brief, notify, tr("已复制项目接棒记忆", "Project memory copied"), tr("复制失败", "Copy failed"));
+                },
+              },
+              tr("复制", "Copy")
+            ),
+            typeof mutateProjectMemory === "function"
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "t3p-btn t3p-btn-sm t3p-pmem-clear-btn" + (pmemClearArmed ? " is-armed" : ""),
+                    "data-t3p-pmem-clear": "1",
+                    "data-t3p-pmem-clear-armed": pmemClearArmed ? "1" : "0",
+                    title: tr("清空本项目接棒记忆（二次点击确认）", "Clear memory for this project (click twice to confirm)"),
+                    onClick: async () => {
+                      if (!pmemClearArmed) {
+                        setPmemClearArmed(true);
+                        if (pmemClearTimerRef.current) window.clearTimeout(pmemClearTimerRef.current);
+                        pmemClearTimerRef.current = window.setTimeout(() => {
+                          pmemClearTimerRef.current = null;
+                          setPmemClearArmed(false);
+                        }, 3500);
+                        return;
+                      }
+                      if (pmemClearTimerRef.current) {
+                        window.clearTimeout(pmemClearTimerRef.current);
+                        pmemClearTimerRef.current = null;
+                      }
+                      setPmemClearArmed(false);
+                      const res = await mutateProjectMemory({
+                        action: "clear",
+                        projectKey: activeMem.projectKey || activeProject.projectKey,
+                        workspaceRoot: activeMem.workspaceRoot || activeProject.workspaceRoot,
+                        threadId: state?.threadId || "",
+                        environmentId: state?.environmentId || "local",
+                      });
+                      if (res && res.ok && res.cleared) notify?.(tr("已清空本项目记忆", "Project memory cleared"));
+                      else if (res && res.ok) notify?.(tr("本项目暂无可清空记忆", "No project memory to clear"));
+                      else notify?.(tr("清空失败", "Failed to clear memory"));
+                    },
+                  },
+                  pmemClearArmed ? tr("确认", "Confirm") : tr("清空", "Clear")
+                )
+              : null
+          )
+        )
+      : null,
     h("div", { className: "t3p-swiss-label" }, tr("光学遥测", "Optical Telemetry")),
     h(
       "div",
@@ -210,8 +708,8 @@ function T3PContextLabTab({
           compacting,
           sensitivity: vialSensitivity,
           variant: "hero",
-          heroW: isDock ? 76 : 96,
-          heroH: isDock ? 174 : 220,
+          heroW: isDock ? 88 : 96,
+          heroH: isDock ? 202 : 220,
           guardThreshold: snap?.guardThreshold,
           isDark,
           accentTone: effTone,
@@ -392,6 +890,562 @@ function T3PContextLabTab({
       "div",
       { ref: trendRef, className: "t3p-spark-click", onClick: () => setTrendMode((m) => (m === "cumulative" ? "delta" : "cumulative")) },
       h(T3PSparkline, { h, points: history, maxTokens: metrics.maxTokens, compactAt: metrics.compactAt, tone: compacting ? "compacting" : metrics.tone, height: 60, width: trendWidth, showAxis: true, mode: trendMode, hoveredIdx: scrubIdx, onHoverIdx: setScrubIdx })
+    ),
+    h(
+      "div",
+      { "data-t3p-context-engine": "1" },
+      showLineageBar
+        ? h(
+            "div",
+            { className: "t3p-lineage-bar", "data-t3p-lineage-bar": "1" },
+            h("span", { className: "t3p-lineage-text", title: lineageEntry.parentTitle || lineageEntry.parentThreadId }, tr(`接力自「${lineageEntry.parentTitle || "原会话"}」`, `From "${lineageEntry.parentTitle || "prev thread"}"`)),
+            h(
+              "div",
+              { className: "t3p-lineage-acts" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "t3p-btn t3p-btn-sm",
+                  "data-t3p-lineage-jump": "1",
+                  onClick: () => {
+                    try {
+                      host.agent?.open?.({ environmentId: lineageEntry.parentEnvId || "local", threadId: lineageEntry.parentThreadId });
+                    } catch {}
+                  },
+                },
+                tr("原帖", "Prev")
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "t3p-btn t3p-btn-sm",
+                  "data-t3p-lineage-fold": "1",
+                  disabled: parentFolded,
+                  onClick: () => void foldHandoffParent?.(lineageEntry.parentThreadId, lineageEntry.parentEnvId || "local"),
+                },
+                parentFolded ? tr("已收", "Folded") : tr("收旧", "Fold")
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "t3p-icon-btn",
+                  "data-t3p-lineage-dismiss": "1",
+                  "aria-label": tr("关闭", "Dismiss"),
+                  onClick: () => dismissHandoffLineage?.(state.threadId, stateEnvId),
+                },
+                h(T3PIcon, { h, name: "close", size: 11 })
+              )
+            )
+          )
+        : null,
+      h(
+        "div",
+        { className: "t3p-sec-title" },
+        h(
+          "span",
+          { style: { display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" } },
+          tr("上下文中枢 · 记忆引擎", "Context Engine"),
+          ccrSavedTokensTotal > 0
+            ? h(
+                "span",
+                {
+                  className: "t3p-pill t3p-mono t3p-num t3p-engine-saved",
+                  "data-t3p-engine-saved": "1",
+                  title: tr(`本机 CCR 估算省 ~${t3pFmtTok(ccrSavedTokensTotal)}（独立口径，不与本线程释放重复相加）`, `Local CCR est. saved ~${t3pFmtTok(ccrSavedTokensTotal)} (kept separate from thread freed tokens)`),
+                },
+                tr(`本机 CCR ~${t3pFmtTok(ccrSavedTokensTotal)}`, `CCR ~${t3pFmtTok(ccrSavedTokensTotal)}`)
+              )
+            : null,
+          compactSavedTokensTotal > 0
+            ? h(
+                "span",
+                {
+                  className: "t3p-pill t3p-mono t3p-num",
+                  "data-t3p-compact-freed": "1",
+                  title: tr(`本线程近期压缩/接力释放约 ${t3pFmtTok(compactSavedTokensTotal)} tokens`, `Recent compactions in this thread freed ~${t3pFmtTok(compactSavedTokensTotal)} tokens`),
+                },
+                tr(`本线程释放 ~${t3pFmtTok(compactSavedTokensTotal)}`, `Freed ~${t3pFmtTok(compactSavedTokensTotal)}`)
+              )
+            : null
+        ),
+        state?.threadId && typeof fetchContextXRay === "function"
+          ? h("button", { type: "button", className: "t3p-mode-link", "data-t3p-xray-refresh": "1", onClick: () => void fetchContextXRay(threadKey, state.threadId, true, state?.environmentId || "local") }, tr("刷新 ↻", "Refresh ↻"))
+          : null
+      ),
+      h(
+        "div",
+        { className: "t3p-xray-card", "data-t3p-xray": "1" },
+        activeXRay && Array.isArray(activeXRay.categories) && activeXRay.totalEstimatedTokens > 0
+          ? h(
+              React.Fragment,
+              null,
+              h(
+                "div",
+                { className: "t3p-xray-bar", role: "img", "aria-label": tr("上下文成分占比", "Context breakdown") },
+                activeXRay.categories.filter((c) => c.pct > 0).map((c) =>
+                  h("i", { key: c.id, className: "t3p-xray-seg is-" + c.id, style: { width: c.pct + "%" }, title: `${xrayLabels[c.id] || c.id} ${c.pct}% (~${t3pFmtTok(c.tokens)})` })
+                )
+              ),
+              h(
+                "div",
+                { className: "t3p-xray-legend t3p-num" },
+                activeXRay.categories.map((c) =>
+                  h("span", { key: c.id, className: "t3p-xray-item" }, h("i", { className: "t3p-xray-dot is-" + c.id }), `${xrayLabels[c.id] || c.id} ${c.pct}%`)
+                )
+              ),
+              Array.isArray(activeXRay.topConsumers) && activeXRay.topConsumers.length > 0
+                ? h(
+                    "div",
+                    { className: "t3p-xray-top t3p-mono t3p-num" },
+                    activeXRay.topConsumers.slice(0, 3).map((tc, idx) =>
+                      h("div", { key: tc.itemId || idx, className: "t3p-xray-top-row" }, h("span", { className: "t3p-xray-top-lbl" }, tc.label), h("span", null, `~${t3pFmtTok(tc.tokens)}`))
+                    )
+                  )
+                : null,
+              typeof t3pComputeXRayAdvice === "function"
+                ? (() => {
+                    const adv = t3pComputeXRayAdvice(activeXRay, metrics.pctRounded, tr, {
+                      cacheBreak: Boolean(speed?.latestBreak),
+                      cacheBreakAt: speed?.latestBreak?.at,
+                    });
+                    if (!adv) return null;
+                    return h(
+                      "div",
+                      { className: "t3p-xray-advisor is-" + adv.level, "data-t3p-xray-advisor": "1" },
+                      h("span", { title: adv.text }, adv.text),
+                      adv.level !== "info"
+                        ? h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-primary", onClick: onLaunchHandoff }, tr("接力", "Handoff"))
+                        : null
+                    );
+                  })()
+                : null
+            )
+          : h("div", { className: "t3p-empty", style: { padding: "6px 2px", margin: 0 } }, tr("打开会话后自动透视 5 类上下文成分占比。", "Open a thread to inspect 5-category token usage.")),
+        (() => {
+          const globalStats = snap.ccrStats && snap.ccrStats.ok ? snap.ccrStats : null;
+          const filteredOk = Boolean(ccrProject && snap.ccrFilteredStats && snap.ccrFilteredStats.ok && snap.ccrFilteredKey === ccrProject);
+          const stats = ccrProject ? (filteredOk ? snap.ccrFilteredStats : null) : globalStats;
+          const projChoices = [];
+          const seenProj = new Set();
+          if (activeProject.projectKey && !seenProj.has(activeProject.projectKey)) {
+            seenProj.add(activeProject.projectKey);
+            projChoices.push({ projectKey: activeProject.projectKey, count: null });
+          }
+          for (const p of Array.isArray(globalStats?.projects) ? globalStats.projects : []) {
+            if (!p || !p.projectKey || seenProj.has(p.projectKey)) continue;
+            seenProj.add(p.projectKey);
+            projChoices.push({ projectKey: p.projectKey, count: p.count });
+          }
+          const runCcrSearch = async (projOverride) => {
+            if (typeof searchCcrCache !== "function") return;
+            const reqSeq = ++ccrReqSeqRef.current;
+            const curKey = threadKeyRef.current;
+            const q = ccrQuery.trim();
+            const pk = projOverride !== undefined ? projOverride : ccrProject;
+            setCcrBusy(true);
+            setCcrError("");
+            let res = null;
+            try {
+              res = await searchCcrCache(
+                q.startsWith("ccr-")
+                  ? { refId: q, ...(pk ? { projectKey: pk } : {}) }
+                  : { query: q, ...(pk ? { projectKey: pk } : {}) }
+              );
+            } catch {
+              res = { ok: false, error: "search_failed" };
+            }
+            if (reqSeq !== ccrReqSeqRef.current || curKey !== threadKeyRef.current) return;
+            setCcrBusy(false);
+            setCcrSearched(Boolean(q));
+            if (res && res.ok) {
+              setCcrError("");
+              setCcrHits(
+                res.mode === "ref"
+                  ? [{ refId: res.refId, title: res.title, rawChars: res.rawChars, crushedChars: res.storedChars, snippet: String(res.text || "").slice(0, 180) }]
+                  : Array.isArray(res.hits)
+                  ? res.hits
+                  : []
+              );
+            } else {
+              setCcrHits([]);
+              setCcrError(tr("检索失败，请稍后重试", "Search failed — retry"));
+            }
+          };
+          const toggleExpandRef = async (refId) => {
+            if (!refId || typeof searchCcrCache !== "function") return;
+            if (ccrExpandedRef === refId) {
+              ccrExpandSeqRef.current += 1;
+              setCcrExpandedRef("");
+              setCcrRawState({ refId: "", text: "", nextOffset: null, loading: false, error: "", truncated: false });
+              return;
+            }
+            const seq = ++ccrExpandSeqRef.current;
+            const curKey = threadKeyRef.current;
+            setCcrExpandedRef(refId);
+            setCcrRawState({ refId, text: "", nextOffset: null, loading: true, error: "", truncated: false });
+            let res = null;
+            try {
+              res = await searchCcrCache({ refId, offset: 0, limit: 4000, ...(ccrProject ? { projectKey: ccrProject } : {}) });
+            } catch {
+              res = { ok: false };
+            }
+            if (seq !== ccrExpandSeqRef.current || curKey !== threadKeyRef.current) return;
+            if (res && res.ok) {
+              setCcrRawState({
+                refId,
+                text: String(res.text || ""),
+                nextOffset: res.nextOffset ?? null,
+                loading: false,
+                error: "",
+                truncated: Boolean(res.truncated),
+              });
+            } else {
+              setCcrRawState({
+                refId,
+                text: "",
+                nextOffset: null,
+                loading: false,
+                error: tr("读取原文失败", "Could not load original text"),
+                truncated: false,
+              });
+            }
+          };
+          const loadMoreRef = async (refId, offset) => {
+            if (!refId || offset === null || typeof searchCcrCache !== "function") return;
+            const seq = ++ccrExpandSeqRef.current;
+            const curKey = threadKeyRef.current;
+            setCcrRawState((prev) => ({ ...prev, loading: true, error: "" }));
+            let res = null;
+            try {
+              res = await searchCcrCache({ refId, offset, limit: 4000, ...(ccrProject ? { projectKey: ccrProject } : {}) });
+            } catch {
+              res = { ok: false };
+            }
+            if (seq !== ccrExpandSeqRef.current || curKey !== threadKeyRef.current) return;
+            if (res && res.ok) {
+              setCcrRawState((prev) => ({
+                refId,
+                text: prev.refId === refId ? prev.text + String(res.text || "") : String(res.text || ""),
+                nextOffset: res.nextOffset ?? null,
+                loading: false,
+                error: "",
+                truncated: Boolean(res.truncated),
+              }));
+            } else {
+              setCcrRawState((prev) => ({ ...prev, loading: false, error: tr("继续读取失败", "Failed to load more") }));
+            }
+          };
+          const onPruneStale = async () => {
+            if (typeof pruneCcrCache !== "function" || ccrBusy) return;
+            setCcrBusy(true);
+            try {
+              const res = await pruneCcrCache({ mode: "stale", maxAgeDays: 7, projectKey: ccrProject });
+              if (res && res.ok) {
+                const n = Number(res.deletedCount) || 0;
+                if (typeof notify === "function") {
+                  notify(n > 0 ? tr(`已清理 ${n} 条过期缓存`, `Pruned ${n} stale entries`) : tr("暂无超 7 天过期缓存", "No entries older than 7 days"));
+                }
+                if (n > 0 && ccrSearched) void runCcrSearch(ccrProject);
+                if (n > 0 && ccrExpandedRef) {
+                  setCcrExpandedRef("");
+                  setCcrRawState({ refId: "", text: "", nextOffset: null, loading: false, error: "", truncated: false });
+                }
+              }
+            } finally {
+              setCcrBusy(false);
+            }
+          };
+          const onDeleteSingle = async (refId) => {
+            if (!refId || typeof pruneCcrCache !== "function" || ccrBusy) return;
+            setCcrBusy(true);
+            try {
+              const res = await pruneCcrCache({ deleteRefId: refId, projectKey: ccrProject });
+              if (res && res.ok) {
+                setCcrHits((prev) => prev.filter((x) => x.refId !== refId));
+                if (ccrExpandedRef === refId) {
+                  setCcrExpandedRef("");
+                  setCcrRawState({ refId: "", text: "", nextOffset: null, loading: false, error: "", truncated: false });
+                }
+                if (typeof notify === "function") notify(tr("已删除缓存条目", "Deleted CCR entry"));
+              }
+            } finally {
+              setCcrBusy(false);
+            }
+          };
+          const displayRows = ccrSearched
+            ? ccrHits.slice(0, 4)
+            : Array.isArray(stats?.recentRefs)
+            ? stats.recentRefs.slice(0, 4)
+            : [];
+          const countShown = stats ? (ccrProject ? stats.filteredBlobs ?? stats.totalBlobs : stats.totalBlobs) : 0;
+          const savedShown = stats ? (ccrProject ? stats.filteredSavedTokens ?? stats.totalSavedTokens : stats.totalSavedTokens) : 0;
+          const ccrStatusText = ccrBusy
+            ? tr("加载中…", "Loading…")
+            : ccrError
+            ? tr("读取失败", "Load failed")
+            : stats
+            ? tr(`${countShown} 条 · 省 ~${t3pFmtTok(savedShown || 0)}`, `${countShown} items · ~${t3pFmtTok(savedShown || 0)} saved`)
+            : tr("等待读取", "Pending");
+          return h(
+            "div",
+            { className: "t3p-ccr-bar", "data-t3p-ccr-bar": "1" },
+            h(
+              "div",
+              { className: "t3p-ccr-meta t3p-num" },
+              h("span", null, tr("CCR 可逆缓存", "CCR cache")),
+              h("span", { className: "t3p-mono" }, ccrStatusText)
+            ),
+            h(
+              "div",
+              { className: "t3p-ccr-controls" },
+              h(
+                "select",
+                {
+                  className: "t3p-ccr-select",
+                  "data-t3p-ccr-project": "1",
+                  "aria-label": tr("按项目筛选缓存", "Filter CCR by project"),
+                  value: ccrProject,
+                  onChange: (e) => {
+                    const nextPk = e.target.value;
+                    setCcrProject(nextPk);
+                    setCcrExpandedRef("");
+                    setCcrRawState({ refId: "", text: "", nextOffset: null, loading: false, error: "", truncated: false });
+                    if (typeof fetchCcrStats === "function") void fetchCcrStats(nextPk);
+                    if (ccrSearched) void runCcrSearch(nextPk);
+                  },
+                },
+                h("option", { value: "" }, tr("全部项目", "All projects")),
+                projChoices.map((p) =>
+                  h("option", { key: p.projectKey, value: p.projectKey }, p.count !== null ? `${p.projectKey} (${p.count})` : p.projectKey)
+                )
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "t3p-btn t3p-btn-sm",
+                  "data-t3p-ccr-prune": "1",
+                  disabled: ccrBusy,
+                  title: tr("清理超过 7 天未访问的缓存原文", "Prune entries untouched for 7+ days"),
+                  onClick: () => void onPruneStale(),
+                },
+                tr("清旧", "Prune")
+              )
+            ),
+            h(
+              "div",
+              { className: "t3p-ccr-search-row" },
+              h("input", {
+                type: "search",
+                className: "t3p-input",
+                style: { flex: "1 1 auto", height: "26px", fontSize: "11px" },
+                "data-t3p-ccr-search": "1",
+                value: ccrQuery,
+                placeholder: tr("检索已压缩原文（关键词 / ref）…", "Search CCR cache (keyword / ref)…"),
+                onChange: (e) => {
+                  const v = e.target.value;
+                  setCcrQuery(v);
+                  if (!v.trim()) {
+                    setCcrSearched(false);
+                    setCcrHits([]);
+                    setCcrError("");
+                  }
+                },
+                onKeyDown: (e) => {
+                  if (e.key === "Enter" && !ccrBusy) void runCcrSearch();
+                },
+              }),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "t3p-btn t3p-btn-sm",
+                  disabled: ccrBusy,
+                  onClick: () => void runCcrSearch(),
+                },
+                tr("查询", "Find")
+              )
+            ),
+            ccrError
+              ? h("div", { className: "t3p-ccr-error", "data-t3p-ccr-error": "1", style: { fontSize: "11px", color: "var(--t3p-danger)" } }, ccrError)
+              : null,
+            displayRows.length > 0
+              ? h(
+                  "div",
+                  { className: "t3p-ccr-hits" },
+                  displayRows.map((hit) => {
+                    const isExp = ccrExpandedRef === hit.refId;
+                    const ratioStr =
+                      Number(hit.rawChars) > 0 && Number(hit.crushedChars) >= 0
+                        ? `${t3pFmtTok(hit.rawChars)}→${t3pFmtTok(hit.crushedChars)}`
+                        : "";
+                    return h(
+                      "div",
+                      { key: hit.refId, className: "t3p-ccr-hit" + (isExp ? " is-expanded" : ""), "data-t3p-ccr-item": hit.refId },
+                      h(
+                        "div",
+                        { className: "t3p-ccr-item-hd" },
+                        h("span", { className: "t3p-ccr-item-title t3p-mono", title: `${hit.refId} · ${hit.title || "blob"}` }, `${hit.refId} · ${hit.title || "blob"}`),
+                        ratioStr ? h("span", { className: "t3p-ccr-ratio t3p-mono t3p-num" }, ratioStr) : null,
+                        h(
+                          "button",
+                          {
+                            type: "button",
+                            className: "t3p-btn t3p-btn-sm t3p-ccr-exp-btn",
+                            "data-t3p-ccr-expand": hit.refId,
+                            onClick: () => void toggleExpandRef(hit.refId),
+                          },
+                          isExp ? tr("收起", "Hide") : tr("原文", "View")
+                        )
+                      ),
+                      !isExp && hit.snippet ? h("span", { className: "t3p-ccr-snippet" }, hit.snippet) : null,
+                      isExp
+                        ? h(
+                            "div",
+                            { className: "t3p-ccr-raw-wrap" },
+                            ccrRawState.loading && !ccrRawState.text
+                              ? h("div", { className: "t3p-ccr-raw-note" }, tr("正在读取原文…", "Loading original text…"))
+                              : ccrRawState.error
+                              ? h("div", { className: "t3p-ccr-raw-note is-err" }, ccrRawState.error)
+                              : h("pre", { className: "t3p-ccr-raw t3p-mono", "data-t3p-ccr-raw": hit.refId }, ccrRawState.text || tr("（空）", "(empty)")),
+                            h(
+                              "div",
+                              { className: "t3p-ccr-raw-acts" },
+                              h(
+                                "button",
+                                {
+                                  type: "button",
+                                  className: "t3p-btn t3p-btn-sm",
+                                  "data-t3p-ccr-copy": hit.refId,
+                                  disabled: !ccrRawState.text,
+                                  onClick: () => t3pCopyText(ccrRawState.text, notify, tr("已复制缓存原文", "Copied cached text"), tr("复制失败", "Copy failed")),
+                                },
+                                tr("复制", "Copy")
+                              ),
+                              ccrRawState.nextOffset !== null
+                                ? h(
+                                    "button",
+                                    {
+                                      type: "button",
+                                      className: "t3p-btn t3p-btn-sm",
+                                      "data-t3p-ccr-more": hit.refId,
+                                      disabled: ccrRawState.loading,
+                                      onClick: () => void loadMoreRef(hit.refId, ccrRawState.nextOffset),
+                                    },
+                                    tr("更多", "More")
+                                  )
+                                : null,
+                              h(
+                                "button",
+                                {
+                                  type: "button",
+                                  className: "t3p-icon-btn is-danger",
+                                  "data-t3p-ccr-del": hit.refId,
+                                  "aria-label": tr("删除", "Delete"),
+                                  title: tr("删除此条缓存", "Delete CCR entry"),
+                                  onClick: () => void onDeleteSingle(hit.refId),
+                                },
+                                h(T3PIcon, { h, name: "close", size: 11 })
+                              )
+                            )
+                          )
+                        : null
+                    );
+                  })
+                )
+              : ccrSearched
+              ? h("div", { className: "t3p-ccr-empty" }, tr("未找到匹配原文", "No matching cached output"))
+              : null
+          );
+        })()
+      ),
+      h(
+        "div",
+        { className: "t3p-capsule-card", "data-t3p-capsule-panel": "1" },
+        h(
+          "div",
+          { className: "t3p-capsule-head" },
+          h(
+            "span",
+            { style: { fontSize: "12px", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" } },
+            tr("记忆胶囊", "Capsule"),
+            activeCapsule
+              ? h("span", { className: "t3p-pill t3p-mono t3p-num" }, `-${activeCapsule.compressionRatioPct}% · ${activeCapsule.estimatedTokens}t`)
+              : null
+          ),
+          h(
+            "div",
+            { className: "t3p-capsule-acts" },
+            capsuleDirty
+              ? h("button", { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-capsule-reset": "1", disabled: capsuleBusy, onClick: onResetCapsule }, tr("重置", "Reset"))
+              : null,
+            h("button", { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-capsule-preview": "1", disabled: capsuleBusy, onClick: onPreviewCapsule }, capsuleOpen ? tr("收起", "Hide") : tr("预览", "Preview")),
+            h("button", { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-capsule-copy": "1", onClick: onCopyCapsule }, tr("复制", "Copy"))
+          )
+        ),
+        capsuleOpen
+          ? h("textarea", {
+              className: "t3p-textarea t3p-capsule-box",
+              "data-t3p-capsule-text": "1",
+              value: capsuleDraft,
+              onChange: (e) => {
+                capsuleEditSeqRef.current += 1;
+                previewReqSeqRef.current += 1;
+                setCapsuleDraft(e.target.value);
+                setCapsuleDirty(true);
+                setCapsuleBusy(false);
+              },
+              placeholder: tr("正在生成 0-Token 记忆胶囊…", "Generating 0-token memory capsule…"),
+            })
+          : null,
+        h(
+          "div",
+          { className: "t3p-handoff-row" },
+          h(
+            "select",
+            {
+              className: "t3p-handoff-select",
+              "data-t3p-handoff-target": "1",
+              "aria-label": tr("接力目标模型", "Target handoff model"),
+              value: effectiveTargetChoice,
+              onChange: (e) => setTargetChoice(e.target.value),
+            },
+            targetOptions.map((o) => h("option", { key: o.value || "__same__", value: o.value }, o.label))
+          ),
+          h(
+            "button",
+            { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-primary", "data-t3p-dock-handoff": "1", onClick: onLaunchHandoff },
+            tr("接力", "Handoff")
+          )
+        )
+      ),
+      checkpoints.length > 0
+        ? h(
+            "div",
+            { className: "t3p-cp-list", "data-t3p-checkpoints": "1", style: { marginBottom: "10px" } },
+            checkpoints.slice(0, 5).map((cp) =>
+              h(
+                "div",
+                { key: cp.id, className: "t3p-cp-item", "data-t3p-cp-id": cp.id },
+                h(
+                  "div",
+                  { className: "t3p-cp-main" },
+                  h("div", { className: "t3p-cp-meta t3p-mono t3p-num" }, h("span", null, t3pFmtLocalClock(cp.createdAt) || cp.reason), h("span", null, `${cp.estimatedTokens}t`), h("span", null, cp.reason)),
+                  h("div", { className: "t3p-cp-prev" }, cp.preview || "—")
+                ),
+                h(
+                  "div",
+                  { className: "t3p-cp-acts" },
+                  h("button", { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-cp-reinject": cp.id, onClick: () => void reinjectCheckpoint?.(cp.markdown) }, tr("回灌", "Inject")),
+                  h("button", { type: "button", className: "t3p-icon-btn is-danger", "data-t3p-cp-del": cp.id, "aria-label": tr("删除", "Delete"), title: tr("删除检查点", "Delete checkpoint"), onClick: () => void deleteCheckpoint?.(threadKey, state?.threadId || "", cp.id, state?.environmentId || "local") }, h(T3PIcon, { h, name: "close", size: 12 }))
+                )
+              )
+            )
+          )
+        : null
     ),
     h(
       "div",
@@ -785,18 +1839,38 @@ function T3PSnippetsTab({ host, snap, customSnippets, saveCustomSnippets, trigge
 }
 
 // Mounted ONLY when the Threads tab is active AND modules.threads is enabled.
-function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
+function T3PThreadsTab({ host, activeProjectId, activeEnvironmentId = "local", foldedHandoffThreads = [], handoffLinks = {}, unfoldHandoffThread, closeModal, tr }) {
   const { React, h } = host;
   const rawThreads = host.agent && typeof host.agent.useThreads === "function" ? host.agent.useThreads({ allEnvironments: true }) : [];
   const rawProjects = host.agent && typeof host.agent.useProjects === "function" ? host.agent.useProjects({ allEnvironments: true }) : [];
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState("all");
+  const curEnv = t3pNormEnv(activeEnvironmentId);
+
+  const foldedSet = React.useMemo(() => new Set(Array.isArray(foldedHandoffThreads) ? foldedHandoffThreads : []), [foldedHandoffThreads]);
+  const isThreadFolded = React.useCallback(
+    (t) => {
+      if (!t || !t.threadId) return false;
+      const e = t3pNormEnv(t.environmentId);
+      return foldedSet.has(t3pScopedThreadId(e, t.threadId)) || (e === "local" && foldedSet.has(t.threadId));
+    },
+    [foldedSet]
+  );
+  const parentIdsSet = React.useMemo(() => {
+    const s = new Set();
+    if (handoffLinks && typeof handoffLinks === "object") {
+      for (const v of Object.values(handoffLinks)) {
+        if (v && v.parentThreadId) s.add(t3pScopedThreadId(v.parentEnvId || "local", v.parentThreadId));
+      }
+    }
+    return s;
+  }, [handoffLinks]);
 
   const projectsById = React.useMemo(() => {
     const map = {};
     for (const p of t3pNormalizeProjects(rawProjects)) {
       const pid = p && (p.projectId || p.id);
-      if (pid) map[pid] = p.title || p.name || pid;
+      if (pid) map[`${t3pNormEnv(p.environmentId)}\0${pid}`] = p.title || p.name || pid;
     }
     return map;
   }, [rawProjects]);
@@ -830,20 +1904,26 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
     return list;
   }, [rawThreads]);
 
-  const pendingCount = sorted.filter((t) => isPending(t) || isFailed(t)).length;
-  const runningCount = sorted.filter((t) => isRunning(t)).length;
-  const projectCount = activeProjectId ? sorted.filter((t) => t.projectId === activeProjectId).length : 0;
+  const activeSorted = sorted.filter((t) => !isThreadFolded(t));
+  const foldedRows = sorted.filter((t) => isThreadFolded(t));
+  const foldedCount = foldedRows.length;
+  const pendingCount = activeSorted.filter((t) => isPending(t) || isFailed(t)).length;
+  const runningCount = activeSorted.filter((t) => isRunning(t)).length;
+  const projectCount = activeProjectId
+    ? activeSorted.filter((t) => t.projectId === activeProjectId && t3pNormEnv(t.environmentId) === curEnv).length
+    : 0;
 
   const q = query.trim().toLowerCase();
-  const visible = sorted.filter((t) => {
+  const baseList = filter === "folded" ? foldedRows : activeSorted;
+  const visible = baseList.filter((t) => {
     const needs = isPending(t) || isFailed(t);
     const running = isRunning(t);
     if (filter === "attention" && !needs) return false;
     if (filter === "running" && !running) return false;
-    if (filter === "project" && (!activeProjectId || t.projectId !== activeProjectId)) return false;
+    if (filter === "project" && (!activeProjectId || t.projectId !== activeProjectId || t3pNormEnv(t.environmentId) !== curEnv)) return false;
     if (!q) return true;
     const title = String(t.title || t.threadId || "").toLowerCase();
-    const proj = String(projectsById[t.projectId] || "").toLowerCase();
+    const proj = String(projectsById[`${t3pNormEnv(t.environmentId)}\0${t.projectId}`] || "").toLowerCase();
     return title.includes(q) || proj.includes(q);
   });
 
@@ -871,9 +1951,21 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
         type: "search",
         className: "t3p-input t3p-search",
         value: query,
-        placeholder: tr(`筛选 ${sorted.length} 个会话标题或项目…`, `Filter ${sorted.length} threads or projects…`),
+        placeholder: tr(`筛选 ${baseList.length} 个会话标题或项目…`, `Filter ${baseList.length} threads or projects…`),
         onChange: (e) => setQuery(e.target.value),
-      })
+      }),
+      foldedCount > 0
+        ? h(
+            "button",
+            {
+              type: "button",
+              className: "t3p-btn t3p-btn-sm t3p-thread-folded-btn" + (filter === "folded" ? " is-active" : ""),
+              "data-t3p-thread-folded": "1",
+              onClick: () => setFilter(filter === "folded" ? "all" : "folded"),
+            },
+            tr(`已接力 ${foldedCount}`, `Folded ${foldedCount}`)
+          )
+        : null
     ),
     visible.length === 0
       ? h("div", { className: "t3p-empty" }, tr("暂无符合条件的会话。", "No matching threads."))
@@ -882,9 +1974,52 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
           { className: "t3p-thread-list" },
           visible.slice(0, 40).map((t) => {
             const [cls, label] = badgeOf(t);
-            const proj = projectsById[t.projectId] || "";
+            const tEnv = t3pNormEnv(t.environmentId);
+            const proj = projectsById[`${tEnv}\0${t.projectId}`] || "";
             const cKey = typeof t3pCarrierKey === "function" ? t3pCarrierKey(t.driver || t.instanceId || t.providerInstanceId || t.provider, t.model) : "other";
             const age = t.updatedAt ? t3pFmtTime(Date.parse(t.updatedAt), tr) : "";
+            const isFoldedRow = filter === "folded";
+            const isHandedParent = parentIdsSet.has(t3pScopedThreadId(tEnv, t.threadId));
+            const openRow = () => {
+              try {
+                host.agent.open({ environmentId: t.environmentId, threadId: t.threadId });
+                closeModal();
+              } catch {}
+            };
+            if (isFoldedRow) {
+              return h(
+                "div",
+                {
+                  key: `${tEnv}:${t.threadId}`,
+                  className: "t3p-thread-row is-folded",
+                  "data-t3p-carrier": cKey,
+                },
+                h(
+                  "button",
+                  { type: "button", className: "t3p-thread-open-btn", onClick: openRow },
+                  h("span", { className: "t3p-carrier-dot is-" + cKey, "aria-hidden": "true" }),
+                  h(
+                    "div",
+                    { className: "t3p-thread-info" },
+                    h("div", { className: "t3p-thread-title" }, t.title || t.threadId),
+                    h("div", { className: "t3p-thread-meta t3p-num" }, [proj, t.model || t.instanceId || t.providerInstanceId || "", age].filter(Boolean).join(" · ") || tr("本地会话", "Local thread"))
+                  )
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "t3p-btn t3p-btn-sm",
+                    "data-t3p-thread-unfold": t.threadId,
+                    onClick: (e) => {
+                      e.stopPropagation();
+                      unfoldHandoffThread?.(t.threadId, tEnv);
+                    },
+                  },
+                  tr("还原", "Restore")
+                )
+              );
+            }
             return h(
               "button",
               {
@@ -892,12 +2027,7 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
                 type: "button",
                 className: "t3p-thread-row",
                 "data-t3p-carrier": cKey,
-                onClick: () => {
-                  try {
-                    host.agent.open({ environmentId: t.environmentId, threadId: t.threadId });
-                    closeModal();
-                  } catch {}
-                },
+                onClick: openRow,
               },
               h("span", { className: "t3p-carrier-dot is-" + cKey, "aria-hidden": "true" }),
               h(
@@ -906,7 +2036,12 @@ function T3PThreadsTab({ host, activeProjectId, closeModal, tr }) {
                 h("div", { className: "t3p-thread-title" }, t.title || t.threadId),
                 h("div", { className: "t3p-thread-meta t3p-num" }, [proj, t.model || t.instanceId || t.providerInstanceId || "", age].filter(Boolean).join(" · ") || tr("本地会话", "Local thread"))
               ),
-              h("span", { className: "t3p-pill " + cls }, label)
+              h(
+                "div",
+                { className: "t3p-thread-badges" },
+                isHandedParent ? h("span", { className: "t3p-pill" }, tr("已接力", "Handed")) : null,
+                h("span", { className: "t3p-pill " + cls }, label)
+              )
             );
           })
         )
@@ -926,7 +2061,8 @@ function T3PRadarTab({ host, modules, carrierPulse, rendererMode, notify, tr }) 
   const roots = React.useMemo(
     () =>
       t3pNormalizeProjects(rawProjects)
-        .map((p) => (p && typeof p.workspaceRoot === "string" ? p.workspaceRoot : ""))
+        .filter((p) => p && t3pNormEnv(p.environmentId) === "local")
+        .map((p) => (typeof p.workspaceRoot === "string" ? p.workspaceRoot.trim() : ""))
         .filter(Boolean),
     [rawProjects]
   );
@@ -1157,6 +2293,8 @@ function T3PPrismToolbox({
   closeModal,
   modules,
   toggleModule,
+  eyeCareEffective = false,
+  toggleEyeCare,
   vialSensitivity,
   accentTone,
   resolvedTone,
@@ -1175,6 +2313,23 @@ function T3PPrismToolbox({
   telemetryMode = "avg",
   toggleTelemetryMode,
   triggerCompact,
+  triggerHandoff,
+  fetchContextXRay,
+  buildThreadCapsule,
+  fetchCheckpoints,
+  deleteCheckpoint,
+  reinjectCheckpoint,
+  fetchCcrStats,
+  searchCcrCache,
+  pruneCcrCache,
+  resolveActiveProjectInfo,
+  fetchProjectMemory,
+  mutateProjectMemory,
+  markProjectMemorySeen,
+  foldHandoffParent,
+  unfoldHandoffThread,
+  dismissHandoffLineage,
+  getAvailableProviders,
   customSnippets,
   saveCustomSnippets,
   saveDraftSnapshot,
@@ -1226,6 +2381,20 @@ function T3PPrismToolbox({
     if (!stillVisible) setActiveTab("context");
   }, [open, activeTab, visibleTabs.length, setActiveTab]);
 
+  const dialogRef = React.useRef(null);
+  const prevFocusRef = React.useRef(null);
+  React.useEffect(() => {
+    if (open) {
+      prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      return;
+    }
+    const prev = prevFocusRef.current;
+    prevFocusRef.current = null;
+    if (prev && prev.isConnected && typeof prev.focus === "function") {
+      try { prev.focus(); } catch {}
+    }
+  }, [open]);
+
   React.useEffect(() => {
     if (!open) return;
     const onKey = (ev) => {
@@ -1233,6 +2402,30 @@ function T3PPrismToolbox({
         closeModal();
         return;
       }
+      const inDialog = Boolean(dialogRef.current && ev.target && dialogRef.current.contains(ev.target));
+      if (ev.key === "Tab" && dockMode === "modal" && dialogRef.current) {
+        const focusables = [...dialogRef.current.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => el.offsetParent !== null);
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (ev.shiftKey && document.activeElement === first) {
+            ev.preventDefault();
+            last.focus();
+          } else if (!ev.shiftKey && document.activeElement === last) {
+            ev.preventDefault();
+            first.focus();
+          }
+        }
+        return;
+      }
+      if ((ev.key === "ArrowRight" || ev.key === "ArrowLeft") && inDialog && ev.target?.getAttribute?.("role") === "tab") {
+        ev.preventDefault();
+        const curIdx = Math.max(0, visibleTabs.findIndex((t) => t[0] === activeTab));
+        const nextIdx = (curIdx + (ev.key === "ArrowRight" ? 1 : -1) + visibleTabs.length) % visibleTabs.length;
+        setActiveTab(visibleTabs[nextIdx][0]);
+        return;
+      }
+      if (!inDialog) return;
       const tag = (ev.target && ev.target.tagName ? ev.target.tagName : "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select" || (ev.target && ev.target.isContentEditable)) return;
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -1262,13 +2455,13 @@ function T3PPrismToolbox({
   const activeTabDef = visibleTabs.find((t) => t[0] === activeTab) || visibleTabs[0];
   const bodyEl = h(
     "div",
-    { className: "t3p-modal-body" },
+    { className: "t3p-modal-body", role: "tabpanel", id: `t3p-panel-${activeTab}`, "aria-labelledby": `t3p-tab-${activeTab}` },
     activeTab === "context"
-      ? h(T3PContextLabTab, { host, isDock, snap, vialSensitivity, accentTone, resolvedTone, rimMode, carrierPulse, activeCarrier, telemetryMode, toggleTelemetryMode, onRendererMode, restoreDraft, toggleVaultPin, deleteDraft, saveDraftSnapshot, notify, tr })
+      ? h(T3PContextLabTab, { host, isDock, snap, vialSensitivity, accentTone, resolvedTone, rimMode, carrierPulse, activeCarrier, telemetryMode, toggleTelemetryMode, onRendererMode, triggerHandoff, fetchContextXRay, buildThreadCapsule, fetchCheckpoints, deleteCheckpoint, reinjectCheckpoint, fetchCcrStats, searchCcrCache, pruneCcrCache, resolveActiveProjectInfo, fetchProjectMemory, mutateProjectMemory, markProjectMemorySeen, foldHandoffParent, dismissHandoffLineage, getAvailableProviders, restoreDraft, toggleVaultPin, deleteDraft, saveDraftSnapshot, notify, tr, isZh })
       : activeTab === "snippets" && modules.snippets
       ? h(T3PSnippetsTab, { host, snap, customSnippets, saveCustomSnippets, triggerCompact, closeModal, notify, tr, isZh })
       : activeTab === "threads" && modules.threads
-      ? h(T3PThreadsTab, { host, activeProjectId: snap.active?.projectId || null, closeModal, tr })
+      ? h(T3PThreadsTab, { host, activeProjectId: snap.active?.projectId || null, activeEnvironmentId: snap.active?.environmentId || "local", foldedHandoffThreads: snap.foldedHandoffThreads, handoffLinks: snap.handoffLinks, unfoldHandoffThread, closeModal, tr })
       : activeTab === "radar" && modules.radar
       ? h(T3PRadarTab, { host, modules, carrierPulse, rendererMode, notify, tr })
       : activeTab === "settings" && typeof renderSettings === "function"
@@ -1311,30 +2504,39 @@ function T3PPrismToolbox({
               "div",
               { className: "t3p-dock-acts" },
               h("span", { className: "t3p-kbd t3p-head-kbd" }, shortcutLabel),
+              typeof toggleEyeCare === "function"
+                ? h("button", { type: "button", className: "t3p-icon-btn t3p-dock-eye-btn" + (eyeCareEffective ? " is-eye-on" : ""), "data-t3p-dock-eyecare": "1", "aria-pressed": eyeCareEffective ? "true" : "false", "aria-label": tr("护眼模式", "Eye care"), title: eyeCareEffective ? tr("关闭护眼模式", "Disable eye care") : tr("开启护眼模式（不偏黄）", "Enable optical eye care"), onClick: toggleEyeCare }, h(T3PIcon, { h, name: "eyecare", size: 14.5 }))
+                : null,
               h("button", { type: "button", className: "t3p-icon-btn", "data-t3p-dock-toggle": "1", "aria-label": tr("居中弹窗", "Center modal"), title: tr("切换为居中弹窗", "Switch to centered modal"), onClick: toggleDockMode }, h(T3PIcon, { h, name: "center", size: 14.5 })),
               h("button", { type: "button", className: "t3p-icon-btn", "data-t3p-dock-peek": "1", "aria-label": tr("按住透视", "Hold to peek"), title: tr("按住透视预览背后聊天界面", "Hold to peek behind drawer"), onPointerDown: () => setPeeking(true), onPointerUp: () => setPeeking(false), onPointerLeave: () => setPeeking(false), onPointerCancel: () => setPeeking(false) }, h(T3PIcon, { h, name: "eye", size: 14.5 })),
-              h("button", { type: "button", className: "t3p-icon-btn t3p-close-btn", "data-t3p-dock-close": "1", onClick: closeModal, "aria-label": tr("关闭", "Close"), title: tr("关闭 (Esc)", "Close (Esc)") }, h(T3PIcon, { h, name: "close", size: 15 }))
+              h("button", { type: "button", className: "t3p-icon-btn t3p-close-btn", "data-t3p-dock-close": "1", onClick: closeModal, "aria-label": tr("关闭", "Close"), title: tr(`关闭 (Esc · ${shortcutLabel})`, `Close (Esc · ${shortcutLabel})`) }, h(T3PIcon, { h, name: "close", size: 15 }))
             )
           ),
           h(
-            "nav",
-            { className: "t3p-dock-nav", role: "tablist", "aria-label": tr("棱镜导航", "Prism navigation"), "data-t3p-dock-nav": "1" },
-            visibleTabs.map(([key, label, iconName]) =>
-              h(
-                "button",
-                {
-                  key,
-                  type: "button",
-                  role: "tab",
-                  "aria-selected": activeTab === key ? "true" : "false",
-                  "aria-label": label,
-                  title: label,
-                  className: "t3p-dock-nav-btn" + (activeTab === key ? " active" : ""),
-                  "data-t3p-tab": key,
-                  onClick: () => setActiveTab(key),
-                },
-                h(T3PIcon, { h, name: iconName, size: 13 }),
-                h("span", null, label)
+            "div",
+            { className: "t3p-dock-nav-wrap" },
+            h(
+              "nav",
+              { className: "t3p-dock-nav", role: "tablist", "aria-label": tr("棱镜导航", "Prism navigation"), "data-t3p-dock-nav": "1" },
+              visibleTabs.map(([key, label, iconName]) =>
+                h(
+                  "button",
+                  {
+                    key,
+                    id: `t3p-tab-${key}`,
+                    type: "button",
+                    role: "tab",
+                    "aria-controls": `t3p-panel-${key}`,
+                    "aria-selected": activeTab === key ? "true" : "false",
+                    "aria-label": label,
+                    title: label,
+                    className: "t3p-dock-nav-btn" + (activeTab === key ? " active" : ""),
+                    "data-t3p-tab": key,
+                    onClick: () => setActiveTab(key),
+                  },
+                  h(T3PIcon, { h, name: iconName, size: 13 }),
+                  h("span", null, label)
+                )
               )
             )
           ),
@@ -1362,8 +2564,10 @@ function T3PPrismToolbox({
                 "button",
                 {
                   key,
+                  id: `t3p-tab-${key}`,
                   type: "button",
                   role: "tab",
+                  "aria-controls": `t3p-panel-${key}`,
                   "aria-selected": activeTab === key ? "true" : "false",
                   className: "t3p-tab" + (activeTab === key ? " active" : ""),
                   "data-t3p-tab": key,
@@ -1388,6 +2592,7 @@ function T3PPrismToolbox({
   return h(
     "div",
     {
+      ref: dialogRef,
       className: isDock ? "t3p-dock-wrap" : "t3p-backdrop",
       style: isDock ? { top: dockTop + "px" } : undefined,
       "data-t3p-dock-top": isDock ? String(dockTop) : undefined,

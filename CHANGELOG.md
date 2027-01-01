@@ -1,5 +1,196 @@
 # Changelog
 
+## v0.22.0 (2027-01-01)
+
+- **Zero-Occlusion Multi-Viewport Layout Fixes (`enhance.js`, `prism.css`, `vial.js`)**:
+  - Added shared `t3pGetConversationBounds()` anchored strictly to `[data-workspace-area="conversation"]`, active Dock, Popover, Modal, Composer, Guard Banner, and Topbar rects.
+  - Gallery Plaque `.t3p-plaque` auto-flips to top-left (compact `"透视"` / `"Peek"` on narrow panes) whenever bottom-left collides with the composer, and hides cleanly behind Modals/narrow Docks.
+  - Annotation Basket `.t3p-basket` anchors to conversation `effRight`, lifts above Composer/Guard Banner when narrow, and hides cleanly behind Modals/Popovers/narrow Docks.
+  - Turn Bar `.t3p-turnbar` tracks live `effRight` immediately on resize/split-pane changes and hides cleanly when overlapping Popovers/Modals.
+  - Draft Budget Pill `.t3p-draft-pill` insets inside composer top-right when a Guard Banner sits directly above.
+  - Dual-banner CSS keeps the outer dock flush (`-17px`) when a native banner follows Prism's Guard Banner while keeping `6px` clearance above the following banner.
+  - Raised `.t3p-backdrop` to `z-index: var(--t3p-z-modal, 9996)` (strictly above Dock `9994`) and bucketed `T3PHomeStudio` `cardHeight` by width/span with `Math.min(estH, 540)` so short mobile (`390×660`) auto-compacts with zero internal clipping.
+- **Next-Gen Reading Experience (`enhance.js`, `web.js`, `settings.js`, `prism.css`)**:
+  - Added toggleable **Code Block Line Numbers** (`codeLineNumbers`, default `true`) for `>= 6`-line code blocks (stripped on copy) and **Wide-Table Scroll Shadows** (`data-t3p-table-scroll`, passive scroll listener).
+  - Added floating **Reply Heading Outline** (`t3pCreateReplyOutline`, `>= 3` `h1–h3` headings, smooth jump, zero `innerHTML`).
+  - Added **`CSS.highlights` In-Page Find** (`t3pCreateInPageFind`, `Alt+Shift+F`, command `t3-prism.find`, Settings/Outline trigger, optional `仅代码` filter, 300-match cap, zero DOM mutation).
+- **Architecture, R13c P2 & Cleanup Hardening (`web.js`, `scripts/safe_install.py`, `scripts/build_release.py`, `.github/workflows/{ci,release}.yml`, `tests/test_prism_ui.py`)**:
+  - Fixed R13c P2 in `web.js` (`isModulesStillSafe()` now tracks `modulesExternalEnableSeq` + key-order-independent `stableModsSig` / `storedModsSig` instead of object reference identity, supporting cloning storage providers).
+  - Hardened `t3pFirstVis()` / `isVisComposer()` / `t3pFindVisibleConv()` to skip hidden/side-chat containers, unwrapped `composer-shell` to inner `composer-main-surface` for draft pill inset, synced code gutter typography metrics live with reading scales, clamped Outline/Basket panels under dual-banner + Find layouts, and canceled pending debounced Find searches on close.
+  - Added `"0.21.1"` to `KNOWN_PRIOR_PRISM_VERSIONS`, deduplicated byte-identical rolling backups against `baselineSha256`, pruned duplicate rolling backups + stale manifest entries, and removed empty stage dir after swap.
+  - Fixed R3 code-fold side-effect in `enhance.js` (`unwrapCodeBody(..., clearFold = false)` preserves active fold state and `"展开"`/`"Expand"` button sync when toggling `codeLineNumbers` off, while `dispose()` passes `clearFold = true`).
+  - Upgraded Home Studio heatmap to strict 1:1 square tiles (`aspect-ratio: 1 / 1`), tightened card width (`544px` max), aligned column 1 to Monday (no dangling left-edge cell), and switched default span to 26 weeks (`"182"` / `"半年"`).
+  - Verified `server.mjs` fallback version inside `build_release.py`, pruned older `dist/t3code-prism-v*.zip` archives, aligned CI/Release guards (`effort.js` 0-CJK, quota independence, Outline/Find VM smoke check), and narrowed default `--screenshots` output to the 8 core shots (`--all-screenshots` keeps full 26).
+
+## v0.21.1 (2027-01-01)
+
+- **Composer Surface Finishes, Warm Single-Tone Corner Rim & Cover Intensity (`enhance.js`, `shader.js`, `prism.css`, `settings.js`, `web.js`)**:
+  - Added decoupled `composerSurface` (`solid` / `corner-tint` / `frosted` / `image`) with local-only non-exported `composerBgData` + `composerBgScrim` (`55%–92%`), preserving solid readability by default and keeping `[data-side-chat-pane]` untouched.
+  - Added single-tone `warm-corner` optical rim (amber by default, tone-matched on explicit carriers), wired `氛围浓度` (`soft / standard / vivid`) across all 4 studio covers (`porcelain` / `ceramic` / `obsidian` / `mica`), and renamed native backdrop to eliminate the `"Obsidian"` collision.
+- **7-Row Weekly Calendar Heatmap & Per-Project Scope (`server.mjs`, `lib/prism-storage.mjs`, `vial.js`, `prism.css`)**:
+  - Upgraded `readHomeStudioStats` to emit `days182` (182 days) alongside backward-compatible `days` (trailing 90 days), bounded LRU cache `Map`, and optional parameterized `projectId` / `projectKey` scoping (guarded via `PRAGMA table_info` for minimal fixtures) plus per-project `readCcrHomeSummaryReadOnly` (uses `immutable=1` when no live WAL/SHM exists; falls back to `readOnly + PRAGMA query_only=ON` when live WAL/SHM is active).
+  - Resolved canonical `base#hash8` project keys from `workspaceRoot` / `projection_projects` on both `home-studio-stats` and `ccr-prune`, refusing global fallback whenever project-scoped prune lacks a resolvable key.
+  - Switched Home Studio grid to a Monday–Sunday **7-row calendar heatmap** (`90 天` / `半年`), added `少 ■■■■■ 多` legend, `全部` / `当前` project filter pills, keyboard focus + click-to-pin day readout, 2 new classic metaphors (`《史记》` / `《深入理解计算机系统》`), and plain-Chinese wording (`缓存省 X%` / `本地缓存节省` / consistent `30 天` & `Token` labels).
+- **4 Real-Host Positioning & Collision Fixes (`vial.js`, `enhance.js`, `shader.js`)**:
+  - Measured the real ceiling above the composer (including `[data-slot="composer-shell"]` and up to 3 preceding pill/starter-prompt rows) and observed `anchorRef.current.offsetHeight` dynamically instead of a hardcoded `372px`.
+  - Observed `[data-workspace-area="conversation"]` alongside the composer via `ResizeObserver` so collapsing/expanding sidebars immediately re-centers Home Studio.
+  - Added generic geometric empty-card coexistence detection (zero plugin ID coupling) and aligned the bottom-left Gallery Plaque `.t3p-plaque` to the conversation pane's left edge so it never covers T3's `设置` button.
+- **Real-Host Reasoning Translator Fix & Greeting Name (`enhance.js`, `vial.js`, `settings.js`, `web.js`)**:
+  - Fixed `t3pCreateThoughtTranslator` to target `[data-timeline-row-kind="reasoning"]` and `[data-turn-item-type="reasoning"]` (in addition to `thinking`), deduplicated nested nodes, and stripped interactive header buttons/summaries from translation text & ZH-only hiding.
+  - Added 6-band Chinese greetings and optional sanitized `homeGreetingName` (`<= 24` chars).
+- **Astra R7 P2 Zero-Out (`web.js`)**:
+  - Guarded `thoughtTransInFlight` **before** `storage.set`, verified echo against live `storage.get` and `rejectedThoughtAuth`, and ensured queued auth clears execute unconditionally even across `dispose()` or subsequent failed writes.
+- **Upgraded Reading Experience Polish (`prism.css`, `enhance.js`, `web.js`, `settings.js`)**:
+  - Extended `readingPolish` with CJK+Latin reading rhythm (`line-height: 1.72`, `text-autospace: normal`, paragraph/list spacing), `h1–h4` hierarchy with `h2` hairline, `tabular-nums` tables with tinted headers and gentle row hover, refined link underlines, calm `<hr>`, and accent `::selection`.
+  - Added optional `readingScale` (`standard` / `comfort 15px` / `large 16px`, keeping `pre`/`code` crisp) and `readingMeasure` (`wide` / `focused 72ch` on prose elements only so wide code blocks and tables break out cleanly), scoped away from `[data-side-chat-pane]` and wired into import/export/reset/storage subscriptions.
+
+## v0.21.0 (2027-01-01)
+
+- **Golden-Centered Home Studio Empty-Chat Dashboard (`server.mjs`, `lib/prism-storage.mjs`, `vial.js`, `web.js`, `prism.css`)**:
+  - Added read-only, zero-PII `home-studio-stats` worker RPC (`orchestration_v2_projection_provider_turns` prioritizing completed `turnTokenUsage` with `tokenUsage` fallback, `activeDays`, `threads`, and completed `runs`) paired with an `immutable=1`-capable strictly read-only CCR aggregate (`readCcrHomeSummaryReadOnly` — zero writes, zero WAL/SHM creation) — **100% independent from any quota panel**.
+  - Added `T3PHomeStudio` mounted via `AppMount` (`position: fixed`, golden-centered between header and composer with viewport clamping, local-only env guard, and reset-on-switch expansion state), featuring an external left-aligned greeting, top-right prism-glinted card, **`概览` | `压缩中枢`** tabs, 3×2 KPI grid, 90-day activity heatmap (`全部 / 30天 / 7天` + hover readout), clickable classical-novel volume metaphors (`《三国演义》` / `《红楼梦》` / `《西游记》` / `《水浒传》`), honest `dbStatus` & truncation notices, and auto-coexistence compact strip.
+- **5 Clean-Room Productivity & Craft Enhancements (`enhance.js`, `server.mjs`, `web.js`, `settings.js`, `prism.css`)**:
+  - **Annotation Basket**: 4th selection-bar action (`批注` / `Note`) collects up to 12 excerpts with inline comments and inserts structured Markdown into the composer in one click.
+  - **Clean Steps & Single-Tilde Guard**: `quietSteps` softens tool-group frames (`[data-timeline-row-kind="work*"]`) into clean left rails; `tildeGuard` restores falsely struck `~45%` / `~5..~6` numeric ranges without touching real `~~strikethrough~~`.
+  - **Global Radii, Code Fonts/Ligatures & User Bubble Styles**: `uiRadius` (`compact / standard / soft`), `codeFont` (`default / cascadia / jetbrains / fira`), `codeLigatures`, and `userBubbleStyle` (`native / soft / prism`).
+  - **Windows Middle-Button Cruise Autoscroll (`middleScroll`, default off)**: smooth deadzone-damped scrolling with immediate `Esc`/click/blur `0fps` stop.
+  - **Opt-In English Reasoning Translator (`thoughtTranslate`, default off)**: translates English thinking blocks into ZH/bilingual (`textContent`-only DOM, secret-redacted before egress, strict HTTPS/DNS/IP SSRF guard, `redirect: "error"`, 15s timeout, 200-entry LRU cache, local-only non-exported API key).
+- **Optical Backdrops, A+B Composer Rims, Hold-to-Peek Plaque, Quiet Diff & Crystal Effort Slider (`enhance.js`, `shader.js`, `effort.js`, `prism.css`, `settings.js`)**:
+  - Added 4 optical studio backdrops (`porcelain`, `ceramic`, `obsidian`, `mica`) with a 4-tile **Theme Cover Gallery**, `prism-corner` / `horizon-aura` (wired to `active.awaiting`) / `prism-aura` rims with strict `0fps` reduced-motion sleep, bottom-left Gallery Plaque (`data-t3p-admire="1"`, cleaned before `disposed=true`), Shadow DOM `@pierre/diffs` Quiet Diff overrides, pure-English `starlight / crystal / auto` effort slider, and `Alt+ArrowUp` / `Alt+ArrowDown` turn jumping (guarded against editable inputs & ARIA controls).
+- **Security & Installer Continuity**: Fixed error-code sanitization in `project-memory` / `project-memory-mutate`, added `homeStudioStatsVersion` live invalidation, and added `"0.20.0"` to `KNOWN_PRIOR_PRISM_VERSIONS` in `scripts/safe_install.py`.
+
+## v0.20.0 (2027-01-01)
+
+- **Single-Source Architecture Consolidation (`context-engine.mjs`, `lib/prism-storage.mjs`, `scripts/sync_context_engine.py`, `physics.js`, `server.mjs`, `mcp/prism-context-mcp.mjs`)**:
+  - Extracted canonical SQLite CCR/FTS5 & project-memory storage into zero-dependency `lib/prism-storage.mjs` (`CCR_SCHEMA_VERSION=3`), directly imported by `mcp/prism-context-mcp.mjs` (shrunk `1408 -> 596` lines) and auto-synced inline into single-file `server.mjs` (`PRISM_STORAGE_BEGIN/END`).
+  - Exported canonical redaction lexer from `context-engine.mjs` (`PRISM_REDACT_EXPORT_BEGIN/END`) into `physics.js` (IIFE-isolated, eliminating 31.8 KB duplicated code). Upgraded `sync_context_engine.py` to atomic temp+replace writes, raw-byte EOL preservation, and unique marker validation across all 3 sync targets.
+- **Compression Integrity, Security & SQLite Transactions (`context-engine.mjs`, `lib/prism-storage.mjs`, `server.mjs`, `mcp/prism-context-mcp.mjs`)**:
+  - Fixed `SQLITE_WORKER_SOURCE` single-backslash regex corruption via `RegExp.source` injection + structured `exitCode` checks + head/tail probe.
+  - Added recursive structured JSON secret-object masking (`{"token":{"value":"..."}}`), PowerShell single-dash auth flag redaction (`-Token`, `-Password`, `-Secret`, `-ApiKey`), and bounded double-JSON array scanning.
+  - Protected error lines/stack frames/non-zero exit codes BEFORE `clusterRepeatedLogLines`, stripped Base64 even below `maxChars`, classified `git diff` before HTML stripping, capped JSON node/depth with valid JSON excerpts / `[JSON_EXCERPT]`, fixed non-greedy MCP prefix stripping (`mcp__serena__replace_symbol_body`) + full semantic `dedupeToolCalls` signatures (line ranges, SQL, POSIX case sensitivity, relative `.`/`..` normalization, ignored failed writes), excluded `proposed_plan`/`user_input_request`/questions from confirmed decisions (newest-first), packed complete CCR `refId`s with `(+N more)` at 1600 chars, and ran `balanceInlineMarkdown` unconditionally.
+  - Wrapped CCR insert/SHA256 dedup (checked before crushing)/FTS5/dynamic fair LRU (`34+` projects)/prune/memory-ref scrubbing inside single `BEGIN IMMEDIATE` transactions; kept full `raw_text` if FTS insert fails; added bounded gunzip substring fallback (120 rows) past byte 512 and `corrupt`/`degraded` status; enforced strict `mode==="all"` + integer `maxAgeDays>=1` validation and `project_key` filtering on refId read/delete; added `fact_sources_json` branch provenance, `nlink>1` hardlink rejection, Windows `aclStatus`, batch connection reuse, and `readOnly:true` capsule preview.
+  - Upgraded MCP `prism_run` with quote-stripped PowerShell detection, explicit Windows `sh` check, UTF-8 PowerShell prefix, process-tree kill on timeout, `commandSucceeded`, and `resolveCanonicalProjectKey`.
+- **Client State Reliability, GPU/CPU Efficiency & UI/A11y (`physics.js`, `web.js`, `vial.js`, `toolbox.js`, `settings.js`, `effort.js`, `shader.js`, `enhance.js`, `prism.css`)**:
+  - Unified 72% cache-break handoff guard via `t3pShouldAutoCompact` with raw unrounded `pct`, fixed 4-arg `getHandoffChildGuardParams`, preserved `threadMeta.branch` for cross-branch collapse, added same-turn single-flight distill lock, refused remote auto `/compact`, split global vs project-filtered CCR stats cache + 30s TTL, added per-key `pmemReqSeqByKey` retry + shared `seenMemoryByKey` receipt, synchronous `restoreDraft` pre-backup, honest `safeSet` failure reporting, `toolboxWide` reset without wiping `handoffLinks`, and channel-scoped `subscribe`.
+  - Fixed `lastCacheSample` reload double-counting, rejected unconfirmed `95K->0` drops, guaranteed `>=85%` stays `crit` (0–180s `cacheBreakAt` check), redacted before truncating in memory briefs, split Dock ledger CCR vs thread-freed pills, localized `"次"` / CCR stats / `effort.js` ARIA labels, narrowed `vial.js` Enter/IME shortcuts, unified `<=460px` breakpoint, added dynamic `prefers-reduced-motion` listeners, dialog focus trap/restoration + Tab arrow keys + `tabpanel` ARIA, and fixed `settings.js` reset map (`capsuleBudgetPreset`, `cacheBreakOpportunistic`), import failure honesty, MCP placeholder hints, and idle-sleeping previews (`1.8s` + `IntersectionObserver`).
+  - Fixed 6 reversed GLSL `smoothstep` calls, 3 `pow(x,2.0)` calls, shader compile cleanup, code-fold detached-node cleanup + live copy text, active-turn incremental streaming speed measurement, `.t3p-bar` theme variables, scoped global CSS overrides, `10.5px` ledger labels (2-col `<460px`), and `--t3p-z-*` variables.
+- **Hardened Installer, 95% Slim Reproducible Releases & Test Safety (`scripts/safe_install.py`, `scripts/build_release.py`, `.github/workflows/`, `tests/`, `README*.md`)**:
+  - Fixed **P0** POSIX `os.kill(12516, SIGTERM)` risk in `tests/test_safe_install.py` and `2027-01-03` hardcoded timestamp in `tests/test_prism_ui.py`.
+  - Migrated default backups to per-install hashed `~/.t3/userdata/t3-prism-backups/<hash>/` with permanent `server-baseline-original.asar.bak` + `manifest.json`, added `--restore` / `--uninstall`, final pre-shutdown idle check + Windows `StartEpoch` guard, POSIX mode/owner preservation, macOS signature note, PowerShell timeouts/UTF-8, structured job status JSON, and 4-state `doctor`.
+  - Switched `build_release.py` to runtime-only deterministic whitelist (excludes `screenshots/` & `tests/`, `< 550 KiB`, ~95% slimmer, reproducible SHA-256) with dual-OS Release gate and refreshed bilingual READMEs.
+- **Polish & Packaging Hardening (`mcp/prism-context-mcp.mjs`, `lib/prism-storage.mjs`, `server.mjs`, `web.js`, `toolbox.js`, `scripts/safe_install.py`, `.github/workflows/`, `README*.md`)**:
+  - Added cross-platform `--self-test` / `--version` / `--help` to `mcp/prism-context-mcp.mjs` (`selfTestCmd` included in `buildMcpConfigSnippet`).
+  - Added transactional `mutateProjectMemoryTx` (`clear` / `remove_item`) + `project-memory-mutate` RPC + inline 2-click `清空`/`确认` and per-item remove controls in Prism Dock's Project Memory card.
+  - Added `safe_install.py --status`, `LOADED_OLDER_THAN_ASAR` drift detection & hot-ZIP hint, and staged-ASAR cleanup on idle-wait timeout/DB abort.
+  - Added unzipped-package runtime smoke tests (`node --check` 12/12, web bundle syntax, `t3pCreateStreamMeter`, nested double-serialized secret redaction, and MCP `--self-test`) to CI & Release workflows, plus 2× preview screenshots in `README.en.md`.
+
+## v0.19.0 (2027-01-01)
+
+- **Specialized Multi-Format SmartCrusher (`context-engine.mjs`)**:
+  - Added recursive nested JSON array/string crushing, `git diff` lockfile/minified collapsing with context-line folding, test-runner passing-line folding, repeated log/compiler/mod error template clustering (`[×N similar occurrences]`), HTML/DOM `<style>`/`<script>`/`<svg>`/attribute stripping, and base64 `data:image/*` URI removal.
+- **Real 0-Token Mid-Turn Decision Mining & Water-Filling Budgets (`context-engine.mjs`)**:
+  - Mined middle-turn messages, `proposed_plan`, and `user_input_request` items for decision/correction/rejection cues (up to 2 by default, up to 6 when `smartDistill` is enabled) into Section 1 (`核心决策 / Key decisions`) and returned `decisions` metadata.
+  - Replaced rigid static capsule weights with water-filling budget redistribution so sparse sections donate unused chars to crowded sections while guaranteeing all 6 sections, protected tail turns, CCR refs, and recovery pointers remain intact even at `1600` chars.
+- **MCP-Prefixed Read Dedup, Stale-Read Detection & Base64 X-Ray Accuracy (`context-engine.mjs`, `server.mjs`)**:
+  - Stripped MCP server prefixes (`mcp_<srv>_`, `<srv>.`, `<srv>:`) during dedup so `t3-code.preview_snapshot`, `serena.initial_instructions`, `token_saver.ts_outline`, `orchestrator_capabilities`, and `sqlite_readonly.*` deduplicate cleanly; tracked file writes and pruned stale pre-edit reads (`staleReads` / `staleReadFiles`).
+  - Added zero-SCAN `CONTEXT_QUERIES.base64Noise` subtraction inside `SQLITE_WORKER_SOURCE` so embedded screenshots never inflate estimated `%` context usage.
+- **Priority CCR Harvesting, Gzip Storage & Per-Project Quota (`server.mjs`, `mcp/prism-context-mcp.mjs`)**:
+  - Upgraded CCR harvest ranking to top `10` (error > size > recency, `512 KB` budget, including `file_change >= 2KB`), added transparent `raw_gz` gzip storage (only when FTS5 is active so `LIKE` fallback stays lossless), and raised LRU cap to `500` with a `15`-blob per-project floor.
+- **Cache-Break Timing, Adaptive Capsule Budget & Windows PowerShell MCP (`physics.js`, `web.js`, `settings.js`, `mcp/prism-context-mcp.mjs`)**:
+  - Added `capsuleBudgetPreset` (`auto`/`compact`/`standard`/`rich`) and opt-in `cacheBreakOpportunistic` timing (`>= 72%` right after a cache break), plus stale-read and cache-break advice in X-Ray.
+  - Added `resolveRunShell` (`shell: "auto" | "powershell" | "cmd" | "sh"`) to `prism_run` for seamless Windows PowerShell execution and a copy-ready 4-line `AGENTS.md / CLAUDE.md` rule snippet (`规则` button in Settings).
+- **Branch-Aware Project Memory, Empty-Thread Handoff Dot, Savings Ledger & Stray-Dot Fix (`server.mjs`, `web.js`, `toolbox.js`, `vial.js`, `prism.css`)**:
+  - Added `branch` persistence to `project_memory` with stale (`>72h`) and branch-mismatch pills (avoiding auto-expand on stale/mismatched memory).
+  - Added proactive empty-thread cross-Agent memory check and a subtle header indicator dot (`[data-t3p-handoff-dot="1"]`).
+  - Surfaced cumulative CCR + compaction savings in the Prism Dock Context Engine header and Big Card Offline Ledger, and preserved the toolbar stray-dot geometric separator fix (`::before` dot & `.t3p-bar-dim` flex spacing).
+  - Added `"0.18.1"` to `KNOWN_PRIOR_PRISM_VERSIONS`.
+
+## v0.18.1 (2026-12-31)
+
+- **Continuous Handoff Child Cooldown (`physics.js`, `web.js`)**:
+  - Added `t3pIsHandoffChildCoolingDown` and switched `prismCreatedThreadIds` from a permanent `Set` to a timestamped `Map` (capped at 64 entries) so `· 续` child threads re-enable auto-handoff once matured (default `>= 120s` and `>= 2` rounds), enabling seamless `续 → 续2 → 续3` continuation while preserving strict backward compatibility when cooldown arguments are omitted.
+- **Boundary-Clean Memory Capsules & Resolved-Error Pruning (`context-engine.mjs`, `server.mjs`)**:
+  - Added `clipAtBoundary`, `balanceInlineMarkdown`, and `formatCompactFileList` to prevent mid-path/mid-word clipping, unclosed inline backticks/bold markers, and bloated repeated directory prefixes in Section 2.
+  - Enhanced `stripShellWrapper` and worker-side CCR title cleaning to strip leading PowerShell variable-assignment boilerplate (`$root = '...'; `).
+  - Tracked latest exit status per normalized command key chronologically so previously failed commands that subsequently succeeded (`exit 0`) are automatically pruned from `deadEnds`.
+- **Tool-Turn TTFT Telemetry & Fresh Updates (`server.mjs`, `physics.js`)**:
+  - Extended zero-SCAN `TELEMETRY_QUERIES.turnItems` and `buildTelemetryPayload` with `first_model_at` so turns with tool calls still report accurate TTFT (first model response, never post-tool text start).
+  - Updated `hydrateFromTelemetry` to refresh `ttftSec` on newer completed turns rather than locking onto turn 1.
+- **Strategy Hint Footer, Cumulative Ledger Label & Cleanup (`vial.js`, `prism.css`, `scripts/safe_install.py`)**:
+  - Removed dead unused `runHandoff`, `popCheckpoints`, and `latestPopCp` variables in `vial.js`.
+  - Rendered the slim single-line engine strategy hint (`[data-t3p-engine-hint="1"]`) directly above `.t3p-pop-actions` while keeping the primary button strictly `"压缩"` / `"Compact"`.
+  - Clarified offline ledger cell 1 as `累计省缓` / `Total Saved` with explanatory tooltips on all 4 cells.
+  - Added `"0.18.0"` to `KNOWN_PRIOR_PRISM_VERSIONS`.
+
+## v0.18.0 (2026-12-31)
+
+- **Post-Handoff Lineage & Reversible Fold/Archive (`web.js`, `toolbox.js`, `prism.css`)**:
+  - Upgraded the toast notification system with hover-pause timer preservation and up to 2 inline action buttons (`原帖` / `收旧`) after lossless handoff.
+  - Added persisted `handoffLinks` (max 30) and `foldedHandoffThreads` (max 60), calling `host.agent.archive` dynamically when available and otherwise folding cleanly into `Threads → 已接力 N` with 1-click `还原`.
+  - Added a persistent 1-line lineage bar (`接力自「…」`) inside Prism Dock Overview for handed-off child threads.
+- **Enhanced CCR/FTS5 Panel (`server.mjs`, `web.js`, `toolbox.js`, `prism.css`)**:
+  - Extended `retrieveCcrBlob` and `readCcrStats` with `projectKey`, `lastAccessedAt`, distinct `projects`, `filteredBlobs`, `filteredSavedTokens`, and 8-entry `recentRefs`.
+  - Added exported `pruneCcrBlobs` and `ccr-prune` RPC supporting stale age pruning and single `ref_id` deletion while scrubbing dangling refs from `project_memory.ref_ids_json`.
+  - Upgraded Prism Dock CCR section with default recent list, project filter dropdown, `清旧` action, inline paginated `原文 / 收起` raw preview (`更多` next chunk), `复制`, and single-entry `×` deletion.
+- **Cross-Agent Project Memory Handoff Banner (`physics.js`, `server.mjs`, `web.js`, `toolbox.js`, `prism.css`)**:
+  - Added `t3pFormatProjectMemoryBrief` (secret-redacted), `workspace_root` fallback inside `readProjectMemory`, and `project-memory` RPC (safe empty response when no project key/root is given).
+  - Rendered a compact project memory banner at the top of Prism Dock Overview that auto-expands on engine/model switches (`Antigravity ↔ Codex ↔ Claude ↔ DSH`) with 1-click `注入` (backs up active draft first), `展开 / 收起`, `复制`, and dismiss.
+- **Cross-Platform Installer, CI Matrix & Docs (`scripts/safe_install.py`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `README.md`, `README.en.md`)**:
+  - Added `"0.17.0"` to `KNOWN_PRIOR_PRISM_VERSIONS`, macOS `.app` / Linux default path helpers, and `.app` bundle validation in `validate_install_targets`.
+  - Upgraded `ci.yml` to `ubuntu-latest` + `windows-latest` matrix checking `mcp/prism-context-mcp.mjs`, `test_prism_ui.py`, `VERSION == plugin.json`, unit tests, and built ZIP CRC/SHA-256 integrity; synced `release.yml` and added cross-platform install guides.
+
+## v0.17.0 (2026-12-31)
+
+- **Centered Thin-Base Crystal Cup & Decluttered Auto-Compact Footer (`shader.js`, `vial.js`, `prism.css`, `web.js`)**:
+  - Centered the crystal tumbler strictly on the `1.0M` / `tok/s` vertical axis (`CX=48.0, R_OUT=21.8, FLOOR_OUT=206.0, FLOOR_IN=200.5` inside exact `132×302px` slot; Big Card stays `476px` wide and Settings preview stays `60×138 / 72×165`).
+  - Removed the redundant bottom handoff hint bar, `接力`, and `回灌` buttons from the Big Card footer, keeping only the `● 自动 · 85%` toggle pill + single smart `压缩` fallback button (plus `恢复` when an unsent draft exists).
+- **SmartCrusher, RTK-Style Noise Folding, Locked Entities & Code Outliner (`context-engine.mjs`, `server.mjs`, `physics.js`)**:
+  - Added `extractLockedEntities`, `smartCrushText` (JSON array middle folding + passing-line folding while locking 100% of errors, exit codes, paths:lines, numbers/rates & constraints), and `outlineSourceCode` (zero-dep JS/TS/Py/CSS/Md/Paradox line-numbered skeleton).
+  - Updated `resolveEngineCompactionStrategy` / `t3pResolveCompactionStrategy` so `compactionCount >= 2` automatically routes to lossless `0%` handoff on decay.
+  - Added lazy `node:sqlite` WAL + FTS5 (with `LIKE` fallback) CCR store (`ccr-memory.sqlite`) and cross-Agent `project_memory` table inside `server.mjs` with `pre-distill` (70% silent Level-1), `ccr-stats`, `ccr-search`, and `mcp-config-snippet` RPC handlers.
+  - Added optional `smartDistill` toggle (default OFF) in Settings and inline CCR cache search in Prism Dock Overview.
+- **Zero-Dependency Optional MCP Companion (`mcp/prism-context-mcp.mjs`, `scripts/build_release.py`)**:
+  - Bundled cross-platform MIT stdio MCP server (Content-Length & newline JSON-RPC) with `--profile=minimal` (`prism_run`, `prism_retrieve`, `prism_memory`) and `--profile=full` (adds `prism_outline`).
+- **Real-World Host Compaction & Installer Fixes**:
+  - Fixed `newThread` `runtimeMode` compatibility with real T3 `agentSend`, preferred canonical `matchedThread.model` slug, enabled manual `/compact` on `host-precompute` engines while keeping auto mode silent, and added 4s post-turn late usage settlement catch.
+  - Added `"0.16.0"` to `KNOWN_PRIOR_PRISM_VERSIONS` in `scripts/safe_install.py` and hardened exiting-process `Path=None` retries.
+
+## v0.16.0 (2026-12-31)
+
+- **Prism Context Engine (`context-engine.mjs`, standalone MIT zero-dependency module)**:
+  - Portable pure-ESM engine usable outside T3 Prism (`redactSecrets`, `estimateTokensFromText`, `estimateTokensFromBytes`, `pruneCommandOutput`, `dedupeToolCalls`, `buildContextXRay`, `buildMemoryCapsule`, `resolveEngineCompactionStrategy`, `nextHandoffTitle`).
+  - Added `scripts/sync_context_engine.py` (`--write` / `--check`) to embed `context-engine.mjs` verbatim inside single-file `server.mjs` (compatible with `t3x-server` hashed ESM loader) with CI enforcement.
+- **0-Token 6-Section Memory Capsule & Cross-Model Lossless Handoff (`server.mjs`, `web.js`, `toolbox.js`, `vial.js`)**:
+  - Builds a deterministic, secret-redacted 6-section handoff capsule from read-only indexed SQLite queries (`CONTEXT_QUERIES`, zero `SCAN`!) and live workspace Git truth (`branch`, `status`, `diff --stat`, recent commits), capped within budget and ending with exact `t3_thread_read` back-pointers.
+  - On engines without native `/compact` (**Antigravity**, **DSH-ACP / `acpRegistry`**, or unsupported engines), reaching threshold at turn-end automatically creates a checkpoint, spawns a fresh `0%` thread (`原标题 · 续`) via `host.agent.useSend({ target: { newThread } })`, injects the capsule, and opens it (`host.agent.open`) with loop-prevention guards.
+  - Added cross-model target selector in Prism Dock (`概览` tab, still 5 tabs total) to hand off directly into any enabled provider/model.
+- **5-Category Context X-Ray & Estimated Watermark Fallback (`server.mjs`, `physics.js`, `toolbox.js`, `vial.js`)**:
+  - Displays `user / assistant / commands / tools / reasoning` token breakdown and top 3 largest consumers inside Prism Dock.
+  - For providers that omit `contextUsage` (e.g., `dsh-acp`), falls back cleanly to conservative byte-derived estimated token usage labeled `~XX%`.
+- **Sandboxed `PreCompact` Checkpoints & 1-Click `回灌` (`server.mjs`, `web.js`, `vial.js`, `toolbox.js`)**:
+  - Archives up to 5 SHA-256-slugged JSON checkpoints per thread strictly inside `t3x.dataDir/checkpoints` (atomic `0o600` write, zero user repo or Downloads writes).
+  - Supports 1-click `回灌` (backing up any active draft to Draft Vault before inserting the capsule) and `删除`.
+- **3-Track Per-Engine Auto-Routing (`physics.js`, `web.js`, `settings.js`)**:
+  - **Claude / OpenCode / Pi**: cooperates with T3's native 65% background precompute compaction (saves silent `PreCompact` snapshot only, never competes with `/compact`).
+  - **Codex**: runs native `/compact` with non-blocking `PreCompact` snapshot; suggests lossless handoff after ≥2 compactions and auto-falls back to handoff on `ProviderCompactionUnsupportedError`.
+  - **Antigravity / DSH-ACP / unsupported**: full-auto lossless handoff to a fresh `0%` thread.
+- **Windows Job-Object Escape (`scripts/safe_install.py`)**:
+  - Prefers WMI `Win32_Process.Create` (`ShowWindow = 0`) using a fixed PowerShell script and environment-variable data channel (`T3P_WMI_CMDLINE`, `T3P_WMI_CWD` — immune to Unicode quotes / `$` / spaces) so detached offline installer workers run under `WmiPrvSE` outside T3's Windows Job Object, with automatic fallback to `CREATE_BREAKAWAY_FROM_JOB` / `base_flags`.
+- **Pure-White Default, Independent Eye-Care & Visual Polish (`web.js`, `settings.js`, `enhance.js`, `vial.js`, `shader.js`, `toolbox.js`, `prism.css`)**:
+  - Replaced the warm-yellow `paper` default with pure neutral **`native`** (eliminating yellow color-temperature clash); legacy `"paper"` migrates cleanly to `"native"`.
+  - Added **independent optical Eye-Care overlay** (toggleable on ANY backdrop, zero `sepia()` filter, code syntax & brand colors untouched) with 3 non-yellow tints (**`青雾` Sage `#eff4f0/#131715`**, **`柔灰` Mist `#f2f4f7/#15171c`**, **`轻象牙` Ivory `#f9f8f5/#171614`**), `字面柔对比`, `夜间自动护眼 (21:00–07:00)`, optional `精排版阅读增强`, `Alt+Shift+Z` focus mode, and 1-click Dock header eye-care button.
+  - Enlarged the Big Card flat-bottom crystal tumbler (`116×226px`, `CX=57.5, R_OUT=20.5`, crisp `10.2px` tick labels) and boosted the `16×22px` mini crystal cup rim, base slab, and low-watermark meniscus (`5%–12%` stays crisp and vivid).
+  - Simplified the Big Card `命中率` KPI cell to **a single clean value** (removed confusing dual `实 XX%` / `均 XX%` sub-text); clicking toggles `均值 ↔ 实时` globally, with subtle emerald (`>=85%`) / amber (`<30%`) semantic cues and `tabular-nums`.
+  - Center-aligned KPI cells, buttons, pill tabs, backdrop tiles, swatches, and the new 4-column **Offline Efficiency Ledger** inside the Big Card.
+  - Added **Quota Scope (`仅当前` default / `全部` / `隐藏`)** so unrelated Agent tabs are no longer auto-dumped into the Big Card, plus **dynamic provider `accentColor` adaptation** for newly added Agent tools.
+  - Upgraded Turn Nav Bar with a floating hover/focus micro-capsule directory (`跳顶` / `跳底`) and added a 1-line **X-Ray Slimming Advisor** beneath the 5-category bar.
+- **Security & Reliability Hardening (`context-engine.mjs`, `server.mjs`, `web.js`, `toolbox.js`, `physics.js`)**:
+  - Removed unsent draft snippets from fallback capsules and aborted auto-handoff on capsule RPC failure.
+  - Strengthened `redactSecrets` for quoted JSON/JS credentials, PEM blocks, Basic auth, and plain `token=` / `password=` / `api_key=` before slicing.
+  - Added per-thread request sequence & `disposed` checks across async handoff and `reinjectCheckpoint` (aborting on backup failure or thread switch).
+  - Prevented runtime-mode privilege escalation during handoff (`t3pPickSafeHandoffRuntimeMode`, never defaulting missing mode to `full-access`).
+  - Centralized anti-loop guards inside `triggerHandoff`, enforced `host-precompute` snapshots for manual Pi/Claude/OpenCode triggers, added symlink/reparse-point rejection + `flag: "wx"` temp writes and honest save/delete error reporting for checkpoints, recursive `slimPayload` + batch caps, `git --no-optional-locks` with honest failure status, `payload_json`-aware `dedupeToolCalls`, per-section capsule budgeting (preserving all 6 sections + tail at 1600 chars), true UTF-8 byte/char `xrayAgg` calculation, reactive `availableProviders` with preview request sequencing, and post-turn estimated auto-compact re-evaluation.
+
 ## v0.15.0 (2026-12-31)
 
 - **Scheme-A Original Optical Vessel & Horizon Ridge (`shader.js`, `vial.js`, `prism.css`)**:
@@ -86,7 +277,7 @@
 
 - **Permanent 0fps Ambient Composer Rim, Dual-Window Quota Block & Telemetry Polish**:
   - Refined pure CSS `0fps` ambient composer border (`::before` gradient mask + soft outer halo, `prism` / `silver` / `off`, light & dark tuned) to a calmer cool sapphire base with a localized right-side caustic dispersion glow using progressive `in oklch` / `in oklab` interpolation; live Canvas specular highlight smoothly layers on top when hovering or streaming.
-  - Wired passive `host.agent.useLimits()` (`apiVersion 11`, zero extra network requests, 100% independent of `t3-quota-panel`) into the Big Card's bottom dual-window quota section (default **ON**, one-time migration `quotaCardOnV013`), complete with status pill (`充裕 / 余量偏紧 / 额度偏低 / 待命`), multi-pool switcher tabs (`Gemini | Claude | Codex`, auto-resetting on thread switch or popover close), gradient `5h窗口 / 周额度` bars, expected-remaining pace tick marks, concise countdowns (`47m`, `6d2h`), and `336px` bar-mode anti-wrap layout.
+  - Wired passive `host.agent.useLimits()` (`apiVersion 11`, zero extra network requests, 100% independent of separate quota-panel extensions) into the Big Card's bottom dual-window quota section (default **ON**, one-time migration `quotaCardOnV013`), complete with status pill (`充裕 / 余量偏紧 / 额度偏低 / 待命`), multi-pool switcher tabs (`Gemini | Claude | Codex`, auto-resetting on thread switch or popover close), gradient `5h窗口 / 周额度` bars, expected-remaining pace tick marks, concise countdowns (`47m`, `6d2h`), and `336px` bar-mode anti-wrap layout.
   - Upgraded `avgCacheHitPct` to **token-weighted average** (`ΣcachedInputTokens / ΣinputTokens`, persisted in `speedCache`) with cumulative saved tokens in tooltip; defaulted Big Card TPS readout to **`5轮` weighted** (`window → session → live`).
   - Hardened live DOM stream meter (`enhance.js`) against tool-first turns so post-tool text waits never inflate TTFT.
   - Slimmed Big Card height (removed redundant `电离光谱` header row while preserving `~` turn-derived hover hint, gated `estTurnsLeft` warnings to `>=60%` usage, removed duplicate header gauge icon and moved quota-panel jump onto the quota title).

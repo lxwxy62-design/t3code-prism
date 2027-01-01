@@ -2,8 +2,8 @@
   "id": "t3-prism",
   "apiVersion": 11,
   "name": "T3 棱镜工具箱",
-  "version": "0.15.0",
-  "description": "T3 Code 方案 A 原创升级：平底厚壁晶柱杯、4 套画布氛围背景（默认宣纸暖瓷）+ 可选本地壁纸护眼遮罩、100% 不透明输入面与顶部单色折光脊、全界面命中率统一、顶部胶囊抽屉与 4 组精简设置、纯英文星光推理滑块、后台自动压缩及零 SCAN 异步遥测。",
+  "version": "0.22.0",
+  "description": "T3 Code 棱镜工具箱 v0.22.0（MIT）：全视口零遮挡边界避让（铭牌/批注篮/导航条/预算胶囊/双横幅/超矮屏紧凑条）、长回复浮动标题大纲、页内 CSS.highlights 查找与仅代码过滤、代码行号与宽表横滚阴影及零耦合底座。",
   "author": "Lim nuli",
   "repository": "https://github.com/lxwxy62-design/t3code-prism",
   "license": "MIT",
@@ -16,7 +16,7 @@
   "locales": {
     "en": {
       "name": "T3 Prism",
-      "description": "T3 Prism Scheme-A suite: flat-bottom crystal cup, 4 canvas backdrops + optional wallpaper scrim, 100% opaque composer with top brand ridge, unified Hit Rate, top-pill drawer, 4-group Settings, English Effort Slider, auto-compact & zero-SCAN telemetry."
+      "description": "T3 Prism v0.22.0 (MIT): zero-occlusion conversation-aware positioning across overlays/viewports, floating reply heading outline, CSS.highlights in-page & code-only find, code line numbers, wide-table scroll shadows, Home Studio & zero quota coupling."
     }
   }
 }

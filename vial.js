@@ -85,6 +85,15 @@ function T3PIcon({ h, name, size = 14, color = "currentColor" }) {
         h("path", { d: "M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" }),
         h("circle", { cx: 12, cy: 12, r: 3 })
       );
+    case "eyecare":
+      return h(
+        "svg",
+        strokeProps,
+        h("path", { d: "M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" }),
+        h("path", { d: "M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" })
+      );
+    case "chevronDown":
+      return h("svg", strokeProps, h("polyline", { points: "6 9 12 15 18 9" }));
     default:
       return h("svg", strokeProps, h("circle", { cx: 12, cy: 12, r: 6 }));
   }
@@ -177,8 +186,8 @@ function T3PVialCanvas(props) {
 
   const isHero = variant === "hero";
   const miniStyle = vialStyle === "capsule" ? "capsule" : vialStyle === "ring" ? "ring" : "tube";
-  const cssW = isHero ? (props.heroW || 96) : miniStyle === "capsule" ? 22 : miniStyle === "ring" ? 16 : 15;
-  const cssH = isHero ? (props.heroH || 220) : miniStyle === "capsule" ? 7 : miniStyle === "ring" ? 16 : 21;
+  const cssW = isHero ? (props.heroW || 96) : miniStyle === "capsule" ? 22 : miniStyle === "ring" ? 16 : 16;
+  const cssH = isHero ? (props.heroH || 220) : miniStyle === "capsule" ? 7 : miniStyle === "ring" ? 16 : 22;
 
   const [glGen, setGlGen] = React.useState(0);
   const canvasRef = React.useRef(null);
@@ -194,11 +203,25 @@ function T3PVialCanvas(props) {
   propsRef.current = props;
   if (!simRef.current) simRef.current = t3pCreateWaterSim(isHero ? 24 : 16);
 
-  const reducedMotion = React.useMemo(() => {
+  const [reducedMotion, setReducedMotion] = React.useState(() => {
     try {
       return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     } catch {
       return false;
+    }
+  });
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = (e) => setReducedMotion(Boolean(e?.matches));
+    setReducedMotion(Boolean(mq.matches));
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    }
+    if (typeof mq.addListener === "function") {
+      mq.addListener(onChange);
+      return () => mq.removeListener(onChange);
     }
   }, []);
 
@@ -556,7 +579,10 @@ function T3PVialPopovers({
   toggleTelemetryMode,
   speedCardEnabled = false,
   guardThreshold = "85",
+  autoCompact = true,
+  setAutoCompact,
   showQuotaRow = false,
+  quotaScope = "current",
   hiddenQuotaGroups = [],
   rimMode = "prism",
   vialStyle,
@@ -580,7 +606,13 @@ function T3PVialPopovers({
   openToolbox,
   openSettings,
   autoCompactByThread = null,
+  handoffInFlight = null,
+  autoHandoffDoneByThread = null,
+  unsupportedCompactByThread = null,
+  lastAutoCompactStatusByThread = null,
   triggerCompact,
+  triggerHandoff,
+  reinjectCheckpoint,
   saveDraftSnapshot,
   restoreDraft,
   notify,
@@ -660,9 +692,9 @@ function T3PVialPopovers({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const isNarrow = vw < 460;
+  const isNarrow = vw <= 460;
   const effCardMode = isNarrow ? "bar" : cardViewMode;
-  const popWidth = effCardMode === "vial" ? 448 : 336;
+  const popWidth = effCardMode === "vial" ? 476 : 344;
 
   const state = snap.active;
   const threadKey = state?.threadKey || "__global__";
@@ -757,10 +789,16 @@ function T3PVialPopovers({
   }, [limitGroups, hiddenQuotaKey]);
   const activeQuotaGroup = React.useMemo(
     () =>
-      showQuotaRow && typeof t3pPickActiveLimitGroup === "function"
-        ? t3pPickActiveLimitGroup(visibleLimitGroups, selectedQuotaGroupId, state?.driver, state?.model)
+      showQuotaRow && quotaScope !== "hide" && typeof t3pPickActiveLimitGroup === "function"
+        ? t3pPickActiveLimitGroup(
+            visibleLimitGroups,
+            quotaScope === "all" ? selectedQuotaGroupId : null,
+            state?.driver,
+            state?.model,
+            quotaScope === "current"
+          )
         : null,
-    [showQuotaRow, visibleLimitGroups, selectedQuotaGroupId, state?.driver, state?.model]
+    [showQuotaRow, quotaScope, visibleLimitGroups, selectedQuotaGroupId, state?.driver, state?.model]
   );
 
   React.useEffect(() => {
@@ -768,7 +806,7 @@ function T3PVialPopovers({
     readDraft();
     const el = getVialBtn();
     if (!el) return;
-    const estH = (activeQuotaGroup ? 76 : 0) + (trendExpanded ? 360 : 300);
+    const estH = Math.max(396, (activeQuotaGroup ? 90 : 0) + (trendExpanded ? 390 : 330));
     setPos(t3pClampPos(getAnchorRect(el), popWidth, estH, 10));
     const raf = window.requestAnimationFrame(() => {
       const pop = popRef.current;
@@ -913,6 +951,12 @@ function T3PVialPopovers({
         return;
       }
       if (snipOpen && quickList.length > 0) {
+        if (ev.isComposing || ev.keyCode === 229 || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+        const tgt = ev.target;
+        const inPop = Boolean(snipPopRef.current && tgt && snipPopRef.current.contains(tgt));
+        const tag = tgt && tgt.tagName ? String(tgt.tagName).toLowerCase() : "";
+        const isEditable = Boolean(tag === "input" || tag === "textarea" || tag === "select" || tgt?.isContentEditable);
+        if (isEditable && !inPop) return;
         if (ev.key === "ArrowDown") {
           ev.preventDefault();
           setActiveSnipIdx((i) => (i + 1) % quickList.length);
@@ -920,6 +964,8 @@ function T3PVialPopovers({
           ev.preventDefault();
           setActiveSnipIdx((i) => (i - 1 + quickList.length) % quickList.length);
         } else if (ev.key === "Enter") {
+          if (tag === "button" && inPop) return;
+          if (!inPop && tgt && tgt !== document.body && tgt !== document.documentElement) return;
           ev.preventDefault();
           const chosen = quickList[Math.min(activeSnipIdx, quickList.length - 1)];
           if (chosen) onInsertQuick(chosen);
@@ -1005,12 +1051,14 @@ function T3PVialPopovers({
   const shownCachePct = isLive ? (latestCache ?? avgCache) : (avgCache ?? latestCache);
   const altCachePct = isLive ? avgCache : latestCache;
   const cacheHeadLabel = isLive ? tr("命中率 · 实时", "Hit Rate · Live") : tr("命中率 · 均值", "Hit Rate · Avg");
-  const cacheSubLabel =
-    altCachePct !== null
-      ? isLive
-        ? tr(`均 ${altCachePct}%`, `avg ${altCachePct}%`)
-        : tr(`实 ${altCachePct}%`, `live ${altCachePct}%`)
-      : null;
+  const hitToneCls =
+    shownCachePct === null
+      ? ""
+      : speed.latestBreak || shownCachePct < 30
+      ? " is-hit-warn"
+      : shownCachePct >= 85
+      ? " is-hit-good"
+      : "";
   const maxPrefix = metrics.isEstimatedMax ? "~" : "";
   const freePct = metrics.pctRounded !== null ? Math.max(0, 100 - metrics.pctRounded) : null;
   const remTokens = metrics.hasData && metrics.maxTokens > 0 ? Math.max(0, metrics.maxTokens - metrics.usedTokens) : null;
@@ -1036,6 +1084,26 @@ function T3PVialPopovers({
       }
     } catch {}
   };
+
+  const popStrategy =
+    typeof t3pResolveCompactionStrategy === "function"
+      ? t3pResolveCompactionStrategy({
+          driver: state?.driver,
+          model: state?.model,
+          compactionCount: threadTelemetry?.compactionCount || 0,
+          unsupported: Boolean(unsupportedCompactByThread && unsupportedCompactByThread[threadKey]),
+        })
+      : { track: "native-compact", reason: "native", suggestHandoff: false, compactionCount: 0 };
+  const engineHintText =
+    popStrategy.reason === "compaction-decay-handoff"
+      ? tr(`已压缩 ${popStrategy.compactionCount} 次 · 自动无损接力`, `Compacted ${popStrategy.compactionCount}x · auto handoff`)
+      : popStrategy.reason === "unsupported-native"
+      ? tr("引擎不支持 /compact · 自动无损接力", "No /compact · auto lossless handoff")
+      : popStrategy.track === "handoff"
+      ? tr("无损接力 · 0% 满血新会话", "Lossless handoff · fresh 0% thread")
+      : popStrategy.track === "host-precompute"
+      ? tr("宿主预压协同 · 压前自动存快照", "Host precompute · auto snapshot")
+      : tr("原地压缩 · 压前自动存快照", "Native /compact · auto snapshot");
 
   const onJumpQuota = () => {
     try {
@@ -1143,18 +1211,18 @@ function T3PVialPopovers({
             "button",
             {
               type: "button",
-              className: "t3p-kpi-cell",
+              className: "t3p-kpi-cell" + hitToneCls,
               "data-t3p-kpi-cache": "1",
-              "data-warn": speed.latestBreak ? "1" : "0",
+              "data-warn": speed.latestBreak || (shownCachePct !== null && shownCachePct < 30) ? "1" : "0",
               onClick: () => toggleTelemetryMode && toggleTelemetryMode(),
               title: cacheTip,
             },
-            h("span", { className: "t3p-kpi-lbl" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, cacheHeadLabel, h("span", { className: "t3p-kpi-swap", "aria-hidden": "true" }, "⇄")),
+            h("span", { className: "t3p-kpi-lbl" }, isLive ? h("span", { className: "t3p-live-dot", "aria-hidden": "true" }) : null, cacheHeadLabel),
+            h("span", { className: "t3p-kpi-swap", "aria-hidden": "true" }, "⇄"),
             h(
               "span",
               { className: "t3p-kpi-val t3p-mono t3p-num" },
-              shownCachePct !== null ? shownCachePct + "%" : "—",
-              shownCachePct !== null && cacheSubLabel ? h("small", null, cacheSubLabel) : null
+              shownCachePct !== null ? shownCachePct + "%" : "—"
             )
           )
         )
@@ -1316,13 +1384,36 @@ function T3PVialPopovers({
       : ["speed", "cache", "context"]
   );
   const hasJump = Boolean(carrierPulse);
+  const autoEntryActive = Boolean(autoCompactByThread && autoCompactByThread[threadKey]?.active);
+  const isHandoffBusy = Boolean(handoffInFlight && handoffInFlight[threadKey]);
+  const isHandedOff = Boolean(autoHandoffDoneByThread && autoHandoffDoneByThread[threadKey]);
+  const activePulseInfo = carrierPulse && carrierPulse.carriers && activeCarrier ? carrierPulse.carriers[activeCarrier] : null;
+  const altCarrier = typeof t3pPickAlternativeCarrier === "function" ? t3pPickAlternativeCarrier(carrierPulse, activeCarrier) : null;
+  const isDualRiskNow = Boolean(activePulseInfo && t3pFinite(activePulseInfo.remPct) !== null && activePulseInfo.remPct < 20 && altCarrier);
+  const guardDismissed = typeof t3pIsGuardDismissed === "function"
+    ? t3pIsGuardDismissed(snap.dismissedGuards && snap.dismissedGuards[threadKey], metrics)
+    : Boolean(snap.dismissedGuards && snap.dismissedGuards[threadKey]);
   const guardBannerVisible = Boolean(
     modules.guard &&
       !compacting &&
+      !autoEntryActive &&
+      !isHandoffBusy &&
+      !isHandedOff &&
+      !(autoCompact && working && !isDualRiskNow) &&
       metrics.shouldGuard &&
-      !(snap.dismissedGuards && snap.dismissedGuards[threadKey])
+      !guardDismissed
   );
-  const showQuietAdvisor = Boolean(!guardBannerVisible && advisor && (advisor.level === "danger" || advisor.level === "warn"));
+  const lastAutoStatus = (lastAutoCompactStatusByThread && lastAutoCompactStatusByThread[threadKey]) || null;
+  const showAutoFailHint = Boolean(
+    !guardBannerVisible &&
+      autoCompact &&
+      guardThreshold !== "off" &&
+      metrics.autoCompactReached &&
+      lastAutoStatus &&
+      !lastAutoStatus.ok &&
+      lastAutoStatus.reason
+  );
+  const showQuietAdvisor = Boolean(!guardBannerVisible && (showAutoFailHint || (advisor && (advisor.level === "danger" || advisor.level === "warn"))));
   const pctHeroText = sliceReadout ? sliceReadout.pct + "%" : metrics.hasData ? metrics.pctExact : "—";
   const heroSubText = sliceReadout
     ? `${sliceNames[hoveredSlice]} · ${t3pFmtTok(sliceReadout.tokens)}`
@@ -1464,7 +1555,7 @@ function T3PVialPopovers({
                 h(
                   "div",
                   { className: "t3p-pop-well-slot" },
-                  h(T3PVialCanvas, { h, React, metrics, working, compacting, sensitivity: vialSensitivity, variant: "hero", heroW: 92, heroH: 186, vialStyle: effStyle, guardThreshold, isDark, accentTone: effTone, stirSignal: stirTick, sloshImpulse, hoveredSlice, draftFocus, interactive: true, onRendererMode })
+                  h(T3PVialCanvas, { h, React, metrics, working, compacting, sensitivity: vialSensitivity, variant: "hero", heroW: 132, heroH: 302, vialStyle: effStyle, guardThreshold, isDark, accentTone: effTone, stirSignal: stirTick, sloshImpulse, hoveredSlice, draftFocus, interactive: true, onRendererMode })
                 ),
                 h("div", { className: "t3p-pop-well-ft t3p-mono" + (compacting ? " is-comp" : metrics.critical ? " is-crit" : "") }, footWord)
               )
@@ -1556,9 +1647,112 @@ function T3PVialPopovers({
                   ? h("span", { className: "t3p-route-shift", "data-t3p-route-shift": "1", title: tr(`已切换 ${routeInfo.lastSwitch?.from || ""} → ${routeInfo.lastSwitch?.to || ""}`, `Switched ${routeInfo.lastSwitch?.from || ""} → ${routeInfo.lastSwitch?.to || ""}`) }, h(T3PIcon, { h, name: "bolt", size: 10, color: "#fbbf24" }))
                   : null
               ),
-              showQuietAdvisor ? h("div", { className: "t3p-advisor-inline is-" + advisor.level, "data-t3p-advisor": "1" }, advisor.text) : null
+              showQuietAdvisor
+                ? h(
+                    "div",
+                    { className: "t3p-advisor-inline is-" + (showAutoFailHint ? "warn" : advisor.level), "data-t3p-advisor": "1" },
+                    showAutoFailHint
+                      ? tr(`自动压缩未触发：${t3pAutoCompactReasonLabel(lastAutoStatus.reason, tr)}`, `Auto-compact skipped: ${t3pAutoCompactReasonLabel(lastAutoStatus.reason, tr)}`)
+                      : advisor.text
+                  )
+                : null
             ),
             sectionsList.map(renderDraggableSection),
+            (() => {
+              const ccrSavedTok = Math.max(0, Number(snap?.ccrStats?.totalSavedTokens) || 0);
+              const compactFreedTok = compactions.reduce(
+                (sum, c) => sum + Math.max(0, Number(c?.freedTokens || c?.savedTokens || ((Number(c?.fromTokens) || 0) - (Number(c?.toTokens) || 0))) || 0),
+                0
+              );
+              const cacheSavedTok = Math.max(0, Number(speed.savedTokens) || 0);
+              const savedBreakdownZh = [
+                cacheSavedTok > 0 ? `缓存命中省 ${t3pFmtTok(cacheSavedTok)}` : "",
+                ccrSavedTok > 0 ? `CCR 拦截省 ~${t3pFmtTok(ccrSavedTok)}` : "",
+                compactFreedTok > 0 ? `压缩回落省 ~${t3pFmtTok(compactFreedTok)}` : "",
+              ].filter(Boolean).join(" · ");
+              const savedBreakdownEn = [
+                cacheSavedTok > 0 ? `Cache saved ${t3pFmtTok(cacheSavedTok)}` : "",
+                ccrSavedTok > 0 ? `CCR saved ~${t3pFmtTok(ccrSavedTok)}` : "",
+                compactFreedTok > 0 ? `Compact freed ~${t3pFmtTok(compactFreedTok)}` : "",
+              ].filter(Boolean).join(" · ");
+              return h(
+                "div",
+                { className: "t3p-ledger", "data-t3p-ledger": "1" },
+                h(
+                  "div",
+                  { className: "t3p-ledger-hd" },
+                  h("span", null, tr("离线效能小账本", "Offline Ledger")),
+                  ccrSavedTok > 0
+                    ? h("span", { className: "t3p-ledger-tag", "data-t3p-ledger-ccr": "1", title: tr(`CCR 已拦截并可逆压缩约 ${t3pFmtTok(ccrSavedTok)} tokens`, `CCR intercepted ~${t3pFmtTok(ccrSavedTok)} reversible tokens`) }, tr(`CCR 省 ~${t3pFmtTok(ccrSavedTok)} · 仅本机`, `CCR ~${t3pFmtTok(ccrSavedTok)} · Local`))
+                    : h("span", { className: "t3p-ledger-tag" }, tr("独立 · 零外发", "Local only"))
+                ),
+                h(
+                  "div",
+                  { className: "t3p-ledger-grid t3p-num" },
+                  h(
+                    "div",
+                    {
+                      className: "t3p-ledger-cell",
+                      title:
+                        savedBreakdownZh
+                          ? tr(
+                              `本机累计节省明细：${savedBreakdownZh}（上方色条为当前单帧窗口占比）`,
+                              `Local savings breakdown: ${savedBreakdownEn} (bar above shows current window snapshot)`
+                            )
+                          : tr("本会话多步累计命中缓存节省量（上方色条为当前单帧窗口占比）", "Cumulative session cache savings across steps (bar above shows current window snapshot)"),
+                    },
+                    h("strong", null, cacheSavedTok > 0 ? t3pFmtTok(cacheSavedTok) : "—"),
+                    h("span", null, tr("累计省缓", "Total Saved"))
+                  ),
+                  h(
+                    "div",
+                    {
+                      className: "t3p-ledger-cell",
+                      title:
+                        compactFreedTok > 0
+                          ? tr(`本会话累计触发压缩或接力次数（累计释放 ~${t3pFmtTok(compactFreedTok)} tokens）`, `Total compaction or handoff count (~${t3pFmtTok(compactFreedTok)} tokens freed)`)
+                          : tr("本会话累计触发压缩或接力次数", "Total compaction or handoff count in this thread"),
+                    },
+                    h(
+                      "strong",
+                      null,
+                      (() => {
+                        const cnt =
+                          threadTelemetry &&
+                          threadTelemetry.compactionCount !== undefined &&
+                          threadTelemetry.compactionCount !== null &&
+                          Number.isFinite(Number(threadTelemetry.compactionCount))
+                            ? Math.max(0, Math.round(Number(threadTelemetry.compactionCount)))
+                            : compactions.length;
+                        return tr(`${cnt} 次`, String(cnt));
+                      })()
+                    ),
+                    h("span", null, tr("压缩", "Compacts"))
+                  ),
+                  h(
+                    "div",
+                    {
+                      className: "t3p-ledger-cell",
+                      title:
+                        speed.ttftSec !== null
+                          ? tr(`最近已完成回合首字延迟 ${t3pFmtSec(speed.ttftSec)}（含工具调用回合的首响应计时）`, `Latest completed turn TTFT ${t3pFmtSec(speed.ttftSec)} (includes first model response on tool turns)`)
+                          : tr("最近已完成回合首字延迟（等待回合上报）", "Latest completed turn time to first token (awaiting turn data)"),
+                    },
+                    h("strong", null, speed.ttftSec !== null ? t3pFmtSec(speed.ttftSec) : "—"),
+                    h("span", null, tr("首字", "TTFT"))
+                  ),
+                  h(
+                    "div",
+                    {
+                      className: "t3p-ledger-cell",
+                      title: tr("所有统计均在本机只读计算，零外部上报", "Computed locally read-only with zero external telemetry"),
+                    },
+                    h("strong", { className: "is-hit-good" }, tr("离线", "Local")),
+                    h("span", null, tr("仅本机", "Private"))
+                  )
+                )
+              );
+            })(),
             activeQuotaGroup
               ? h(
                   "div",
@@ -1611,7 +1805,7 @@ function T3PVialPopovers({
                         quotaStatusText[activeQuotaGroup.status] || quotaStatusText.idle
                       )
                     ),
-                    visibleLimitGroups.length > 1
+                    quotaScope === "all" && visibleLimitGroups.length > 1
                       ? h(
                           "div",
                           { className: "t3p-q-tabs", role: "group", "aria-label": tr("切换配额池", "Switch quota pool") },
@@ -1687,13 +1881,51 @@ function T3PVialPopovers({
                   )
                 )
               : null,
+            engineHintText
+              ? h(
+                  "div",
+                  {
+                    className: "t3p-engine-hint" + (popStrategy.suggestHandoff ? " is-handoff" : ""),
+                    "data-t3p-engine-hint": "1",
+                    title: engineHintText,
+                  },
+                  h("span", { className: "t3p-engine-hint-dot", "aria-hidden": "true" }),
+                  h("span", null, engineHintText)
+                )
+              : null,
             h(
               "div",
               { className: "t3p-pop-actions" },
-              h("button", { type: "button", className: "t3p-btn t3p-btn-primary", onClick: runCompact, "data-t3p-action": "compact" }, h(T3PIcon, { h, name: "compact", size: 12 }), tr("压缩", "Compact")),
-              savedDraft
-                ? h("button", { type: "button", className: "t3p-pop-restore", "data-t3p-pop-restore": "1", onClick: () => { restoreDraft(savedDraft.text, "replace"); setOpen(false); } }, tr("恢复", "Restore"))
-                : null
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "t3p-auto-pill t3p-num" + (autoCompact && guardThreshold !== "off" ? " is-on" : ""),
+                  "data-t3p-pop-auto-toggle": "1",
+                  "aria-pressed": autoCompact && guardThreshold !== "off" ? "true" : "false",
+                  title:
+                    autoCompact && guardThreshold !== "off"
+                      ? tr(`自动守护已开：${Math.max(50, Number(guardThreshold) - 15)}% 静默预沉淀 · ${guardThreshold}% 自动压缩或 0% 满血续接（点击切换）`, `Auto guard on: ${Math.max(50, Number(guardThreshold) - 15)}% pre-distill · ${guardThreshold}% auto-compact/handoff`)
+                      : tr("点击开启全自动无损压缩与续接守护", "Click to enable automatic compaction & handoff"),
+                  onClick: () => setAutoCompact && setAutoCompact(!(autoCompact && guardThreshold !== "off")),
+                },
+                h("span", { className: "t3p-auto-dot", "aria-hidden": "true" }),
+                h(
+                  "span",
+                  null,
+                  autoCompact && guardThreshold !== "off"
+                    ? tr(`自动 · ${guardThreshold}%`, `Auto · ${guardThreshold}%`)
+                    : tr("手动", "Manual")
+                )
+              ),
+              h(
+                "div",
+                { className: "t3p-pop-actions-r" },
+                savedDraft
+                  ? h("button", { type: "button", className: "t3p-pop-restore", "data-t3p-pop-restore": "1", onClick: () => { restoreDraft(savedDraft.text, "replace"); setOpen(false); } }, tr("恢复", "Restore"))
+                  : null,
+                h("button", { type: "button", className: "t3p-btn t3p-btn-primary", onClick: runCompact, "data-t3p-action": "compact", title: tr("按当前引擎自动选择原地压缩或无损接力", "Smart compact or lossless handoff for current engine") }, h(T3PIcon, { h, name: "compact", size: 12 }), tr("压缩", "Compact"))
+              )
             )
           )
         )
@@ -1777,7 +2009,8 @@ function T3PVialToolbarWidget({
   const isAutoActive = Boolean(autoEntry && autoEntry.active && autoEntry.isAuto);
   const isAutoCompacting = Boolean(compacting || (autoEntry && autoEntry.active));
   const toneCls = isAutoCompacting ? "is-compacting" : metrics.critical ? "is-danger" : "";
-  const badgeText = isAutoCompacting ? tr("压缩", "Cmp") : metrics.hasData && metrics.pctRounded !== null ? metrics.pctRounded + "%" : "—";
+  const pctPrefix = metrics.isEstimatedUsage ? "~" : "";
+  const badgeText = isAutoCompacting ? tr("压缩", "Cmp") : metrics.hasData && metrics.pctRounded !== null ? pctPrefix + metrics.pctRounded + "%" : "—";
   const isLive = telemetryMode === "live";
   const shownTpsVal = isLive
     ? speed.latestTps ?? speed.windowTps ?? speed.sessionTps ?? speed.avgTps
@@ -1865,9 +2098,11 @@ function T3PVialToolbarWidget({
                 "button",
                 {
                   type: "button",
-                  className: "t3p-bar-chip t3p-num",
+                  className:
+                    "t3p-bar-chip t3p-num" +
+                    (speed.latestBreak || shownCachePct < 30 ? " is-hit-warn" : shownCachePct >= 85 ? " is-hit-good" : ""),
                   "data-t3p-bar-cache": "1",
-                  "data-warn": speed.latestBreak ? "1" : "0",
+                  "data-warn": speed.latestBreak || shownCachePct < 30 ? "1" : "0",
                   onClick: () => toggleTelemetryMode && toggleTelemetryMode(),
                   title:
                     altCachePct !== null
@@ -1912,12 +2147,19 @@ function T3PVialToolbarWidget({
                 h("strong", null, t3pFmtTok(metrics.usedTokens))
               )
             : null,
-          isAutoActive
+            isAutoActive
             ? h(
                 "span",
                 { className: "t3p-bar-autocompact", "data-t3p-bar-autocompact": "1", role: "status", "aria-live": "polite" },
                 h("span", { className: "t3p-bar-autocompact-dot", "aria-hidden": "true" }),
                 tr("自动压缩", "Auto-compact")
+              )
+            : snap.handoffInFlight?.[threadKey]
+            ? h(
+                "span",
+                { className: "t3p-bar-autocompact", "data-t3p-bar-autohandoff": "1", role: "status", "aria-live": "polite" },
+                h("span", { className: "t3p-bar-autocompact-dot", "aria-hidden": "true" }),
+                tr("自动接力", "Handoff")
               )
             : null,
           h(
@@ -1950,22 +2192,86 @@ function T3PVialToolbarWidget({
   );
 }
 
-function T3PContextGuardBanner({ host, modules, snap, guardThreshold = "85", triggerCompact, carrierPulse, activeCarrier, dismissedGuards, dismissGuard, tr }) {
-  const { h } = host;
-  if (!modules.guard) return null;
-  const state = snap.active;
-  if (!state || state.compacting) return null;
-  const threadKey = state.threadKey || "__global__";
-  if (dismissedGuards && dismissedGuards[threadKey]) return null;
+function t3pAutoCompactReasonLabel(reason, tr) {
+  switch (reason) {
+    case "capsule-rpc-failed": return tr("读取上下文超时", "capsule timeout");
+    case "checkpoint-save-failed": return tr("检查点保存失败", "checkpoint failed");
+    case "empty-context": return tr("无有效对话", "empty context");
+    case "thread-config-changed": return tr("会话配置已变", "thread changed");
+    case "no-matching-provider": return tr("原引擎不可用", "provider unavailable");
+    case "runtime-mode-blocked": return tr("权限不兼容", "mode mismatch");
+    case "cannot-spawn":
+    case "cannot-send": return tr("会话未就绪", "thread not ready");
+    case "unsupported": return tr("不支持压缩", "unsupported");
+    case "timeout": return tr("请求超时", "timed out");
+    case "empty-capsule": return tr("胶囊为空", "empty capsule");
+    case "error": return tr("执行异常", "execution error");
+    default: return String(reason || "unknown");
+  }
+}
 
-  const modelLabel = state.model || state.driver || tr("当前会话", "Active thread");
+function T3PContextGuardBanner({
+  host,
+  modules,
+  snap,
+  guardThreshold = "85",
+  autoCompact = true,
+  autoCompactByThread = null,
+  handoffInFlight = null,
+  autoHandoffDone = null,
+  lastAutoStatus = null,
+  triggerCompact,
+  carrierPulse,
+  activeCarrier,
+  dismissedGuards,
+  dismissGuard,
+  tr,
+}) {
+  const { React, h } = host;
+  const actionsRef = React.useRef(null);
+  const state = snap.active;
+  const threadKey = state?.threadKey || "__global__";
+  const modelLabel = state?.model || state?.driver || tr("当前会话", "Active thread");
   const threadTelemetry = (snap.telemetryByThread && snap.telemetryByThread[threadKey]) || null;
-  const metrics = t3pComputeContextMetrics(state.context || null, snap.historyByThread[threadKey] || [], "", { model: modelLabel, guardThreshold, telemetry: threadTelemetry });
-  if (!metrics.shouldGuard) return null;
+  const metrics = t3pComputeContextMetrics(state?.context || null, snap.historyByThread[threadKey] || [], "", { model: modelLabel, guardThreshold, telemetry: threadTelemetry });
 
   const activeInfo = carrierPulse && carrierPulse.carriers && activeCarrier ? carrierPulse.carriers[activeCarrier] : null;
   const alt = typeof t3pPickAlternativeCarrier === "function" ? t3pPickAlternativeCarrier(carrierPulse, activeCarrier) : null;
   const isDualRisk = Boolean(activeInfo && t3pFinite(activeInfo.remPct) !== null && activeInfo.remPct < 20 && alt);
+  const autoBusy = Boolean(autoCompactByThread && autoCompactByThread[threadKey]?.active);
+  const handoffBusy = Boolean(handoffInFlight && handoffInFlight[threadKey]);
+  const alreadyHandedOff = Boolean(autoHandoffDone && autoHandoffDone[threadKey]);
+  const dismissed = typeof t3pIsGuardDismissed === "function"
+    ? t3pIsGuardDismissed(dismissedGuards && dismissedGuards[threadKey], metrics)
+    : Boolean(dismissedGuards && dismissedGuards[threadKey]);
+  const visible = Boolean(
+    modules.guard &&
+      state &&
+      !state.compacting &&
+      !autoBusy &&
+      !handoffBusy &&
+      !alreadyHandedOff &&
+      !(autoCompact && state.working && !isDualRisk) &&
+      metrics.shouldGuard &&
+      !dismissed
+  );
+  const useNativeBanner = Boolean(host.ui && typeof host.ui.ComposerBanner === "function");
+
+  React.useEffect(() => {
+    if (!useNativeBanner || !visible) return undefined;
+    const node = actionsRef.current;
+    if (!node || typeof node.closest !== "function") return undefined;
+    const hostBanner = node.closest('[data-slot="composer-banner-attachment"]') || node.closest('[data-composer-banner-surface]');
+    if (!hostBanner) return undefined;
+    hostBanner.setAttribute("data-t3p-guard-banner", "1");
+    hostBanner.setAttribute("data-t3p-dual-risk", isDualRisk ? "1" : "0");
+    return () => {
+      hostBanner.removeAttribute("data-t3p-guard-banner");
+      hostBanner.removeAttribute("data-t3p-dual-risk");
+    };
+  }, [useNativeBanner, visible, isDualRisk, threadKey]);
+
+  if (!visible) return null;
 
   const variant = isDualRisk || (metrics.pct !== null && metrics.pct >= 95) ? "error" : "warning";
   const title = isDualRisk
@@ -1976,9 +2282,14 @@ function T3PContextGuardBanner({ host, modules, snap, guardThreshold = "85", tri
         `当前引擎余量仅 ${activeInfo.remPct}%，建议先备份草稿并切换至 ${alt.label}（余 ${alt.remPct}%）。`,
         `Active engine at ${activeInfo.remPct}% left — back up draft and switch to ${alt.label} (${alt.remPct}% left).`
       )
-    : metrics.tokensToCompact !== null && metrics.tokensToCompact > 0
-    ? tr(`距自动压缩线约剩 ${t3pFmtTok(metrics.tokensToCompact)} tokens，建议提前备份草稿并压缩。`, `${t3pFmtTok(metrics.tokensToCompact)} tokens before auto-compact. Back up draft and compact safely.`)
-    : tr("上下文接近上限，建议先备份草稿再执行压缩。", "Context is nearly full. Back up your draft and compact safely.");
+    : autoCompact
+    ? lastAutoStatus && !lastAutoStatus.ok && lastAutoStatus.reason
+      ? tr(
+          `自动压缩未触发（${t3pAutoCompactReasonLabel(lastAutoStatus.reason, tr)}），可点右侧立即处理。`,
+          `Auto-compact did not run (${t3pAutoCompactReasonLabel(lastAutoStatus.reason, tr)}); click Compact to proceed.`
+        )
+      : tr("本轮结束后将自动压缩，也可立即处理。", "Auto-compact runs after this turn, or compact now.")
+    : tr("上下文接近上限，点击压缩将自动备份草稿。", "Context is nearly full. Compact backs up your draft first.");
 
   const onCompact = () => {
     if (typeof triggerCompact === "function") {
@@ -1988,30 +2299,929 @@ function T3PContextGuardBanner({ host, modules, snap, guardThreshold = "85", tri
 
   const actions = h(
     "span",
-    { style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
-    h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-primary", onClick: onCompact, "data-t3p-guard-action": "compact" }, tr("压缩", "Compact"))
+    { ref: actionsRef, style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
+    h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-primary t3p-banner-cta", onClick: onCompact, "data-t3p-guard-action": "compact" }, tr("压缩", "Compact"))
   );
 
-  if (host.ui && typeof host.ui.ComposerBanner === "function") {
-    return h(
-      "div",
-      { "data-t3p-guard-banner": "1", "data-t3p-dual-risk": isDualRisk ? "1" : "0" },
-      h(host.ui.ComposerBanner, {
-        variant,
-        icon: h(T3PIcon, { h, name: "prism", size: 15 }),
-        title,
-        description: desc,
-        actions,
-        dismissLabel: tr("忽略提醒", "Dismiss warning"),
-        onDismiss: () => dismissGuard(threadKey),
-      })
-    );
+  if (useNativeBanner) {
+    return h(host.ui.ComposerBanner, {
+      variant,
+      icon: h(T3PIcon, { h, name: "prism", size: 15 }),
+      title,
+      description: desc,
+      actions,
+      dismissLabel: tr("忽略提醒", "Dismiss warning"),
+      onDismiss: () => dismissGuard(threadKey, metrics),
+    });
   }
 
   return h(
     "div",
     { className: "t3p-banner is-" + variant, role: "alert", "data-t3p-guard-banner": "1", "data-t3p-dual-risk": isDualRisk ? "1" : "0" },
     h("div", { className: "t3p-banner-main" }, h(T3PIcon, { h, name: "prism", size: 15 }), h("strong", null, title), h("span", { className: "t3p-banner-desc" }, desc)),
-    h("div", { className: "t3p-banner-actions" }, actions, h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-ghost", onClick: () => dismissGuard(threadKey), "aria-label": tr("忽略提醒", "Dismiss warning"), "data-t3p-guard-dismiss": "1" }, h(T3PIcon, { h, name: "close", size: 13 })))
+    h("div", { className: "t3p-banner-actions" }, actions, h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-ghost", onClick: () => dismissGuard(threadKey, metrics), "aria-label": tr("忽略提醒", "Dismiss warning"), "data-t3p-guard-dismiss": "1" }, h(T3PIcon, { h, name: "close", size: 13 })))
+  );
+}
+
+// ---------- v0.22.0 Clean-Room Home Studio (Empty-Chat Only, Zero Quota Coupling) ----------
+function t3pTruncateGraphemes(raw, maxCount = 24) {
+  let s = String(raw || "").slice(0, 1024).replace(/[\uD800-\uDBFF]$/, "");
+  if (typeof s.toWellFormed === "function") s = s.toWellFormed();
+  s = s.replace(/[\r\n\t<>]/g, "").trim();
+  if (!s) return "";
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    const segs = [];
+    for (const part of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) {
+      segs.push(part.segment);
+      if (segs.length >= maxCount) break;
+    }
+    return segs.join("");
+  }
+  return Array.from(s).slice(0, maxCount).join("");
+}
+
+function t3pHomeGreeting(hour, isZh, rawName = "") {
+  const h = Number(hour);
+  const name = t3pTruncateGraphemes(rawName, 24);
+  if (isZh) {
+    if (h >= 5 && h < 8) return name ? `清晨好，${name}，接下来做什么？` : "清晨好，接下来做什么？";
+    if (h >= 8 && h < 11) return name ? `上午好，${name}，接下来做什么？` : "上午好，接下来做什么？";
+    if (h >= 11 && h < 13) return name ? `中午好，${name}，接下来做什么？` : "中午好，接下来做什么？";
+    if (h >= 13 && h < 18) return name ? `下午好，${name}，接下来做什么？` : "下午好，接下来做什么？";
+    if (h >= 18 && h < 23) return name ? `晚上好，${name}，接下来做什么？` : "晚上好，接下来做什么？";
+    return name ? `夜深了，${name}，记得早点休息` : "夜深了，记得早点休息";
+  }
+  if (h >= 5 && h < 12) return name ? `Good morning, ${name} — what's next?` : "Good morning — what's next?";
+  if (h >= 12 && h < 18) return name ? `Good afternoon, ${name} — what's next?` : "Good afternoon — what's next?";
+  if (h >= 18 && h < 23) return name ? `Good evening, ${name} — what's next?` : "Good evening — what's next?";
+  return name ? `Late night session, ${name} — pace yourself` : "Late night session — pace yourself";
+}
+
+function t3pHomeMetaphor(tokens, idx, isZh) {
+  const safeTok = Math.max(0, Number(tokens) || 0);
+  const classicsZh = [
+    ["《三国演义》", 580000],
+    ["《红楼梦》", 730000],
+    ["《西游记》", 610000],
+    ["《水浒传》", 680000],
+    ["《史记》", 520000],
+    ["《深入理解计算机系统》", 420000],
+  ];
+  const classicsEn = [
+    ["The Odyssey", 120000],
+    ["War and Peace", 580000],
+    ["Don Quixote", 400000],
+    ["Moby-Dick", 210000],
+    ["Dune", 188000],
+    ["The Lord of the Rings", 480000],
+  ];
+  const list = isZh ? classicsZh : classicsEn;
+  const [title, unitTok] = list[Math.abs(Math.trunc(Number(idx) || 0)) % list.length];
+  const count = safeTok <= 0 ? "0" : safeTok / unitTok >= 10 ? String(Math.round(safeTok / unitTok)) : Math.max(0.1, safeTok / unitTok).toFixed(1);
+  return isZh ? `你的 Token 用量相当于 ${count} 本${title}` : `Your token volume equals ~${count}x ${title}`;
+}
+
+function t3pFmtBytes(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${n} B`;
+}
+
+function t3pFindVisibleConv() {
+  if (typeof document === "undefined" || !document.querySelectorAll) return null;
+  const sels = ['[data-workspace-area="conversation"]', ".messages-timeline-scroll", ".mock-shell"];
+  for (const sel of sels) {
+    const list = document.querySelectorAll(sel);
+    for (const el of list) {
+      if (!el || !el.isConnected || el.closest?.("[data-side-chat-pane]")) continue;
+      const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+      if (cs && (cs.display === "none" || cs.visibility === "hidden")) continue;
+      const r = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+      if (r && (r.width <= 0.5 || r.height <= 0.5)) continue;
+      return el;
+    }
+  }
+  return null;
+}
+
+function t3pHasExternalEmptyCard(compTop) {
+  if (typeof document === "undefined" || !document.body) return false;
+  const scope = t3pFindVisibleConv() || document.body;
+  if (!scope || typeof scope.querySelectorAll !== "function") return false;
+  const candidates = scope.querySelectorAll('[data-overview-panel], [data-empty-overview], [data-home-dashboard], [data-stats-overview], [data-timeline-row-kind="home-widget"]');
+  for (const el of candidates) {
+    if (!el || el.hidden || el.closest(".t3p-home-studio, .t3p-dock, .t3p-modal, [data-side-chat-pane]")) continue;
+    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    if (r && r.width > 120 && r.height > 80) return true;
+  }
+  const limitBottom = Number.isFinite(compTop) && compTop > 120 ? compTop + 20 : 9999;
+  const genericCards = scope.querySelectorAll('section, article, [role="region"], [data-slot="card"], [class*="card"], [class*="overview"]');
+  for (const el of genericCards) {
+    if (!el || el.hidden || el.closest(".t3p-home-studio, .t3p-dock, .t3p-modal, .t3p-popover, [data-slot='composer-shell'], [data-chat-composer-form='true'], [data-side-chat-pane]")) continue;
+    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    if (!r || r.width < 220 || r.width > 900 || r.height < 140 || r.height > 540 || r.top < 40 || r.bottom > limitBottom) continue;
+    const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    if (cs && (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.1)) continue;
+    const hasBg = cs && cs.backgroundColor && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)|^transparent$/i.test(cs.backgroundColor.trim());
+    const hasBorder = cs && (parseFloat(cs.borderTopWidth || "0") >= 1 || parseFloat(cs.borderBottomWidth || "0") >= 1);
+    if (hasBg || hasBorder) return true;
+  }
+  return false;
+}
+
+function t3pMeasureComposerCeiling(el, baseTop) {
+  let ceiling = baseTop;
+  if (!el || typeof el.getBoundingClientRect !== "function") return ceiling;
+  const seen = new Set();
+  const anchors = [];
+  const shell = el.closest?.('[data-slot="composer-shell"]');
+  const form = el.closest?.('[data-chat-composer-form="true"]');
+  if (form) anchors.push(form);
+  if (shell && shell !== form) anchors.push(shell);
+  anchors.push(el);
+  for (const a of anchors) {
+    if (!a || seen.has(a)) continue;
+    seen.add(a);
+    const ar = a.getBoundingClientRect ? a.getBoundingClientRect() : null;
+    if (ar && ar.height > 0 && ar.top >= 48 && ar.top < ceiling && ar.top >= baseTop - 160) {
+      ceiling = ar.top;
+    }
+    let sib = a.previousElementSibling;
+    let steps = 0;
+    while (sib && steps < 3) {
+      steps += 1;
+      if (sib.closest?.(".t3p-home-studio, .t3p-dock, .t3p-modal, .t3p-popover")) {
+        sib = sib.previousElementSibling;
+        continue;
+      }
+      const sr = sib.getBoundingClientRect ? sib.getBoundingClientRect() : null;
+      const cs = typeof getComputedStyle === "function" ? getComputedStyle(sib) : null;
+      const hidden = Boolean(sib.hidden || (cs && (cs.display === "none" || cs.visibility === "hidden")));
+      if (!hidden && sr && sr.width >= 100 && sr.height >= 16 && sr.height <= 160 && sr.bottom <= baseTop + 12 && sr.top >= 48) {
+        if (sr.top < baseTop - 220) break;
+        if (sr.top < ceiling) ceiling = sr.top;
+      } else if (!hidden && sr && sr.height > 160) {
+        break;
+      }
+      sib = sib.previousElementSibling;
+    }
+  }
+  return ceiling;
+}
+
+function t3pPadCalendarDays(dayList) {
+  if (!Array.isArray(dayList) || !dayList.length) return [];
+  const first = dayList[0];
+  const dt = first && typeof first.date === "string" ? new Date(first.date + "T00:00:00") : null;
+  const jsDay = dt && Number.isFinite(dt.getTime()) ? dt.getDay() : 1; // 0=Sun..6=Sat
+  const monOffset = (jsDay + 6) % 7; // Mon=0..Sun=6
+  if (dayList.length >= 28 && monOffset > 0) {
+    const skip = (7 - monOffset) % 7;
+    if (skip > 0 && dayList.length - skip >= 21) return dayList.slice(skip);
+  }
+  const pads = Array.from({ length: monOffset }, (_, i) => ({ pad: true, key: `pad-${i}` }));
+  return [...pads, ...dayList];
+}
+
+function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectInfo, pruneCcrCache, openToolbox, notify, tr }) {
+  const { React, h } = host;
+  const anchorRef = React.useRef(null);
+  const [hsTab, setHsTab] = React.useState("overview");
+  const [rangeKey, setRangeKey] = React.useState("all");
+  const [scopeMode, setScopeMode] = React.useState("all");
+  const [metaIdx, setMetaIdx] = React.useState(0);
+  const [hoveredDay, setHoveredDay] = React.useState(null);
+  const [pinnedDay, setPinnedDay] = React.useState(null);
+  const [extFound, setExtFound] = React.useState(false);
+  const [manualExpand, setManualExpand] = React.useState(false);
+  const [cleaning, setCleaning] = React.useState(false);
+  const [isEmptyDom, setIsEmptyDom] = React.useState(true);
+  const [compRect, setCompRect] = React.useState(null);
+  const [cardHeightByBucket, setCardHeightByBucket] = React.useState({});
+  const lastStatsVerRef = React.useRef(snap?.homeStudioStatsVersion || 0);
+
+  const isZh = typeof host.useLang === "function" ? host.useLang() !== "en" : true;
+  const mode = String(snap?.homeStudioMode || "auto");
+  const spanDays = String(snap?.homeHeatmapSpan || "182") === "90" ? 90 : 182;
+  const vwBucket = Math.max(280, Number(typeof window !== "undefined" ? window.innerWidth : 1024) || 1024);
+  const heightBucket = `${vwBucket < 520 ? "n" : "w"}:${spanDays}`;
+  const cardHeight = Number(cardHeightByBucket[heightBucket]) || (vwBucket < 520 ? 529 : 412);
+  const greetingName = String(snap?.homeGreetingName || "");
+  const active = snap?.active || null;
+  const activePid = String(active?.projectId || "").trim();
+  const effScope = scopeMode === "project" && activePid ? "project" : "all";
+  const projInfo = React.useMemo(
+    () => (effScope === "project" && typeof resolveActiveProjectInfo === "function" ? resolveActiveProjectInfo(active) : null),
+    [effScope, active?.projectId, active?.threadId, active?.threadKey, active?.environmentId, active?.worktreePath, active?.worktree_path]
+  );
+  const normScopeWs = (raw) => {
+    let s = String(raw || "").trim().replace(/\\/g, "/").replace(/^\/([A-Za-z]:\/)/, "$1");
+    while (s.length > 1 && s.endsWith("/") && !/^[A-Za-z]:\/$/.test(s)) s = s.slice(0, -1);
+    if (/^[A-Za-z]:\//.test(s)) s = s.toLowerCase();
+    return s;
+  };
+  const desiredScopeTag =
+    effScope === "project" && activePid
+      ? typeof t3pBuildHomeScopeTag === "function"
+        ? t3pBuildHomeScopeTag(activePid, projInfo?.workspaceRoot || "", projInfo?.projectKey || "")
+        : `project:${activePid}::${normScopeWs(projInfo?.workspaceRoot) || String(projInfo?.projectKey || "").trim().toLowerCase()}`
+      : "all";
+  const latestScopeRef = React.useRef({
+    scope: effScope,
+    projectId: effScope === "project" ? activePid : "",
+    projectKey: effScope === "project" ? projInfo?.projectKey || "" : "",
+    workspaceRoot: effScope === "project" ? projInfo?.workspaceRoot || "" : "",
+  });
+  latestScopeRef.current = {
+    scope: effScope,
+    projectId: effScope === "project" ? activePid : "",
+    projectKey: effScope === "project" ? projInfo?.projectKey || "" : "",
+    workspaceRoot: effScope === "project" ? projInfo?.workspaceRoot || "" : "",
+  };
+  const localMachineEnv = String(snap?.localEnvironmentId || "").trim().toLowerCase();
+  const envIdRaw = String(active?.environmentId || "local").trim();
+  const envIdLower = envIdRaw.toLowerCase();
+  const isLocalEnv = !envIdLower || envIdLower === "local" || Boolean(localMachineEnv && envIdLower === localMachineEnv);
+  const effectiveEnvId = isLocalEnv ? "local" : envIdRaw;
+  const usedTok = Number(active?.context?.usedTokens) || 0;
+  const enabled = Boolean(active && isLocalEnv && snap?.modules?.homeStudio !== false && mode !== "off" && !active?.working && usedTok <= 0 && !snap?.focusMode);
+
+  React.useEffect(() => {
+    setManualExpand(false);
+    setHoveredDay(null);
+    setPinnedDay(null);
+  }, [active?.threadKey, mode, effScope, activePid]);
+
+  React.useEffect(() => {
+    if (!enabled) {
+      setCompRect(null);
+      return undefined;
+    }
+    const findComposer = () => {
+      const isVisComposer = (c) => {
+        if (!c || !c.isConnected || c.closest?.("[data-side-chat-pane]")) return false;
+        const cs = typeof getComputedStyle === "function" ? getComputedStyle(c) : null;
+        if (cs && (cs.display === "none" || cs.visibility === "hidden")) return false;
+        const r = typeof c.getBoundingClientRect === "function" ? c.getBoundingClientRect() : null;
+        return Boolean(r && r.width > 0.5 && r.height > 0.5);
+      };
+      let el = null;
+      try {
+        if (typeof host.dom?.composer === "function") {
+          const cand = host.dom.composer();
+          if (isVisComposer(cand)) el = cand;
+        }
+      } catch {}
+      if (!el) {
+        const cands = document.querySelectorAll('[data-chat-composer-main-surface="true"], [data-slot="composer-host"], .mock-composer');
+        for (const c of cands) {
+          if (isVisComposer(c)) { el = c; break; }
+        }
+      }
+      return el;
+    };
+    const measureComposer = () => {
+      const el = findComposer();
+      if (!el || typeof el.getBoundingClientRect !== "function") {
+        setCompRect(null);
+        return null;
+      }
+      const overlayEl = el.closest?.('[data-chat-composer-overlay="true"]');
+      const stackEl = el.closest?.('[data-chat-composer-stack="true"]');
+      const hasCenteredOverlay = Boolean(
+        (overlayEl && overlayEl.classList && overlayEl.classList.contains("inset-0")) ||
+        (stackEl && stackEl.querySelector && stackEl.querySelector('.group\\/draft-hero, .bottom-full'))
+      );
+      const r = el.getBoundingClientRect();
+      const ceilingTop = t3pMeasureComposerCeiling(el, r.top);
+      const next = { left: r.left, width: r.width, top: r.top, ceilingTop, height: r.height, hasCenteredOverlay };
+      setCompRect((prev) =>
+        prev &&
+        Math.abs(prev.left - next.left) < 0.5 &&
+        Math.abs(prev.width - next.width) < 0.5 &&
+        Math.abs(prev.top - next.top) < 0.5 &&
+        Math.abs(prev.ceilingTop - next.ceilingTop) < 0.5 &&
+        Math.abs(prev.height - next.height) < 0.5 &&
+        prev.hasCenteredOverlay === next.hasCenteredOverlay
+          ? prev
+          : next
+      );
+      return { el, ceilingTop };
+    };
+    let ro = null;
+    let observedComp = null;
+    let observedConv = null;
+    const syncObservers = (compEl) => {
+      if (typeof ResizeObserver !== "function") return;
+      const convEl = t3pFindVisibleConv();
+      if (compEl === observedComp && convEl === observedConv) return;
+      if (ro) ro.disconnect();
+      observedComp = compEl;
+      observedConv = convEl;
+      if (compEl || convEl) {
+        ro = new ResizeObserver(() => { measureComposer(); });
+        if (compEl) ro.observe(compEl);
+        if (convEl && convEl !== compEl) ro.observe(convEl);
+      } else {
+        ro = null;
+      }
+    };
+    const checkEmpty = () => {
+      const scope = t3pFindVisibleConv();
+      if (!scope) {
+        setIsEmptyDom(true);
+      } else {
+        const msgs = scope.querySelectorAll('[data-message-role="user"], [data-message-role="assistant"], .mock-user-msg, .mock-assistant-text');
+        let realCount = 0;
+        for (const m of msgs) {
+          if (!m || m.closest(".t3p-home-studio, .t3p-dock, .t3p-modal, .t3p-popover, [data-side-chat-pane]")) continue;
+          const cs = typeof getComputedStyle === "function" ? getComputedStyle(m) : null;
+          if (cs && (cs.display === "none" || cs.visibility === "hidden")) continue;
+          realCount += 1;
+        }
+        setIsEmptyDom(realCount === 0);
+      }
+      const measured = measureComposer();
+      if (mode === "auto") {
+        setExtFound(t3pHasExternalEmptyCard(measured ? measured.ceilingTop : undefined));
+      } else {
+        setExtFound(false);
+      }
+      syncObservers(measured ? measured.el : null);
+    };
+    const onResize = () => { measureComposer(); };
+    window.addEventListener("resize", onResize);
+    checkEmpty();
+    if (typeof MutationObserver !== "function") {
+      return () => {
+        window.removeEventListener("resize", onResize);
+        if (ro) ro.disconnect();
+      };
+    }
+    const target = document.body;
+    let tid = 0;
+    const mo = new MutationObserver((recs) => {
+      if (Array.isArray(recs) && recs.length > 0 && recs.every((r) => anchorRef.current && anchorRef.current.contains(r.target))) return;
+      if (tid) return;
+      tid = window.setTimeout(() => { tid = 0; checkEmpty(); }, 180);
+    });
+    mo.observe(target, { childList: true, subtree: true });
+    return () => {
+      window.removeEventListener("resize", onResize);
+      if (ro) ro.disconnect();
+      if (tid) window.clearTimeout(tid);
+      mo.disconnect();
+    };
+  }, [enabled, mode, active?.threadKey]);
+
+  const hasComp = Boolean(compRect && compRect.width >= 200 && compRect.height >= 24 && compRect.top >= 88);
+  const shouldDockComposer = Boolean(
+    enabled &&
+      isEmptyDom &&
+      hasComp &&
+      mode !== "compact" &&
+      !extFound &&
+      compRect?.hasCenteredOverlay
+  );
+
+  React.useEffect(() => {
+    if (typeof document === "undefined" || typeof document.documentElement?.removeAttribute !== "function") return undefined;
+    if (!shouldDockComposer) {
+      document.documentElement.removeAttribute("data-t3p-home-dock");
+      return undefined;
+    }
+    document.documentElement.setAttribute?.("data-t3p-home-dock", "1");
+    let rafId = 0;
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        if (typeof Event === "function") window.dispatchEvent(new Event("resize"));
+      });
+    }
+    return () => {
+      if (rafId && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(rafId);
+      }
+      document.documentElement.removeAttribute?.("data-t3p-home-dock");
+    };
+  }, [shouldDockComposer]);
+
+  React.useEffect(() => {
+    const el = anchorRef.current;
+    if (!el || typeof ResizeObserver !== "function") return undefined;
+    if (el.getAttribute("data-t3p-home-mode") !== "full") return undefined;
+    const measureCard = () => {
+      const hVal = el.offsetHeight || (el.getBoundingClientRect ? el.getBoundingClientRect().height : 0);
+      if (hVal >= 180 && hVal <= 760) {
+        setCardHeightByBucket((prev) =>
+          Math.abs((Number(prev[heightBucket]) || 0) - hVal) < 2
+            ? prev
+            : { ...prev, [heightBucket]: Math.round(hVal) }
+        );
+      }
+    };
+    measureCard();
+    const ro = new ResizeObserver(measureCard);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [enabled, isEmptyDom, hasComp, hsTab, spanDays, mode, manualExpand, extFound, heightBucket]);
+
+  React.useEffect(() => {
+    if (!enabled || !isEmptyDom || !isLocalEnv || typeof fetchHomeStudioStats !== "function") return;
+    const curVer = snap.homeStudioStatsVersion || 0;
+    const verChanged = lastStatsVerRef.current !== curVer;
+    lastStatsVerRef.current = curVer;
+    void fetchHomeStudioStats(verChanged, {
+      scope: effScope,
+      projectId: effScope === "project" ? activePid : "",
+      projectKey: effScope === "project" ? projInfo?.projectKey || "" : "",
+      workspaceRoot: effScope === "project" ? projInfo?.workspaceRoot || "" : "",
+    });
+  }, [enabled, isEmptyDom, isLocalEnv, active?.threadKey, desiredScopeTag, snap.homeStudioStatsVersion]);
+
+  if (!enabled || !isEmptyDom || !active || !hasComp) {
+    return null;
+  }
+
+  const stats = (snap?.homeStudioStatsScope || "all") === desiredScopeTag ? snap?.homeStudioStats || null : null;
+  const makeEmptyDays = (count) =>
+    Array.from({ length: count }, (_, idx) => {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - (count - 1 - idx));
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      return { date: key, turns: 0, threads: 0, tokens: 0, cachedTokens: 0, inputTokens: 0 };
+    });
+  const days = spanDays === 182
+    ? Array.isArray(stats?.days182) && stats.days182.length === 182
+      ? stats.days182
+      : makeEmptyDays(182)
+    : Array.isArray(stats?.days) && stats.days.length === 90
+    ? stats.days
+    : makeEmptyDays(90);
+  const paddedDays = t3pPadCalendarDays(days);
+
+  const totals = stats?.totals || {
+    all: { tokens: 0, cachedTokens: 0, inputTokens: 0, cacheHitPct: null, threads: 0, turns: 0, activeDays: 0, completedTasks: 0, topModel: "" },
+    d30: { tokens: 0, cachedTokens: 0, inputTokens: 0, cacheHitPct: null, threads: 0, turns: 0, activeDays: 0, completedTasks: 0, topModel: "" },
+    d7: { tokens: 0, cachedTokens: 0, inputTokens: 0, cacheHitPct: null, threads: 0, turns: 0, activeDays: 0, completedTasks: 0, topModel: "" },
+  };
+  const scopeTotals = rangeKey === "7" ? totals.d7 : rangeKey === "30" ? totals.d30 : totals.all;
+  const maxDayTok = days.reduce((mx, d) => Math.max(mx, Number(d?.tokens) || 0), 0);
+  const levelOf = (tok) => {
+    const v = Math.max(0, Number(tok) || 0);
+    if (v <= 0 || maxDayTok <= 0) return 0;
+    const ratio = v / maxDayTok;
+    if (ratio < 0.22) return 1;
+    if (ratio < 0.48) return 2;
+    if (ratio < 0.76) return 3;
+    return 4;
+  };
+  const rangeDays = rangeKey === "7" ? 7 : rangeKey === "30" ? 30 : spanDays;
+  const greeting = t3pHomeGreeting(new Date().getHours(), isZh, greetingName);
+  const hub = stats?.prismHub || { ccrSavedTokens: 0, ccrSavedPct: 0, ccrBlobCount: 0, ccrDbBytes: 0, memoryCount: 0 };
+  const streak = Math.max(0, Number(stats?.streakDays) || 0);
+  const pkStart = String(stats?.peakHourStart ?? 20).padStart(2, "0");
+  const pkEnd = String(stats?.peakHourEnd ?? 23).padStart(2, "0");
+  const dbStatus = String(stats?.dbStatus || (stats && stats.ok === false ? "error" : "ok"));
+  const statsLoading = !stats;
+  const statsFailed = Boolean(stats && (stats.ok === false || dbStatus === "error"));
+  const statsMissing = Boolean(stats && dbStatus === "missing");
+  const statsPartial = Boolean(stats && dbStatus === "partial");
+  const partialSet = new Set(Array.isArray(stats?.partialErrors) ? stats.partialErrors : []);
+  const projectFilterUnsupported = Boolean(statsPartial && partialSet.has("project_filter_unsupported"));
+  const statsUnavailable = statsLoading || statsFailed || statsMissing || projectFilterUnsupported;
+  const threadsPartialMissing = statsPartial && partialSet.has("threads_query_failed");
+  const runsPartialMissing = statsPartial && partialSet.has("runs_query_failed");
+  const hasActivity = Boolean(stats && stats.ok !== false && !projectFilterUnsupported && stats.hasActivity);
+  const statusNotice = statsLoading
+    ? tr("正在读取本地统计…", "Loading local stats…")
+    : statsFailed
+    ? tr("本地统计暂不可用", "Local stats unavailable")
+    : statsMissing
+    ? tr("暂未发现本地库", "Local DB not found")
+    : projectFilterUnsupported
+    ? tr("当前库暂不支持按项目筛选", "Per-project filter unsupported on this DB")
+    : statsPartial
+    ? tr("部分统计缺失", "Partial local stats")
+    : "";
+  const isTruncated = Boolean(stats?.truncated);
+  const vw = Math.max(280, Number(window.innerWidth) || 1024);
+  const clampedW = Math.round(Math.min(Math.max(compRect.width, 320), 544, Math.max(240, vw - 24)));
+  const rawCenter = compRect.left + compRect.width / 2;
+  const clampedLeft = Math.round(Math.max(clampedW / 2 + 12, Math.min(vw - clampedW / 2 - 12, rawCenter)));
+  const topSafe = 58;
+  const ceiling = Number.isFinite(compRect.ceilingTop) ? compRect.ceilingTop : compRect.top;
+  const safeBottomY = Math.round(ceiling - 16);
+  const rawAvailH = Math.max(0, safeBottomY - topSafe);
+  if (rawAvailH < 48) {
+    return null;
+  }
+  const canExpandFull = rawAvailH >= 200;
+  const effectiveExpand = manualExpand && canExpandFull;
+  const estH = cardHeight || (vw < 520 ? 529 : 412);
+  const showCompact = !effectiveExpand && (mode === "compact" || !canExpandFull || (mode === "auto" && (extFound || rawAvailH < Math.max(240, Math.min(estH, 540) + 12))));
+  const clampedCardH = Math.min(estH, rawAvailH);
+  const goldenTop = Math.round(topSafe + Math.max(0, (rawAvailH - clampedCardH) * 0.44));
+  const fullMaxH = Math.max(0, Math.floor(safeBottomY - goldenTop));
+  const anchorStyle = {
+    left: clampedLeft + "px",
+    width: clampedW + "px",
+    ...(showCompact && extFound
+      ? { top: "56px", bottom: "auto", maxHeight: Math.floor(rawAvailH) + "px" }
+      : showCompact
+      ? { bottom: Math.round(Math.max(12, window.innerHeight - safeBottomY)) + "px", maxHeight: Math.floor(rawAvailH) + "px" }
+      : { top: goldenTop + "px", bottom: "auto", maxHeight: fullMaxH + "px" }),
+  };
+  const ccrPct = Math.max(0, Math.min(100, Number(hub.ccrSavedPct) || 0));
+  const hitPct = scopeTotals.cacheHitPct !== null && scopeTotals.cacheHitPct !== undefined ? Number(scopeTotals.cacheHitPct) : null;
+  const memPct = Math.min(100, Math.round((Math.min(12, Number(hub.memoryCount) || 0) / 12) * 100));
+  const autoHandoffCount = Object.keys(snap?.handoffLinks || {}).length;
+  const activeTone = t3pResolveCarrierTone(snap?.accentTone || "auto", active?.driver, active?.model);
+  const activeDaysVal = Number.isFinite(Number(scopeTotals.activeDays)) ? Number(scopeTotals.activeDays) : streak;
+  const focusedDay = hoveredDay || pinnedDay;
+
+  const onCleanCache = async () => {
+    if (!isLocalEnv || cleaning || typeof pruneCcrCache !== "function") return;
+    setCleaning(true);
+    try {
+      const prunePayload =
+        effScope === "project"
+          ? {
+              mode: "age",
+              maxAgeDays: 7,
+              environmentId: effectiveEnvId,
+              scope: "project",
+              projectId: activePid,
+              projectKey: projInfo?.projectKey || "",
+              workspaceRoot: projInfo?.workspaceRoot || "",
+            }
+          : { mode: "age", maxAgeDays: 7, environmentId: effectiveEnvId };
+      const res = await pruneCcrCache(prunePayload);
+      if (res && res.ok && typeof fetchHomeStudioStats === "function") {
+        void fetchHomeStudioStats(true, latestScopeRef.current);
+      }
+      const cnt = Number(res?.deletedCount) || 0;
+      notify?.(
+        res && res.ok
+          ? cnt > 0
+            ? tr(`已清理 ${cnt} 条过期缓存`, `Pruned ${cnt} stale entries`)
+            : tr("没有超过 7 天的过期缓存", "No stale entries older than 7d")
+          : tr("清理失败，请稍后重试", "Prune failed, try again")
+      );
+    } finally {
+      setCleaning(false);
+    }
+  };
+
+  const hubError = Boolean(statsLoading || statsFailed || hub.ccrError);
+  const hubMissing = !hubError && Boolean(hub.ccrMissing);
+  if (showCompact) {
+    const compactText = statsUnavailable
+      ? statusNotice
+      : statsPartial
+      ? tr(`部分统计缺失${isTruncated ? " · 近 1 万轮" : ""}`, `Partial stats${isTruncated ? " · Last 10k" : ""}`)
+      : tr(
+          `近 30 天 ${t3pFmtTok(totals.d30.tokens)}${isTruncated ? " (近 1 万轮)" : ""} · 连续 ${streak} 天 · 缓存${hubError ? " —" : hubMissing ? " 未启用" : `省 ${ccrPct}%`}`,
+          `30d ${t3pFmtTok(totals.d30.tokens)}${isTruncated ? " (10k)" : ""} · ${streak}d streak · Cache ${hubError ? "—" : hubMissing ? "unused" : `${ccrPct}%`}`
+        );
+    return h(
+      "div",
+      {
+        ref: anchorRef,
+        className: "t3p-home-studio is-compact",
+        "data-t3p-home-studio": "1",
+        "data-t3p-home-mode": "compact",
+        "data-t3p-tone": activeTone,
+        style: anchorStyle,
+      },
+      h("span", { className: "t3p-hs-compact-greet" }, greeting),
+      h("span", { className: "t3p-hs-compact-stats t3p-num" }, compactText),
+      canExpandFull
+        ? h(
+            "button",
+            {
+              type: "button",
+              className: "t3p-hs-chip",
+              "data-t3p-hs-expand": "1",
+              onClick: () => setManualExpand(true),
+            },
+            tr("展开", "Expand")
+          )
+        : null
+    );
+  }
+
+  const kpis = statsUnavailable
+    ? [
+        [tr("会话数", "Threads"), "—", "—"],
+        [tr("轮次数", "Turns"), "—", "—"],
+        [tr("Token 总量", "Total Tokens"), "—", "—"],
+        [tr("活跃天数", "Active Days"), "—", "—"],
+        [tr("缓存命中率", "Cache Hit"), "—", "—"],
+        [tr("主力模型", "Top Model"), "—", "—"],
+      ]
+    : [
+        [tr("会话数", "Threads"), threadsPartialMissing ? "—" : String(scopeTotals.threads), runsPartialMissing ? tr("任务统计缺失", "Tasks unavailable") : tr(`完成 ${scopeTotals.completedTasks} 项`, `${scopeTotals.completedTasks} done`)],
+        [tr("轮次数", "Turns"), String(scopeTotals.turns), isTruncated ? tr("近 1 万轮", "Last 10k") : effScope === "project" ? tr("当前项目", "Project") : tr("仅本地", "Local")],
+        [tr("Token 总量", "Total Tokens"), t3pFmtTok(scopeTotals.tokens), effScope === "project" ? tr("当前项目", "Project") : tr("仅本地", "Local only")],
+        [tr("活跃天数", "Active Days"), String(activeDaysVal), tr(`连续 ${streak} 天`, `${streak}d streak`)],
+        [tr("缓存命中率", "Cache Hit"), hitPct === null ? "—" : `${hitPct}%`, effScope === "project" ? tr("当前项目", "Project") : tr("仅本地", "Local only")],
+        [tr("主力模型", "Top Model"), scopeTotals.topModel || "—", hasActivity ? tr(`高峰 ${pkStart}–${pkEnd}`, `Peak ${pkStart}–${pkEnd}`) : "—"],
+      ];
+
+  return h(
+    "section",
+    {
+      ref: anchorRef,
+      className: "t3p-home-studio",
+      "data-t3p-home-studio": "1",
+      "data-t3p-home-mode": "full",
+      "data-t3p-tone": activeTone,
+      "aria-label": tr("空会话工作台概览", "Home Studio"),
+      style: anchorStyle,
+    },
+    h(
+      "div",
+      { className: "t3p-hs-ext-greet", "data-t3p-hs-greet": "1" },
+      h(
+        "span",
+        { className: "t3p-hs-mark", "aria-hidden": "true" },
+        h(
+          "svg",
+          { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" },
+          h("path", { d: "M12 3L4.5 20L12 15.8L19.5 20L12 3Z" })
+        )
+      ),
+      h("h2", { className: "t3p-hs-greet" }, greeting)
+    ),
+    h(
+      "div",
+      { className: "t3p-hs-card" },
+      h(
+        "div",
+        { className: "t3p-hs-topbar" },
+        h(
+          "div",
+          { className: "t3p-hs-tabs", role: "tablist", "aria-label": tr("工作台视图", "Studio view") },
+          [["overview", tr("概览", "Overview")], ["hub", tr("压缩中枢", "Context Hub")]].map(([tk, label]) =>
+            h(
+              "button",
+              {
+                key: tk,
+                type: "button",
+                role: "tab",
+                "aria-selected": hsTab === tk ? "true" : "false",
+                className: "t3p-hs-tab" + (hsTab === tk ? " is-on" : ""),
+                "data-t3p-hs-tab": tk,
+                onClick: () => setHsTab(tk),
+              },
+              label
+            )
+          )
+        ),
+        h(
+          "div",
+          { className: "t3p-hs-topbar-r" },
+          activePid
+            ? h(
+                "div",
+                { className: "t3p-hs-ranges t3p-hs-scope", role: "group", "aria-label": tr("项目范围", "Project scope") },
+                [["all", tr("全部", "All")], ["project", tr("当前", "Here")]].map(([sk, label]) =>
+                  h(
+                    "button",
+                    {
+                      key: sk,
+                      type: "button",
+                      className: "t3p-hs-range-btn" + (effScope === sk ? " is-on" : ""),
+                      "data-t3p-hs-scope": sk,
+                      onClick: () => setScopeMode(sk),
+                    },
+                    label
+                  )
+                )
+              )
+            : null,
+          hsTab === "overview"
+            ? h(
+                "div",
+                { className: "t3p-hs-ranges", role: "group", "aria-label": tr("统计范围", "Range") },
+                [["all", tr("全部", "All")], ["30", tr("30 天", "30d")], ["7", tr("7 天", "7d")]].map(([rk, label]) =>
+                  h(
+                    "button",
+                    {
+                      key: rk,
+                      type: "button",
+                      className: "t3p-hs-range-btn" + (rangeKey === rk ? " is-on" : ""),
+                      "data-t3p-hs-range": rk,
+                      onClick: () => setRangeKey(rk),
+                    },
+                    label
+                  )
+                )
+              )
+            : h("span", { className: "t3p-hs-live" }, tr("● 本地", "● Local")),
+          manualExpand
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  className: "t3p-hs-chip",
+                  "data-t3p-hs-collapse": "1",
+                  onClick: () => setManualExpand(false),
+                },
+                tr("收起", "Fold")
+              )
+            : null
+        )
+      ),
+      hsTab === "overview"
+        ? h(
+            "div",
+            { className: "t3p-hs-overview" },
+            h(
+              "div",
+              { className: "t3p-hs-kpi-grid", "data-t3p-hs-kpis": "1" },
+              kpis.map(([lbl, val, sub]) =>
+                h(
+                  "div",
+                  { key: lbl, className: "t3p-hs-kpi" },
+                  h("span", { className: "t3p-hs-kpi-lbl" }, lbl),
+                  h("strong", { className: "t3p-hs-kpi-val t3p-num" }, val),
+                  h("span", { className: "t3p-hs-kpi-sub" }, sub)
+                )
+              )
+            ),
+            statsUnavailable
+              ? h("div", { className: "t3p-hs-empty", "data-t3p-hs-empty": "1" }, statusNotice)
+              : h(
+                  "div",
+                  {
+                    className: "t3p-hs-grid is-cal" + (spanDays === 182 ? " is-182" : " is-90"),
+                    "data-t3p-hs-grid": "1",
+                    "data-t3p-hs-span": String(spanDays),
+                    onMouseLeave: () => setHoveredDay(null),
+                  },
+                  paddedDays.map((d) => {
+                    if (d.pad) {
+                      return h("span", { key: d.key, className: "t3p-hs-cell is-pad", "aria-hidden": "true" });
+                    }
+                    const dayIdx = days.indexOf(d);
+                    const offset = days.length - 1 - dayIdx;
+                    const lv = levelOf(d.tokens);
+                    const dim = offset >= rangeDays;
+                    const isPinned = Boolean(pinnedDay && pinnedDay.date === d.date);
+                    const ariaTxt = tr(
+                      `${d.date} · ${d.turns} 轮 · ${t3pFmtTok(d.tokens)} Token`,
+                      `${d.date} · ${d.turns} turns · ${t3pFmtTok(d.tokens)} tokens`
+                    );
+                    const togglePin = () => setPinnedDay((prev) => (prev && prev.date === d.date ? null : d));
+                    return h("button", {
+                      key: d.date,
+                      type: "button",
+                      className: "t3p-hs-cell" + (dim ? " is-dim" : "") + (isPinned ? " is-pinned" : ""),
+                      "data-lv": String(lv),
+                      "data-date": d.date,
+                      "aria-label": ariaTxt,
+                      title: ariaTxt,
+                      "aria-pressed": isPinned ? "true" : "false",
+                      tabIndex: 0,
+                      onMouseEnter: () => setHoveredDay(d),
+                      onFocus: () => setHoveredDay(d),
+                      onBlur: () => setHoveredDay((prev) => (prev && prev.date === d.date ? null : prev)),
+                      onClick: togglePin,
+                      onKeyDown: (ev) => {
+                        if (ev.key === "Escape") { setPinnedDay(null); setHoveredDay(null); }
+                      },
+                    });
+                  })
+                ),
+            h(
+              "div",
+              { className: "t3p-hs-tip t3p-mono t3p-num", "data-t3p-hs-tip": "1" },
+              h(
+                "span",
+                null,
+                !statsUnavailable && focusedDay
+                  ? tr(
+                      `${focusedDay.date} · ${focusedDay.threads} 会话 · ${t3pFmtTok(focusedDay.tokens)} Token${pinnedDay && pinnedDay.date === focusedDay.date ? "（已锁）" : ""}`,
+                      `${focusedDay.date} · ${focusedDay.threads} chats · ${t3pFmtTok(focusedDay.tokens)} tok${pinnedDay && pinnedDay.date === focusedDay.date ? " (pinned)" : ""}`
+                    )
+                  : statusNotice || tr("悬停或点击方格查看当天本地统计", "Hover or click a tile for daily stats")
+              ),
+              h(
+                "span",
+                { className: "t3p-hs-tip-r" },
+                !statsUnavailable
+                  ? h(
+                      "span",
+                      { className: "t3p-hs-legend", "data-t3p-hs-legend": "1", "aria-hidden": "true" },
+                      h("span", null, tr("少", "Less")),
+                      [0, 1, 2, 3, 4].map((lv) => h("i", { key: lv, className: "t3p-hs-swatch", "data-lv": String(lv) })),
+                      h("span", null, tr("多", "More"))
+                    )
+                  : null,
+                h(
+                  "span",
+                  null,
+                  statsUnavailable
+                    ? "—"
+                    : rangeKey === "all" && spanDays === 182
+                    ? tr(isTruncated ? "半年 · 近 1 万轮" : `半年 · ${effScope === "project" ? "当前" : "本机"}`, isTruncated ? "6m · Last 10k" : `6m · ${effScope === "project" ? "Project" : "Local"}`)
+                    : tr(isTruncated ? `${rangeDays} 天 · 近 1 万轮` : `${rangeDays} 天 · ${effScope === "project" ? "当前" : "本机"}`, isTruncated ? `${rangeDays}d · Last 10k` : `${rangeDays}d · ${effScope === "project" ? "Project" : "Local"}`)
+                )
+              )
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "t3p-hs-metaphor t3p-num",
+                "data-t3p-hs-metaphor": "1",
+                disabled: statsUnavailable,
+                title: statsUnavailable ? statusNotice : tr("点击切换名著比喻", "Click to cycle classic comparison"),
+                onClick: () => { if (!statsUnavailable) setMetaIdx((v) => (v + 1) % 6); },
+              },
+              statsUnavailable
+                ? statusNotice
+                : hasActivity
+                ? t3pHomeMetaphor(scopeTotals.tokens, metaIdx, isZh)
+                : tr("发第一条消息即可点亮轨迹", "Send a message to light up your map")
+            )
+          )
+        : h(
+            "div",
+            { className: "t3p-hs-hub", "data-t3p-hs-hub": "1" },
+            h(
+              "div",
+              { className: "t3p-hs-bars" },
+              h(
+                "div",
+                { className: "t3p-hs-bar-item" },
+                h(
+                  "div",
+                  { className: "t3p-hs-bar-top" },
+                  h("span", null, tr("本地缓存节省", "Local Cache Saved")),
+                  h(
+                    "span",
+                    { className: "t3p-mono t3p-num" },
+                    hubError ? "—" : hubMissing ? tr("未启用", "Unused") : `${ccrPct}%`,
+                    !hubError && !hubMissing && hub.ccrSavedTokens > 0
+                      ? h("i", null, tr(` 省 ${t3pFmtTok(hub.ccrSavedTokens)}`, ` ${t3pFmtTok(hub.ccrSavedTokens)}`))
+                      : null
+                  )
+                ),
+                h("div", { className: "t3p-hs-track" }, h("div", { className: "t3p-hs-fill is-1", style: { width: `${hubError || hubMissing ? 0 : Math.max(0, Math.min(100, ccrPct))}%` } }))
+              ),
+              h(
+                "div",
+                { className: "t3p-hs-bar-item" },
+                h(
+                  "div",
+                  { className: "t3p-hs-bar-top" },
+                  h("span", null, tr("本地缓存命中", "Cache Hit Rate")),
+                  h("span", { className: "t3p-mono t3p-num" }, !statsUnavailable && hitPct !== null ? `${hitPct}%` : "—")
+                ),
+                h("div", { className: "t3p-hs-track" }, h("div", { className: "t3p-hs-fill is-2", style: { width: `${!statsUnavailable && hitPct !== null ? Math.max(0, Math.min(100, hitPct)) : 0}%` } }))
+              ),
+              h(
+                "div",
+                { className: "t3p-hs-bar-item" },
+                h(
+                  "div",
+                  { className: "t3p-hs-bar-top" },
+                  h("span", null, tr("跨引擎项目记忆", "Project Memory")),
+                  h("span", { className: "t3p-mono t3p-num" }, hubError || hubMissing ? "—" : tr(`${hub.memoryCount} 项`, `${hub.memoryCount} items`))
+                ),
+                h("div", { className: "t3p-hs-track" }, h("div", { className: "t3p-hs-fill is-3", style: { width: `${hubError || hubMissing ? 0 : memPct}%` } }))
+              )
+            ),
+            h(
+              "div",
+              { className: "t3p-hs-foot t3p-num" },
+              h(
+                "div",
+                { className: "t3p-hs-foot-row" },
+                h("span", null, tr(`近期接力记录 ${autoHandoffCount} 条`, `Recent handoffs: ${autoHandoffCount}`)),
+                h("button", { type: "button", className: "t3p-hs-chip", "data-t3p-hs-open-context": "1", onClick: () => openToolbox && openToolbox("context") }, tr("详情", "Open"))
+              ),
+              h(
+                "div",
+                { className: "t3p-hs-foot-row" },
+                h(
+                  "span",
+                  null,
+                  hubError
+                    ? tr("缓存统计暂不可用", "Cache stats unavailable")
+                    : hubMissing
+                    ? tr("尚无缓存库", "No cache DB yet")
+                    : tr(`本地缓存 ${t3pFmtBytes(hub.ccrDbBytes)}`, `Cache ${t3pFmtBytes(hub.ccrDbBytes)}`)
+                ),
+                h("button", { type: "button", className: "t3p-hs-chip", "data-t3p-hs-clean": "1", disabled: cleaning || hubError || hubMissing, onClick: onCleanCache }, cleaning ? tr("清理中", "…") : tr("清理", "Prune"))
+              )
+            )
+          )
+    )
   );
 }
