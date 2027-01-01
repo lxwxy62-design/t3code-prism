@@ -1584,7 +1584,7 @@ class SafeInstallTests(unittest.TestCase):
             bdir_a = safe_install.resolve_install_backup_dir(asar_a, safe_install.DEFAULT_BACKUP_DIR)
             bdir_b = safe_install.resolve_install_backup_dir(asar_b, safe_install.DEFAULT_BACKUP_DIR)
             self.assertNotEqual(bdir_a, bdir_b)
-            self.assertEqual(safe_install.resolve_install_backup_dir(asar_a, root / "custom-bak"), root / "custom-bak")
+            self.assertEqual(safe_install.resolve_install_backup_dir(asar_a, root / "custom-bak"), (root / "custom-bak").resolve())
 
             # Permanent baseline survives prune_backups while rolling keeps 2
             bak_dir = root / "baks"
@@ -1834,6 +1834,7 @@ class SafeInstallTests(unittest.TestCase):
             )
             buf = io.StringIO()
             with mock.patch.object(safe_install, "get_t3_processes", return_value=[]), \
+                 mock.patch.object(safe_install, "_pid_exists", return_value=False), \
                  redirect_stdout(buf):
                 rc = safe_install.main([
                     "--status", "--json",
