@@ -1572,7 +1572,7 @@ class SafeInstallTests(unittest.TestCase):
     def test_v020_isolated_backups_baseline_restore_startepoch_and_doctor(self) -> None:
         self.assertIn("0.19.0", safe_install.KNOWN_PRIOR_PRISM_VERSIONS)
         with tempfile.TemporaryDirectory(prefix="t3p_v020_") as td:
-            root = Path(td)
+            root = Path(td).resolve()
             asar_a = root / "inst_a" / "resources" / "server.asar"
             asar_b = root / "inst_b" / "resources" / "server.asar"
             asar_a.parent.mkdir(parents=True)
