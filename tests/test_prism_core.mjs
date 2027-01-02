@@ -5818,7 +5818,7 @@ test("v0.20.0 polish regressions: MCP --self-test/--version, project-memory muta
   // 1. MCP --version & --self-test
   const verRes = spawnSync(process.execPath, [mcpPath, "--version"], { encoding: "utf8" });
   assert.equal(verRes.status, 0, verRes.stderr);
-  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.1/);
+  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.2/);
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "t3p-v020-pol-"));
   const dataDir = path.join(tmpDir, "data");
@@ -6225,7 +6225,7 @@ test("v0.21.0 Astra R1 regressions (all 6 P1 + 7 P2 fixes)", async () => {
       fs.readFile(path.join(ROOT, "prism.css"), "utf8"),
       fs.readFile(path.join(ROOT, "CHANGELOG.md"), "utf8"),
     ]);
-    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && srvSrc.includes(': "0.22.1";'), "PLUGIN_VERSION fallback must be 0.22.1");
+    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && !srvSrc.includes(': "0.22.1";') && srvSrc.includes(': "0.22.2";'), "PLUGIN_VERSION fallback must be 0.22.2");
     assert.ok(srvSrc.includes("if (canCache && value.ok === true && value.dbStatus === \"ok\")"), "force refresh must update cache when ok");
     assert.ok(webSrc.includes("confirm: Boolean(active?.awaiting)") && !webSrc.includes("awaitingConfirmation"), "web.js must use active.awaiting");
     assert.ok(webSrc.includes("state.homeStudioStatsAt = 0;"), "web.js must invalidate homeStudioStats cache on mutations");
@@ -7240,7 +7240,7 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
     // P2-1/P2-3/P2-4/P2-5/P2-7 structural & runtime guards
     assert.ok(vialSrc.includes('scope: "project"') && vialSrc.includes("workspaceRoot: projInfo?.workspaceRoot"), "vial.js must pass scoped project payload to prune & stats");
     assert.ok(vialSrc.includes("[enabled, isEmptyDom, hasComp, hsTab, spanDays, mode, manualExpand, extFound, heightBucket]"), "cardHeight ResizeObserver must depend on hasComp and heightBucket");
-    assert.ok(vialSrc.includes(".t3p-home-studio, .t3p-dock, .t3p-modal, [data-side-chat-pane]") && vialSrc.includes(".t3p-home-studio, .t3p-dock, .t3p-modal, .t3p-popover, [data-side-chat-pane]"), "empty-state checks must exclude side-chat pane");
+    assert.ok(vialSrc.includes("[data-side-chat-pane]") && vialSrc.includes("const ignoreAnc = ") && vialSrc.includes("[data-workspace-area='details']") && vialSrc.includes(".t3p-home-studio, .t3p-dock, .t3p-modal, .t3p-popover, [data-side-chat-pane]"), "empty-state checks must exclude side-chat pane and details panel");
     assert.ok(cssSrc.includes(".t3p-thought-zh-only:not(.is-showing-raw),") && cssSrc.includes(':not(summary):not(summary *):has(button, [role="button"], summary) { font-size: 0 !important; line-height: 0 !important; }') && cssSrc.includes(':is(button, [role="button"], summary):not(.t3p-thought-raw-btn) { font-size: 12px !important; line-height: 1.4 !important; }'), "ZH-only mode must hide bare text nodes even inside styled button wrappers while keeping summary & nested controls readable");
     assert.ok(webSrc.includes("lowQuotaBreath, resolvedTone, snap.accentTone, snap.rimMode"), "rim/aura useEffect must depend on snap.accentTone");
     assert.ok(vialSrc.includes("if (res && res.ok && typeof fetchHomeStudioStats === \"function\")") && vialSrc.includes("fetchHomeStudioStats(true, latestScopeRef.current)"), "onCleanCache must only refresh on ok using live scope ref");
@@ -9696,7 +9696,306 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
       // P2-8: no stale v0.15.0 / v0.20.0 file-header declarations in runtime JS/CSS/MJS
       for (const f of ["physics.js", "shader.js", "toolbox.js", "effort.js", "settings.js", "vial.js", "web.js", "prism.css", "enhance.js", "lib/prism-storage.mjs"]) {
         const firstLine = (await fs.readFile(path.join(ROOT, f), "utf8")).split(/\r?\n/, 1)[0];
-        assert.ok(firstLine.includes("v0.22.1"), `P2-8: ${f} header must declare v0.22.1, got: ${firstLine}`);
+        assert.ok(firstLine.includes("v0.22.2"), `P2-8: ${f} header must declare v0.22.2, got: ${firstLine}`);
+      }
+
+      // Real T3 Code host command & shortcut validation (prevents Alt+Shift+F activate() crash)
+      {
+        const manifest = JSON.parse(await fs.readFile(path.join(ROOT, "plugin.json"), "utf8"));
+        const ENTRY_ID_RE = /^[A-Za-z0-9][\w.-]{0,63}$/;
+        const t3xParseShortcut = (spec, mac) => {
+          if (typeof spec !== "string") return null;
+          const parts = spec.toLowerCase().split("+").map((s) => s.trim());
+          const key = parts.pop();
+          const mods = new Set(parts);
+          if (!key || mods.size !== parts.length || parts.some((m) => !["mod", "ctrl", "meta", "alt", "shift"].includes(m))) return null;
+          if (!["mod", "ctrl", "meta"].some((m) => mods.has(m)) && !/^f([1-9]|1[0-2])$/.test(key)) return null;
+          const mod = mods.has("mod");
+          return { key, meta: mods.has("meta") || (mod && mac), ctrl: mods.has("ctrl") || (mod && !mac), alt: mods.has("alt"), shift: mods.has("shift") };
+        };
+        const webParts = await Promise.all(manifest.entries.web.map((f) => fs.readFile(path.join(ROOT, f), "utf8")));
+        const registeredCmds = [];
+        const noopFn = () => () => {};
+        const cmdCtx = vm.createContext({
+          window: { addEventListener: noopFn, removeEventListener: noopFn, setTimeout: () => 1, clearTimeout: noopFn, setInterval: () => 1, clearInterval: noopFn, dispatchEvent: noopFn, matchMedia: () => ({ matches: false, addEventListener: noopFn, removeEventListener: noopFn }) },
+          document: { documentElement: { getAttribute: () => null, classList: { contains: () => false }, setAttribute: noopFn, removeAttribute: noopFn, style: { setProperty: noopFn, removeProperty: noopFn } }, body: { appendChild: noopFn, prepend: noopFn, querySelectorAll: () => [], querySelector: () => null }, addEventListener: noopFn, removeEventListener: noopFn, createElement: () => ({ style: {}, setAttribute: noopFn, removeAttribute: noopFn, appendChild: noopFn, addEventListener: noopFn, removeEventListener: noopFn, remove: noopFn, classList: { add: noopFn, remove: noopFn, toggle: noopFn } }) },
+          navigator: { platform: "Win32" },
+          host: {
+            id: manifest.id,
+            manifest: structuredClone(manifest),
+            React: { createElement: () => null, Fragment: Symbol("F"), useState: (v) => [v, noopFn], useEffect: noopFn, useRef: (v) => ({ current: v }), useMemo: (fn) => fn(), useCallback: (fn) => fn, useSyncExternalStore: (_s, g) => g() },
+            h: () => null,
+            register: () => noopFn,
+            commands: {
+              register(cmd) {
+                assert.ok(typeof cmd?.id === "string" && ENTRY_ID_RE.test(cmd.id), `Invalid command id: ${cmd?.id}`);
+                assert.equal(registeredCmds.includes(cmd.id), false, `Duplicate command id: ${cmd.id}`);
+                assert.ok(typeof cmd.run === "function" && cmd.title, `Command missing title/run: ${cmd.id}`);
+                if (cmd.shortcut !== undefined) {
+                  assert.ok(t3xParseShortcut(cmd.shortcut, false), `Invalid Win shortcut for ${cmd.id}: ${cmd.shortcut}`);
+                  assert.ok(t3xParseShortcut(cmd.shortcut, true), `Invalid Mac shortcut for ${cmd.id}: ${cmd.shortcut}`);
+                }
+                registeredCmds.push(cmd.id);
+                return noopFn;
+              },
+            },
+            settings: noopFn,
+            openSettings: noopFn,
+            contextMenu: noopFn,
+            confirm: async () => true,
+            dom: { composer: () => null },
+            storage: { get: (_k, fb) => fb, set: async () => true, subscribe: () => noopFn, use: (_k, fb) => fb },
+            files: { list: () => [], text: () => "", url: () => null },
+            style: () => noopFn,
+            onDispose: noopFn,
+            chat: { last: () => null },
+            agent: { useLimits: () => null, useSend: () => null, useThreads: () => [], useProviders: () => [], useProjects: () => [] },
+            server: { call: async () => ({ ok: true }), on: () => noopFn },
+            lang: () => "zh",
+            useLang: () => "zh",
+            t: (zh) => zh,
+          },
+          Date, Math, Number, String, Array, Object, Boolean, RegExp, Set, Map, Float32Array, JSON, URL, Promise, Error, Intl, console,
+        });
+        vm.runInContext(`"use strict";\n${webParts.join("\n;\n")}`, cmdCtx);
+        assert.deepEqual(registeredCmds, ["open-toolbox", "compact-safe", "find"]);
+      }
+
+      // v0.22.2 real-host regressions: local-env retry + HostEnvironmentsReader + DOM scoping/anti-flicker/ceiling
+      {
+        const manifest = JSON.parse(await fs.readFile(path.join(ROOT, "plugin.json"), "utf8"));
+        const webParts = await Promise.all(manifest.entries.web.map((f) => fs.readFile(path.join(ROOT, f), "utf8")));
+        const vialSrc = await fs.readFile(path.join(ROOT, "vial.js"), "utf8");
+        const flush = () => new Promise((r) => setImmediate(r));
+
+        // 1) local-env-id retry recovers from cold-start rejection & clears timer on dispose
+        const timers = new Map();
+        const cleared = [];
+        let nextTid = 1;
+        let callCount = 0;
+        let disposeFn = null;
+        let lastAppComp = null;
+        let lastOverlayComp = null;
+        let lastHomeProps = null;
+        const makeEl = (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat(Infinity) });
+        const runCompTree = (node, effects) => {
+          if (!node || typeof node !== "object") return;
+          if (Array.isArray(node)) { node.forEach((n) => runCompTree(n, effects)); return; }
+          if (typeof node.tag === "function") {
+            const out = node.tag(node.props || {});
+            if (node.tag.name === "T3PHomeStudio") lastHomeProps = node.props;
+            runCompTree(out, effects);
+            return;
+          }
+          if (node.children) node.children.forEach((c) => runCompTree(c, effects));
+        };
+        const mkCtx = ({ serverCall, envList }) => {
+          const effects = [];
+          const noop = () => () => {};
+          const ctx = vm.createContext({
+            window: {
+              innerWidth: 1600,
+              innerHeight: 1080,
+              addEventListener: noop,
+              removeEventListener: noop,
+              setTimeout: (fn, ms) => { const id = nextTid++; timers.set(id, { fn, ms }); return id; },
+              clearTimeout: (id) => { cleared.push(id); timers.delete(id); },
+              setInterval: () => 999,
+              clearInterval: noop,
+              dispatchEvent: noop,
+              requestAnimationFrame: () => 1,
+              cancelAnimationFrame: noop,
+              matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
+            },
+            document: {
+              documentElement: { getAttribute: () => null, classList: { contains: () => false }, setAttribute: noop, removeAttribute: noop, style: { setProperty: noop, removeProperty: noop } },
+              body: { appendChild: noop, prepend: noop, querySelectorAll: () => [], querySelector: () => null },
+              querySelectorAll: () => [],
+              querySelector: () => null,
+              addEventListener: noop,
+              removeEventListener: noop,
+              createElement: () => ({ style: {}, setAttribute: noop, removeAttribute: noop, appendChild: noop, addEventListener: noop, removeEventListener: noop, remove: noop, classList: { add: noop, remove: noop, toggle: noop } }),
+            },
+            navigator: { platform: "Win32" },
+            host: {
+              id: manifest.id,
+              manifest: structuredClone(manifest),
+              React: {
+                createElement: makeEl,
+                Fragment: Symbol("F"),
+                useState: (v) => [typeof v === "function" ? v() : v, noop],
+                useEffect: (fn) => { effects.push(fn); },
+                useRef: (v) => ({ current: v }),
+                useMemo: (fn) => fn(),
+                useCallback: (fn) => fn,
+                useSyncExternalStore: (_s, g) => g(),
+              },
+              h: makeEl,
+              register: (slot, comp) => {
+                if (slot === "app") lastAppComp = comp;
+                if (slot === "chat.overlay") lastOverlayComp = comp;
+                return noop;
+              },
+              commands: { register: () => noop },
+              settings: noop,
+              openSettings: noop,
+              contextMenu: noop,
+              confirm: async () => true,
+              dom: { composer: () => null },
+              storage: { get: (_k, fb) => fb, set: async () => true, subscribe: () => noop, use: (_k, fb) => fb },
+              files: { list: () => [], text: () => "", url: () => null },
+              style: () => noop,
+              onDispose: (fn) => { disposeFn = fn; },
+              chat: { last: () => null },
+              agent: {
+                useLimits: () => null,
+                useSend: () => null,
+                useThreads: () => [],
+                useProviders: () => [],
+                useProjects: () => [],
+                useEnvironments: () => envList,
+              },
+              server: { call: serverCall, on: () => noop },
+              lang: () => "zh",
+              useLang: () => "zh",
+              t: (zh) => zh,
+            },
+            Date, Math, Number, String, Array, Object, Boolean, RegExp, Set, Map, Float32Array, JSON, URL, Promise, Error, Intl, console,
+          });
+          ctx._effects = effects;
+          return ctx;
+        };
+
+        // Case A: local-env-id fails first time, succeeds on retry; primary:true UUID enables immediately even before retry
+        const localUuid = "3741c4b2-1e89-4bb8-bb7d-b2e2bd72a64d";
+        const remoteUuid = "99999999-1111-2222-3333-444444444444";
+        const ctxA = mkCtx({
+          envList: [
+            { environmentId: localUuid, name: "This PC", primary: true },
+            { environmentId: remoteUuid, name: "Remote Box", primary: false },
+          ],
+          serverCall: async (name) => {
+            if (name === "local-env-id") {
+              callCount += 1;
+              if (callCount === 1) throw new Error("server_not_ready");
+              return { ok: true, localEnvironmentId: localUuid };
+            }
+            return { ok: true };
+          },
+        });
+        vm.runInContext(`"use strict";\n${webParts.join("\n;\n")}`, ctxA);
+        await flush();
+        assert.equal(callCount, 1, "initial local-env-id attempt should fire once");
+        assert.equal(timers.size, 1, "failed initial local-env-id must schedule a retry timer");
+        // Mount AppMount and flush effects -> HostEnvironmentsReader sets primary UUID synchronously!
+        runCompTree(makeEl(lastAppComp, {}), ctxA._effects);
+        while (ctxA._effects.length) { const fn = ctxA._effects.shift(); fn(); }
+        runCompTree(makeEl(lastAppComp, {}), ctxA._effects);
+        assert.equal(lastHomeProps?.snap?.localEnvironmentId, localUuid, "HostEnvironmentsReader must expose primary:true UUID even when local-env-id failed");
+        // Trigger the 1200ms local-env-id retry timer -> succeeds on callCount === 2 and schedules no further >=1000ms retry timers
+        const retryEntry = [...timers.entries()].find(([, v]) => v.ms === 1200);
+        assert.ok(retryEntry, "must find 1200ms local-env-id retry timer");
+        const [retryId, retryObj] = retryEntry;
+        timers.delete(retryId);
+        retryObj.fn();
+        await flush();
+        assert.equal(callCount, 2, "retry timer must call local-env-id again and recover");
+        assert.equal([...timers.values()].filter((v) => v.ms >= 1000).length, 0, "no further local-env-id retries after success");
+        // Remote env check: primary:false UUID must NOT match localEnvironmentId
+        assert.notEqual(remoteUuid, lastHomeProps?.snap?.localEnvironmentId);
+        disposeFn();
+
+        // Case B: dispose() cancels pending local-env-id retry timer
+        timers.clear();
+        cleared.length = 0;
+        let callB = 0;
+        const ctxB = mkCtx({
+          envList: [],
+          serverCall: async (name) => {
+            if (name === "local-env-id") { callB += 1; throw new Error("cold"); }
+            return { ok: true };
+          },
+        });
+        vm.runInContext(`"use strict";\n${webParts.join("\n;\n")}`, ctxB);
+        await flush();
+        assert.equal(callB, 1);
+        assert.equal(timers.size, 1);
+        const pendingTid = [...timers.keys()][0];
+        disposeFn();
+        assert.ok(cleared.includes(pendingTid), "dispose() must clear pending local-env-id retry timer");
+
+        // 2) Unit-test t3pFindVisibleConv, t3pHasExternalEmptyCard, t3pMeasureComposerCeiling
+        const makeNode = (opts = {}) => {
+          const rect = opts.rect || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+          const attrs = opts.attrs || {};
+          const node = {
+            isConnected: opts.isConnected !== false,
+            hidden: Boolean(opts.hidden),
+            _anc: opts.ancestors || [],
+            _cs: opts.cs || { display: "block", visibility: "visible", opacity: "1", backgroundColor: "transparent", borderTopWidth: "0px", borderBottomWidth: "0px" },
+            _qAll: opts.qAll || {},
+            previousElementSibling: opts.prevSib || null,
+            getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
+            getBoundingClientRect: () => ({ ...rect, right: rect.right ?? rect.left + rect.width, bottom: rect.bottom ?? rect.top + rect.height }),
+            closest: (sel) => {
+              const tokens = String(sel).split(",").map((s) => s.trim());
+              for (const tok of tokens) {
+                if (node._anc.includes(tok)) return node;
+              }
+              return null;
+            },
+            querySelectorAll: (sel) => node._qAll[sel] || [],
+          };
+          return node;
+        };
+        const hiddenMaxCol = makeNode({ attrs: { "data-chat-column-maximized-away": "true" }, rect: { left: 0, top: 0, width: 1200, height: 900 } });
+        const realChatCol = makeNode({ rect: { left: 260, top: 44, width: 1340, height: 1036 } });
+        const rightDetailsCard = makeNode({
+          rect: { left: 1232, top: 60, width: 342, height: 420 },
+          ancestors: ["[data-workspace-area='details']"],
+          cs: { display: "block", visibility: "visible", opacity: "1", backgroundColor: "rgb(255, 255, 255)", borderTopWidth: "1px", borderBottomWidth: "1px" },
+        });
+        const offColCard = makeNode({
+          rect: { left: 1232, top: 60, width: 342, height: 420 },
+          cs: { display: "block", visibility: "visible", opacity: "1", backgroundColor: "rgb(255, 255, 255)", borderTopWidth: "1px", borderBottomWidth: "1px" },
+        });
+        const centerExtCard = makeNode({
+          rect: { left: 520, top: 140, width: 520, height: 280 },
+          cs: { display: "block", visibility: "visible", opacity: "1", backgroundColor: "rgb(255, 255, 255)", borderTopWidth: "1px", borderBottomWidth: "1px" },
+        });
+        const domCards = [rightDetailsCard];
+        realChatCol._qAll = {
+          '[data-overview-panel], [data-empty-overview], [data-home-dashboard], [data-stats-overview], [data-timeline-row-kind="home-widget"]': [],
+          'section, article, [role="region"], [data-slot="card"], [class*="card"], [class*="overview"]': domCards,
+        };
+        const heroBottomFull = makeNode({ rect: { left: 500, top: 820, width: 600, height: 34 } });
+        const stackNode = makeNode({
+          rect: { left: 480, top: 820, width: 640, height: 160 },
+          qAll: { ":scope > .bottom-full": [heroBottomFull] },
+        });
+        const compEl = makeNode({ rect: { left: 480, top: 860, width: 640, height: 110 } });
+        compEl.closest = (sel) => (sel === '[data-chat-composer-stack="true"]' ? stackNode : null);
+
+        const helperCtx = vm.createContext({
+          document: {
+            body: {},
+            querySelectorAll: (sel) => {
+              if (sel === "[data-chat-column]") return [hiddenMaxCol, realChatCol];
+              return [];
+            },
+          },
+          getComputedStyle: (el) => el._cs,
+          parseFloat, Number, Boolean, String, Array, Set,
+        });
+        vm.runInContext(vialSrc, helperCtx);
+        assert.equal(helperCtx.t3pFindVisibleConv(), realChatCol, "t3pFindVisibleConv must find [data-chat-column] and skip maximized-away columns");
+        const compRect = { left: 480, width: 640, top: 860, height: 110 };
+        assert.equal(helperCtx.t3pHasExternalEmptyCard(860, compRect), false, "t3pHasExternalEmptyCard must ignore [data-workspace-area='details'] right card");
+        domCards.splice(0, 1, offColCard);
+        assert.equal(helperCtx.t3pHasExternalEmptyCard(860, compRect), false, "t3pHasExternalEmptyCard must ignore off-column cards to the right of composer");
+        domCards.splice(0, 1, centerExtCard);
+        assert.equal(helperCtx.t3pHasExternalEmptyCard(860, compRect), true, "t3pHasExternalEmptyCard must still detect real center-column overview cards");
+        assert.equal(helperCtx.t3pMeasureComposerCeiling(compEl, 860), 820, "t3pMeasureComposerCeiling must reserve room for stack > .bottom-full draft hero");
       }
     }
   }

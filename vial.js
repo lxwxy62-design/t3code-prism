@@ -1,4 +1,4 @@
-// T3 Prism v0.22.1 — Scheme-A flat-bottom crystal cup, global Hit Rate terminology,
+// T3 Prism v0.22.2 — Scheme-A flat-bottom crystal cup, global Hit Rate terminology,
 // dual-window passive host quota block, DB/stream telemetry & 280ms big card (MIT).
 
 function T3PIcon({ h, name, size = 14, color = "currentColor" }) {
@@ -2323,7 +2323,7 @@ function T3PContextGuardBanner({
   );
 }
 
-// ---------- v0.22.1 Clean-Room Home Studio (Empty-Chat Only, Zero Quota Coupling) ----------
+// ---------- v0.22.2 Clean-Room Home Studio (Empty-Chat Only, Zero Quota Coupling) ----------
 function t3pTruncateGraphemes(raw, maxCount = 24) {
   let s = String(raw || "").slice(0, 1024).replace(/[\uD800-\uDBFF]$/, "");
   if (typeof s.toWellFormed === "function") s = s.toWellFormed();
@@ -2390,11 +2390,12 @@ function t3pFmtBytes(bytes) {
 
 function t3pFindVisibleConv() {
   if (typeof document === "undefined" || !document.querySelectorAll) return null;
-  const sels = ['[data-workspace-area="conversation"]', ".messages-timeline-scroll", ".mock-shell"];
+  const sels = ['[data-workspace-area="conversation"]', "[data-chat-column]", ".messages-timeline-scroll", ".mock-shell"];
   for (const sel of sels) {
     const list = document.querySelectorAll(sel);
     for (const el of list) {
       if (!el || !el.isConnected || el.closest?.("[data-side-chat-pane]")) continue;
+      if (el.getAttribute?.("data-chat-column-maximized-away") === "true") continue;
       const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
       if (cs && (cs.display === "none" || cs.visibility === "hidden")) continue;
       const r = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
@@ -2405,22 +2406,27 @@ function t3pFindVisibleConv() {
   return null;
 }
 
-function t3pHasExternalEmptyCard(compTop) {
+function t3pHasExternalEmptyCard(compTop, compRect) {
   if (typeof document === "undefined" || !document.body) return false;
   const scope = t3pFindVisibleConv() || document.body;
   if (!scope || typeof scope.querySelectorAll !== "function") return false;
+  const ignoreAnc = ".t3p-home-studio, .t3p-dock, .t3p-modal, .t3p-popover, [data-slot='composer-shell'], [data-chat-composer-form='true'], [data-side-chat-pane], [data-workspace-area='details'], [data-slot='popover-popup'], [data-slot='sheet-popup'], [data-slot='sidebar'], [data-right-panel], [role='dialog'], [aria-modal='true']";
   const candidates = scope.querySelectorAll('[data-overview-panel], [data-empty-overview], [data-home-dashboard], [data-stats-overview], [data-timeline-row-kind="home-widget"]');
   for (const el of candidates) {
-    if (!el || el.hidden || el.closest(".t3p-home-studio, .t3p-dock, .t3p-modal, [data-side-chat-pane]")) continue;
+    if (!el || el.hidden || el.closest(ignoreAnc)) continue;
     const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
     if (r && r.width > 120 && r.height > 80) return true;
   }
   const limitBottom = Number.isFinite(compTop) && compTop > 120 ? compTop + 20 : 9999;
+  const hasCompCol = Boolean(compRect && Number.isFinite(compRect.left) && Number.isFinite(compRect.width) && compRect.width > 0);
+  const colL = hasCompCol ? compRect.left : 0;
+  const colR = hasCompCol ? compRect.left + compRect.width : 0;
   const genericCards = scope.querySelectorAll('section, article, [role="region"], [data-slot="card"], [class*="card"], [class*="overview"]');
   for (const el of genericCards) {
-    if (!el || el.hidden || el.closest(".t3p-home-studio, .t3p-dock, .t3p-modal, .t3p-popover, [data-slot='composer-shell'], [data-chat-composer-form='true'], [data-side-chat-pane]")) continue;
+    if (!el || el.hidden || el.closest(ignoreAnc)) continue;
     const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
     if (!r || r.width < 220 || r.width > 900 || r.height < 140 || r.height > 540 || r.top < 40 || r.bottom > limitBottom) continue;
+    if (hasCompCol && (r.right <= colL + 24 || r.left >= colR - 24)) continue;
     const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
     if (cs && (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.1)) continue;
     const hasBg = cs && cs.backgroundColor && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)|^transparent$/i.test(cs.backgroundColor.trim());
@@ -2465,6 +2471,19 @@ function t3pMeasureComposerCeiling(el, baseTop) {
         break;
       }
       sib = sib.previousElementSibling;
+    }
+  }
+  const stackEl = el.closest?.('[data-chat-composer-stack="true"]');
+  if (stackEl && typeof stackEl.querySelectorAll === "function") {
+    const heroes = stackEl.querySelectorAll(":scope > .bottom-full");
+    for (const hero of heroes) {
+      if (!hero || !hero.isConnected || hero.hidden) continue;
+      const cs = typeof getComputedStyle === "function" ? getComputedStyle(hero) : null;
+      if (cs && (cs.display === "none" || cs.visibility === "hidden")) continue;
+      const sr = hero.getBoundingClientRect ? hero.getBoundingClientRect() : null;
+      if (sr && sr.width >= 60 && sr.height >= 12 && sr.height <= 160 && sr.bottom <= baseTop + 12 && sr.top >= 48 && sr.top >= baseTop - 220) {
+        if (sr.top < ceiling) ceiling = sr.top;
+      }
     }
   }
   return ceiling;
@@ -2646,7 +2665,25 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
       );
       const r = el.getBoundingClientRect();
       const ceilingTop = t3pMeasureComposerCeiling(el, r.top);
-      const next = { left: r.left, width: r.width, top: r.top, ceilingTop, height: r.height, hasCenteredOverlay };
+      const vwNow = Math.max(280, Number(window.innerWidth) || 1024);
+      const convEl = t3pFindVisibleConv();
+      const convR = convEl && typeof convEl.getBoundingClientRect === "function" ? convEl.getBoundingClientRect() : null;
+      let laneLeft = convR && convR.width >= 200 ? Math.max(12, convR.left + 12) : 12;
+      let laneRight = convR && convR.width >= 200 ? Math.min(vwNow - 12, convR.right - 12) : vwNow - 12;
+      if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+        const rightCards = document.querySelectorAll('[data-workspace-area="details"], .t3p-dock, [data-right-panel]');
+        for (const rc of rightCards) {
+          if (!rc || !rc.isConnected || rc.hidden) continue;
+          const rcs = typeof getComputedStyle === "function" ? getComputedStyle(rc) : null;
+          if (rcs && (rcs.display === "none" || rcs.visibility === "hidden" || Number(rcs.opacity) < 0.1)) continue;
+          const dr = typeof rc.getBoundingClientRect === "function" ? rc.getBoundingClientRect() : null;
+          if (!dr || dr.width < 160 || dr.height < 120) continue;
+          if (dr.left > laneLeft + 260 && dr.left < laneRight && dr.top < ceilingTop) {
+            laneRight = Math.min(laneRight, Math.round(dr.left - 12));
+          }
+        }
+      }
+      const next = { left: r.left, width: r.width, top: r.top, ceilingTop, height: r.height, hasCenteredOverlay, laneLeft, laneRight };
       setCompRect((prev) =>
         prev &&
         Math.abs(prev.left - next.left) < 0.5 &&
@@ -2654,11 +2691,13 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
         Math.abs(prev.top - next.top) < 0.5 &&
         Math.abs(prev.ceilingTop - next.ceilingTop) < 0.5 &&
         Math.abs(prev.height - next.height) < 0.5 &&
+        Math.abs((prev.laneLeft ?? 12) - next.laneLeft) < 0.5 &&
+        Math.abs((prev.laneRight ?? vwNow - 12) - next.laneRight) < 0.5 &&
         prev.hasCenteredOverlay === next.hasCenteredOverlay
           ? prev
           : next
       );
-      return { el, ceilingTop };
+      return { el, ceilingTop, rect: next };
     };
     let ro = null;
     let observedComp = null;
@@ -2695,7 +2734,7 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
       }
       const measured = measureComposer();
       if (mode === "auto") {
-        setExtFound(t3pHasExternalEmptyCard(measured ? measured.ceilingTop : undefined));
+        setExtFound(t3pHasExternalEmptyCard(measured ? measured.ceilingTop : undefined, measured ? measured.rect : undefined));
       } else {
         setExtFound(false);
       }
@@ -2744,15 +2783,25 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
     }
     document.documentElement.setAttribute?.("data-t3p-home-dock", "1");
     let rafId = 0;
+    let settleTid = 0;
     if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
         if (typeof Event === "function") window.dispatchEvent(new Event("resize"));
       });
     }
+    if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+      settleTid = window.setTimeout(() => {
+        settleTid = 0;
+        if (typeof Event === "function") window.dispatchEvent(new Event("resize"));
+      }, 120);
+    }
     return () => {
       if (rafId && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(rafId);
+      }
+      if (settleTid && typeof window !== "undefined" && typeof window.clearTimeout === "function") {
+        window.clearTimeout(settleTid);
       }
       document.documentElement.removeAttribute?.("data-t3p-home-dock");
     };
@@ -2881,9 +2930,12 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
     : "";
   const isTruncated = Boolean(stats?.truncated);
   const vw = Math.max(280, Number(window.innerWidth) || 1024);
-  const clampedW = Math.round(Math.min(Math.max(compRect.width, 320), 544, Math.max(240, vw - 24)));
+  const laneL = Number.isFinite(compRect.laneLeft) ? compRect.laneLeft : 12;
+  const laneR = Number.isFinite(compRect.laneRight) && compRect.laneRight > laneL + 200 ? compRect.laneRight : vw - 12;
+  const laneSpan = Math.max(240, laneR - laneL);
+  const clampedW = Math.round(Math.min(Math.max(compRect.width, 320), 544, laneSpan));
   const rawCenter = compRect.left + compRect.width / 2;
-  const clampedLeft = Math.round(Math.max(clampedW / 2 + 12, Math.min(vw - clampedW / 2 - 12, rawCenter)));
+  const clampedLeft = Math.round(Math.max(laneL + clampedW / 2, Math.min(laneR - clampedW / 2, rawCenter)));
   const topSafe = 58;
   const ceiling = Number.isFinite(compRect.ceilingTop) ? compRect.ceilingTop : compRect.top;
   const safeBottomY = Math.round(ceiling - 16);

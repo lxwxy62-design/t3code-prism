@@ -2,8 +2,8 @@
   "id": "t3-prism",
   "apiVersion": 11,
   "name": "T3 棱镜工具箱",
-  "version": "0.22.1",
-  "description": "T3 Code 棱镜工具箱 v0.22.1（MIT）：A+B 混合空会话工作台（居中顶脊与无框细线指标、8 套背景全联动热力图、26 周正方形周一齐边、世界典籍比喻、项目身份徽标）、零遮挡避让、大纲与页内查找。",
+  "version": "0.22.2",
+  "description": "T3 Code 棱镜工具箱 v0.22.2（MIT）：修复真实宿主新建会话空态工作台与 Mod+Alt+F 快捷键兼容，即时同步本机环境与重连，防右侧浮卡误判振荡，保留 A+B 混合 8 套背景全联动热力图与零遮挡阅读增强。",
   "author": "Lim nuli",
   "repository": "https://github.com/lxwxy62-design/t3code-prism",
   "license": "MIT",
@@ -16,7 +16,7 @@
   "locales": {
     "en": {
       "name": "T3 Prism",
-      "description": "T3 Prism v0.22.1 (MIT): A+B hybrid Home Studio with centered prism ridge, hairline KPI grid, 8 backdrop-matched square heatmap themes, world-classic metaphors, project ID pill, zero-occlusion overlays, outline & CSS.highlights find."
+      "description": "T3 Prism v0.22.2 (MIT): Fixes real-host empty-draft Home Studio via instant primary-env detection, local-env-id retry, [data-chat-column] scoping, floating right-panel guard, and Mod+Alt+F shortcut compatibility."
     }
   }
 }

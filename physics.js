@@ -1,4 +1,4 @@
-// T3 Prism v0.22.1 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
+// T3 Prism v0.22.2 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
 // DB/stream telemetry hydration, passive host limits normalizer, persistent caches & Draft Vault v2.
 // Clean-room MIT implementation. Loaded before shader.js, enhance.js, vial.js, toolbox.js, and web.js in strict mode.
 // Zero browser globals required so Node unit tests can evaluate this file directly via node:vm.

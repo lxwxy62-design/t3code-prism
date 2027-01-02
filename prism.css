@@ -1,4 +1,4 @@
-/* T3 Prism v0.22.1 — Scheme-A flat-bottom optical crystal cup, atmospheric canvas backdrops,
+/* T3 Prism v0.22.2 — Scheme-A flat-bottom optical crystal cup, atmospheric canvas backdrops,
  * top-brand optical ridge rim, top-pill dock, refactored 4-group Settings & English Effort Slider (MIT).
  */
 
@@ -4673,10 +4673,12 @@ html[data-t3p-admire="1"] .t3p-home-studio {
 }
 /* Real T3 Code empty-draft layout harmonization: glide centered composer to bottom & hide duplicate big title while keeping "start without project" clickable */
 html[data-t3p-home-dock="1"] [data-chat-composer-overlay="true"].inset-0::before {
-  flex-basis: auto !important;
+  flex-basis: 0px !important;
   flex-grow: 1 !important;
+  flex-shrink: 1 !important;
 }
 html[data-t3p-home-dock="1"] [data-chat-composer-overlay="true"].inset-0 {
+  justify-content: flex-end !important;
   padding-bottom: 18px !important;
 }
 html[data-t3p-home-dock="1"] [data-chat-composer-stack="true"] .group\/draft-hero,

@@ -1,4 +1,4 @@
-// T3 Prism v0.22.1 — Scheme-A flat-bottom crystal cup, atmospheric canvas backdrops, top-pill dock,
+// T3 Prism v0.22.2 — Scheme-A flat-bottom crystal cup, atmospheric canvas backdrops, top-pill dock,
 // global Hit Rate terminology, refactored 4-group Settings, English Starlight Effort Slider & 5-thread Vault (MIT).
 // 100% independent from quota panels: separate ID, storage, styles, and zero quota/billing code.
 
@@ -1316,6 +1316,64 @@
   const providersRef = { current: [] };
   const projectsRef = { current: [] };
   const normEnvId = (v) => String(v || "").trim() || "local";
+  let primaryHostEnvId = "";
+  let serverLocalEnvId = "";
+  let localEnvRetryTimer = 0;
+  let localEnvInFlight = false;
+  let localEnvAttempts = 0;
+  let lastLocalEnvAttemptAt = 0;
+  const LOCAL_ENV_RETRY_DELAYS = [1200, 2500, 5000, 8000, 12000, 15000];
+  const syncLocalEnvironmentId = () => {
+    const next = serverLocalEnvId || primaryHostEnvId || "";
+    if (next !== state.localEnvironmentId) {
+      state.localEnvironmentId = next;
+      emit();
+    }
+  };
+  const ensureLocalEnvId = (fromObserve = false) => {
+    if (disposed || serverLocalEnvId || localEnvInFlight || typeof host.server?.call !== "function") return;
+    if (fromObserve && Date.now() - lastLocalEnvAttemptAt < 5000) return;
+    localEnvInFlight = true;
+    lastLocalEnvAttemptAt = Date.now();
+    const scheduleRetry = () => {
+      if (disposed || serverLocalEnvId || localEnvAttempts >= LOCAL_ENV_RETRY_DELAYS.length) return;
+      if (typeof window === "undefined" || typeof window.setTimeout !== "function") return;
+      if (localEnvRetryTimer) return;
+      const delay = LOCAL_ENV_RETRY_DELAYS[Math.min(localEnvAttempts, LOCAL_ENV_RETRY_DELAYS.length - 1)];
+      localEnvAttempts += 1;
+      localEnvRetryTimer = window.setTimeout(() => {
+        localEnvRetryTimer = 0;
+        ensureLocalEnvId(false);
+      }, delay);
+    };
+    let req;
+    try {
+      req = Promise.resolve(host.server.call("local-env-id", {}));
+    } catch {
+      req = Promise.reject(new Error("local-env-id-sync-error"));
+    }
+    req.then(
+      (res) => {
+        localEnvInFlight = false;
+        if (disposed) return;
+        const lid = typeof res?.localEnvironmentId === "string" ? res.localEnvironmentId.trim().toLowerCase() : "";
+        if (lid) {
+          if (localEnvRetryTimer && typeof window !== "undefined" && typeof window.clearTimeout === "function") {
+            window.clearTimeout(localEnvRetryTimer);
+            localEnvRetryTimer = 0;
+          }
+          serverLocalEnvId = lid;
+          syncLocalEnvironmentId();
+        } else {
+          scheduleRetry();
+        }
+      },
+      () => {
+        localEnvInFlight = false;
+        scheduleRetry();
+      }
+    );
+  };
   const isLocalEnvId = (raw) => {
     const e = normEnvId(raw).toLowerCase();
     return e === "local" || Boolean(state.localEnvironmentId && e === state.localEnvironmentId);
@@ -5836,6 +5894,7 @@
     const nextModel = chatProps?.model || "";
     const nextDriver = chatProps?.driver || "";
     const nextEnvId = normEnvId(chatProps?.environmentId);
+    if (!serverLocalEnvId && nextEnvId && nextEnvId !== "local") ensureLocalEnvId(true);
     const curThreadId = chatProps?.threadId || "";
     const nextEdgeKey = makeEdgeKey(nextEnvId, curThreadId, nextKey);
     const prevIdentity = lastObservedIdentityByKey[nextKey];
@@ -6239,21 +6298,23 @@
       }
       const needForce = turnEnded || Boolean(staleTelemetrySeqByThread[nextKey]);
       fetchThreadTelemetry(nextKey, nextThreadId, needForce ? { retryIfStale: true, force: true, environmentId: nextEnvId } : { environmentId: nextEnvId });
+      const pmemIsLocal = isLocalEnvId(nextEnvId);
+      const pmemEnvId = pmemIsLocal ? "local" : nextEnvId;
       if (
         threadSwitched &&
-        nextEnvId === "local" &&
-        (!proactivePmemFetchedByThread[`${nextEnvId}::${nextThreadId}`] || Date.now() - proactivePmemFetchedByThread[`${nextEnvId}::${nextThreadId}`] > 300000) &&
+        pmemIsLocal &&
+        (!proactivePmemFetchedByThread[`${pmemEnvId}::${nextThreadId}`] || Date.now() - proactivePmemFetchedByThread[`${pmemEnvId}::${nextThreadId}`] > 300000) &&
         (Number(completedTurnsByThread[nextEdgeKey]) || 0) <= 1 &&
         (Number(chatProps?.context?.usedTokens) || 0) < 12000
       ) {
         const pInfo = resolveActiveProjectInfo({
           projectId: effProjId || chatProps?.projectId || null,
           threadId: nextThreadId,
-          environmentId: nextEnvId,
+          environmentId: pmemEnvId,
           threadKey: nextKey,
         });
         if (pInfo.projectKey || pInfo.workspaceRoot) {
-          void fetchProjectMemory(pInfo.projectKey, pInfo.workspaceRoot, nextThreadId, nextEnvId);
+          void fetchProjectMemory(pInfo.projectKey, pInfo.workspaceRoot, nextThreadId, pmemEnvId);
         }
       }
     } else if (threadSwitched) {
@@ -6920,6 +6981,20 @@
     }, [sig]);
     return null;
   }
+  function HostEnvironmentsReader() {
+    const raw = host.agent.useEnvironments();
+    const list = Array.isArray(raw) ? raw : [];
+    const primaryId = React.useMemo(() => {
+      const hit = list.find((e) => e && e.primary === true && typeof e.environmentId === "string" && e.environmentId.trim());
+      return hit ? hit.environmentId.trim().toLowerCase() : "";
+    }, [list]);
+    React.useEffect(() => {
+      if (primaryId === primaryHostEnvId) return;
+      primaryHostEnvId = primaryId;
+      syncLocalEnvironmentId();
+    }, [primaryId]);
+    return null;
+  }
 
   // ---------- 4. On-demand Prism Dock / Modal + Top-Center Undo Toast ----------
   function AppMount() {
@@ -6938,6 +7013,7 @@
       typeof host.agent?.useThreads === "function" ? h(HostThreadsReader) : null,
       typeof host.agent?.useProviders === "function" ? h(HostProvidersReader) : null,
       typeof host.agent?.useProjects === "function" ? h(HostProjectsReader) : null,
+      typeof host.agent?.useEnvironments === "function" ? h(HostEnvironmentsReader) : null,
       h(EnhanceMount, { snap, tr }),
       typeof T3PHomeStudio === "function"
         ? h(T3PHomeStudio, {
@@ -7223,16 +7299,7 @@
   host.register("app", AppMount);
   syncEffortSlot();
 
-  if (typeof host.server?.call === "function") {
-    Promise.resolve(host.server.call("local-env-id", {})).then((res) => {
-      if (disposed) return;
-      const lid = typeof res?.localEnvironmentId === "string" ? res.localEnvironmentId.trim().toLowerCase() : "";
-      if (lid && lid !== state.localEnvironmentId) {
-        state.localEnvironmentId = lid;
-        emit();
-      }
-    }, () => {});
-  }
+  ensureLocalEnvId(false);
 
   if (host.commands?.register) {
     host.commands.register({
@@ -7253,7 +7320,7 @@
       id: "find",
       title: () => makeTr(typeof host.lang === "function" ? host.lang() : "zh")("页内查找对话与代码", "Find in conversation & code"),
       keywords: ["find", "search", "code", "highlight", "查找", "搜索", "高亮", "代码"],
-      shortcut: "Alt+Shift+F",
+      shortcut: "Mod+Alt+F",
       run: () => openInPageFind(),
     });
   }
@@ -7305,6 +7372,7 @@
     if (historyPersistTimer) { window.clearTimeout(historyPersistTimer); historyPersistTimer = 0; }
     if (speedPersistTimer) { window.clearTimeout(speedPersistTimer); speedPersistTimer = 0; }
     if (telemetryRetryTimer) { window.clearTimeout(telemetryRetryTimer); telemetryRetryTimer = 0; }
+    if (localEnvRetryTimer && typeof window !== "undefined" && typeof window.clearTimeout === "function") { window.clearTimeout(localEnvRetryTimer); localEnvRetryTimer = 0; }
     for (const pk of Object.keys(pendingTelemetryRefreshByThread)) delete pendingTelemetryRefreshByThread[pk];
     for (const sk of Object.keys(staleTelemetrySeqByThread)) delete staleTelemetrySeqByThread[sk];
     for (const tk of Object.keys(turnSettledAtByThread)) delete turnSettledAtByThread[tk];

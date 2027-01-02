@@ -1,12 +1,12 @@
 # T3 Prism (`t3code-prism`)
 
-Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.1`**) for **T3 Code Extensions** (`apiVersion 11`).
+Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.2`**) for **T3 Code Extensions** (`apiVersion 11`).
 
 > **Strict Independence**: Completely standalone from `t3code-quota-panel` (extension ID `t3-prism`, isolated storage and CSS, zero port/billing/quota backend code). Optional read-only pulse events (`t3x:carrier-pulse`) and a 1-click locate event are supported when both are installed; otherwise T3 Prism runs silently on its own.
 
 ## Quick Start (ZIP Install — Recommended)
 
-1. Download **`t3code-prism-v0.22.1.zip`** (~`475 KB`, **~95% slimmer** runtime-only archive) and verify against **`SHA256SUMS.txt`**.
+1. Download **`t3code-prism-v0.22.2.zip`** (~`490 KB`, **~95% slimmer** runtime-only archive) and verify against **`SHA256SUMS.txt`**.
 2. In T3 Code Extensions, open **Settings → Extensions** and install from ZIP.
 3. Press **`Ctrl+Alt+P`** (`⌘⌥P` on macOS) for Prism Dock; **`Alt+Shift+Z`** toggles focus mode; **`Alt+Shift+F`** opens in-page conversation & code find.
 
@@ -20,6 +20,11 @@ Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-so
 
 - **100% Local & Redacted**: Telemetry, Draft Vault, CCR/FTS5 store, and cross-agent memory stay strictly on disk and redact secrets (including structured JSON objects and PowerShell `-Token`/`-Password` flags).
 - **Optional MCP Companion**: Requires **Node.js `>= 22.5`** (`node:sqlite`, zero npm dependencies), importing shared `lib/prism-storage.mjs`.
+
+## Highlights (`v0.22.2`)
+
+- **Real-Host Empty-Draft Home Studio & `Mod+Alt+F` Shortcut Compatibility**: Changed the `find` command shortcut from `"Alt+Shift+F"` (rejected by real T3 `t3xParseShortcut`) to `"Mod+Alt+F"` (keeping `Alt+Shift+F` in the window keydown listener); added `HostEnvironmentsReader` reading `primary: true` from `host.agent.useEnvironments()` on frame 1 plus backoff-retried `ensureLocalEnvId()` with clean dispose cancellation so local UUID environments never stay permanently blank after cold start.
+- **Real DOM Scoping, Anti-Oscillation & Docking Polish**: Added `[data-chat-column]` (skipping maximized-away columns) to `t3pFindVisibleConv()`; excluded floating Details/Quota cards, popovers, and sidebars with horizontal column overlap checks in `t3pHasExternalEmptyCard()`; accounted for `[data-chat-composer-stack="true"] > .bottom-full` in `t3pMeasureComposerCeiling()`; hardened `data-t3p-home-dock` bottom docking with a `120ms` settle re-measure; added `"0.22.1"` to `KNOWN_PRIOR_PRISM_VERSIONS`.
 
 ## Highlights (`v0.22.1`)
 

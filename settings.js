@@ -1,4 +1,4 @@
-// T3 Prism v0.22.1 — Refactored 4-Group Scheme-A Settings View (Canvas Backdrops, Wallpaper Scrim, Global Hit Rate).
+// T3 Prism v0.22.2 — Refactored 4-Group Scheme-A Settings View (Canvas Backdrops, Wallpaper Scrim, Global Hit Rate).
 // Loaded in strict mode after effort.js and before web.js. Zero external dependencies.
 
 const T3P_WALLPAPER_MIME_RE = /^image\/(png|jpeg|jpg|webp|gif|avif)$/i;
@@ -957,7 +957,7 @@ function T3PSettingsView(ctx) {
                   ),
                   h(
                     "button",
-                    { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-open-find": "1", title: "Alt+Shift+F", onClick: () => openInPageFind?.() },
+                    { type: "button", className: "t3p-btn t3p-btn-sm", "data-t3p-open-find": "1", title: "Ctrl+Alt+F / Alt+Shift+F", onClick: () => openInPageFind?.() },
                     tr("查找", "Find")
                   )
                 )

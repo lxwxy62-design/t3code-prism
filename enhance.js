@@ -1,4 +1,4 @@
-// T3 Prism v0.22.1 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
+// T3 Prism v0.22.2 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
 // Interactive optical prism border engine, smooth caret, 5-step CSS.highlights ink feathering,
 // live stream TTFT/TPS meter, smart Turn Bar, selection mini-bar, focus guard, sticky code folding,
 // conversation-aware zero-occlusion layout bounds, code line numbers, wide-table shadows,

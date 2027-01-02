@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.22.2 (2027-01-02)
+
+- **Real-Host Shortcut & Activation Fix (`web.js`, `settings.js`, `tests/test_prism_core.mjs`)**:
+  - Updated registered `find` command shortcut to `"Mod+Alt+F"` so real T3 Code `t3xParseShortcut` accepts plugin activation cleanly (window keydown listener keeps `Alt+Shift+F` working).
+  - Added real-host `t3xParseShortcut` + `ENTRY_ID_RE` regression test.
+- **Real-Host Home Studio Instant Local-Env Sync (`web.js`, `server.mjs`)**:
+  - Added `HostEnvironmentsReader` inside `AppMount()` to synchronously pick up the `primary: true` local machine UUID from `host.agent.useEnvironments()` on frame 1 even before `t3x-server` finishes cold-starting.
+  - Replaced the one-shot unretried `local-env-id` RPC with `ensureLocalEnvId()` (rate-limited on `observeActiveChat`, capped backoff retries `[1200..15000]ms`, synchronous-throw safe, timer cleared on `dispose()`).
+  - Updated proactive project-memory eligibility in `observeActiveChat` to use `isLocalEnvId(nextEnvId)` while keeping canonical `"local"` storage normalization.
+- **Real-Host DOM Scoping, Anti-Flicker & Docking Polish (`vial.js`, `prism.css`)**:
+  - Added `[data-chat-column]` (skipping `data-chat-column-maximized-away="true"`) to `t3pFindVisibleConv()`.
+  - Excluded right-hand Details/Quota cards (`[data-workspace-area="details"]`, `[data-slot="popover-popup"]`, `[data-slot="sheet-popup"]`, `[data-slot="sidebar"]`, `[data-right-panel]`, dialogs/modals) and enforced horizontal overlap with `compRect` in `t3pHasExternalEmptyCard(compTop, compRect)` to stop dock/undock oscillation loops.
+  - Extended `t3pMeasureComposerCeiling()` to measure `[data-chat-composer-stack="true"] > .bottom-full` (preserving clearance above `"or start without a project"`), added a `120ms` delayed resize settle after docking, and tightened `html[data-t3p-home-dock="1"]` overlay docking CSS (`flex-basis: 0px`, `flex-shrink: 1`, `justify-content: flex-end`).
+- **Installer Continuity (`scripts/safe_install.py`)**:
+  - Added `"0.22.1"` to `KNOWN_PRIOR_PRISM_VERSIONS`.
+
 ## v0.22.1 (2027-01-02)
 
 - **A+B Hybrid Home Studio & 8 Harmonized Backdrop Themes (`vial.js`, `prism.css`)**:
