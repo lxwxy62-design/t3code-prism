@@ -1,4 +1,4 @@
-/* T3 Prism v0.22.5 — Scheme-A flat-bottom optical crystal cup, atmospheric canvas backdrops,
+/* T3 Prism v0.22.6 — Scheme-A flat-bottom optical crystal cup, atmospheric canvas backdrops,
  * top-brand optical ridge rim, top-pill dock, refactored 4-group Settings & English Effort Slider (MIT).
  */
 
@@ -282,7 +282,6 @@ html[data-t3p-custom-accent="1"] .t3p-trigger,
 html[data-t3p-custom-accent="1"] .t3p-turnbar,
 html[data-t3p-custom-accent="1"] .t3p-outline,
 html[data-t3p-custom-accent="1"] .t3p-findbar,
-html[data-t3p-custom-accent="1"] .t3p-plaque,
 html[data-t3p-custom-accent="1"] .t3p-basket,
 html[data-t3p-custom-accent="1"] .t3p-code-gutter,
 html[data-t3p-custom-accent="1"] [data-t3p-composer-rim] {
@@ -510,7 +509,6 @@ html[data-theme="dark"][data-t3p-backdrop]:not([data-t3p-backdrop="native"]):not
 .t3p-basket,
 .t3p-outline,
 .t3p-findbar,
-.t3p-plaque,
 .t3p-settings,
 .t3p-toast {
   --t3p-bg: var(--popover, var(--card, #ffffff));
@@ -573,7 +571,6 @@ html[data-theme="dark"][data-t3p-backdrop]:not([data-t3p-backdrop="native"]):not
 .dark .t3p-basket,
 .dark .t3p-outline,
 .dark .t3p-findbar,
-.dark .t3p-plaque,
 .dark .t3p-settings,
 .dark .t3p-toast,
 [data-theme="dark"] .t3p-bar,
@@ -598,7 +595,6 @@ html[data-theme="dark"][data-t3p-backdrop]:not([data-t3p-backdrop="native"]):not
 [data-theme="dark"] .t3p-basket,
 [data-theme="dark"] .t3p-outline,
 [data-theme="dark"] .t3p-findbar,
-[data-theme="dark"] .t3p-plaque,
 [data-theme="dark"] .t3p-settings,
 [data-theme="dark"] .t3p-toast {
   --t3p-bg: var(--popover, var(--card, #131418));
@@ -4553,46 +4549,6 @@ html[data-theme="dark"][data-t3p-composer-surface="image"] [data-chat-composer-s
   opacity: 0.85;
 }
 
-/* Gallery Plaque & 220ms Hold-to-Admire */
-.t3p-plaque {
-  position: fixed;
-  left: 14px;
-  bottom: 14px;
-  z-index: 9985;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  background: rgba(255, 255, 255, 0.78);
-  color: #3f3f46;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  cursor: pointer;
-  user-select: none;
-  transition: opacity 160ms ease, transform 140ms ease, left 160ms ease;
-}
-.dark .t3p-plaque, [data-theme="dark"] .t3p-plaque {
-  background: rgba(20, 22, 30, 0.74);
-  border-color: rgba(255, 255, 255, 0.14);
-  color: #d4d4d8;
-}
-.t3p-plaque[hidden] { display: none !important; }
-.t3p-plaque[data-t3p-plaque-compact="1"] { padding: 3px 8px; font-size: 10.5px; }
-.t3p-plaque:active { transform: scale(0.97); }
-.t3p-plaque-dot { width: 6px; height: 6px; border-radius: 999px; display: block; flex-shrink: 0; }
-
-html[data-t3p-admire="1"] [data-workspace-area="conversation"] > *,
-html[data-t3p-admire="1"] [data-chat-column] [data-chat-workspace-drop-target="true"] > *,
-html[data-t3p-admire="1"] [data-chat-composer-overlay="true"],
-html[data-t3p-admire="1"] .messages-timeline-scroll,
-html[data-t3p-admire="1"] [data-slot="composer-shell"] {
-  opacity: 0.06 !important;
-  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1) !important;
-}
-
 /* Quiet Inline Diff Left Rails & Shadow DOM @pierre/diffs overrides (preserves syntax text colors) */
 html[data-t3p-quiet-diff="1"] {
   --diffs-bg-addition-override: rgba(16, 185, 129, 0.065);
@@ -4712,11 +4668,6 @@ html[data-t3p-quiet-diff="1"] :is([data-diff-line="removed"], [data-line-type="c
   color: var(--t3p-fg);
   transition: opacity 220ms ease;
   font-family: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
-}
-html[data-t3p-admire="1"] .t3p-home-studio {
-  opacity: 0.06 !important;
-  pointer-events: none;
-  transition: opacity 220ms ease;
 }
 /* Real T3 Code empty-draft layout harmonization: glide centered composer to bottom & hide duplicate big title while keeping "start without project" clickable */
 html[data-t3p-home-dock="1"] [data-chat-composer-overlay="true"].inset-0::before {
@@ -5044,14 +4995,14 @@ html[data-t3p-backdrop="grid"] { --t3p-backdrop-accent: #0ea5e9; }
 html.dark[data-t3p-backdrop="grid"], html[data-theme="dark"][data-t3p-backdrop="grid"] { --t3p-backdrop-accent: #38bdf8; }
 html[data-t3p-backdrop="wallpaper"] { --t3p-backdrop-accent: #475569; }
 html.dark[data-t3p-backdrop="wallpaper"], html[data-theme="dark"][data-t3p-backdrop="wallpaper"] { --t3p-backdrop-accent: #cbd5e1; }
-html[data-t3p-backdrop]:not([data-t3p-backdrop="native"]):not([data-t3p-custom-accent="1"]) :is(.t3p-dock, .t3p-modal, .t3p-popover, .t3p-basket, .t3p-basket-panel, .t3p-plaque, .t3p-outline, .t3p-outline-pill, .t3p-findbar, .t3p-code-gutter) {
+html[data-t3p-backdrop]:not([data-t3p-backdrop="native"]):not([data-t3p-custom-accent="1"]) :is(.t3p-dock, .t3p-modal, .t3p-popover, .t3p-basket, .t3p-basket-panel, .t3p-outline, .t3p-outline-pill, .t3p-findbar, .t3p-code-gutter) {
   --t3p-accent: var(--t3p-backdrop-accent, #2563eb);
 }
-html.dark[data-t3p-backdrop]:not([data-t3p-backdrop="native"]):not([data-t3p-custom-accent="1"]) :is(.t3p-dock, .t3p-modal, .t3p-popover, .t3p-basket, .t3p-basket-panel, .t3p-plaque, .t3p-outline, .t3p-outline-pill, .t3p-findbar, .t3p-code-gutter),
-html[data-theme="dark"][data-t3p-backdrop]:not([data-t3p-backdrop="native"]):not([data-t3p-custom-accent="1"]) :is(.t3p-dock, .t3p-modal, .t3p-popover, .t3p-basket, .t3p-basket-panel, .t3p-plaque, .t3p-outline, .t3p-outline-pill, .t3p-findbar, .t3p-code-gutter) {
+html.dark[data-t3p-backdrop]:not([data-t3p-backdrop="native"]):not([data-t3p-custom-accent="1"]) :is(.t3p-dock, .t3p-modal, .t3p-popover, .t3p-basket, .t3p-basket-panel, .t3p-outline, .t3p-outline-pill, .t3p-findbar, .t3p-code-gutter),
+html[data-theme="dark"][data-t3p-backdrop]:not([data-t3p-backdrop="native"]):not([data-t3p-custom-accent="1"]) :is(.t3p-dock, .t3p-modal, .t3p-popover, .t3p-basket, .t3p-basket-panel, .t3p-outline, .t3p-outline-pill, .t3p-findbar, .t3p-code-gutter) {
   --t3p-accent: var(--t3p-backdrop-accent, #60a5fa);
 }
-html[data-t3p-backdrop="ceramic"]:not([data-t3p-custom-accent="1"]) :is(.t3p-dock, .t3p-popover, .t3p-basket-panel, .t3p-plaque) {
+html[data-t3p-backdrop="ceramic"]:not([data-t3p-custom-accent="1"]) :is(.t3p-dock, .t3p-popover, .t3p-basket-panel) {
   border-color: var(--t3p-backdrop-border);
 }
 html[data-t3p-backdrop="grid"]:not([data-t3p-custom-accent="1"]) :is(.t3p-popover, .t3p-basket-panel, .t3p-outline-panel, .t3p-findbar) {
@@ -5585,7 +5536,6 @@ html[data-t3p-user-bubble="prism"] :is([data-message-role="user"], .mock-user-ms
   .t3p-set-jump-pill,
   .t3p-metric-pill,
   .t3p-pmem-card,
-  .t3p-plaque,
   .t3p-hs-card,
   .t3p-hs-cell,
   .t3p-hs-fill,

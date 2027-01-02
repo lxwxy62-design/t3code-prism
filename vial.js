@@ -1,4 +1,4 @@
-// T3 Prism v0.22.5 — Scheme-A flat-bottom crystal cup, global Hit Rate terminology,
+// T3 Prism v0.22.6 — Scheme-A flat-bottom crystal cup, global Hit Rate terminology,
 // dual-window passive host quota block, DB/stream telemetry & 280ms big card (MIT).
 
 function T3PIcon({ h, name, size = 14, color = "currentColor" }) {

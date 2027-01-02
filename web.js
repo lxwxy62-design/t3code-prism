@@ -1,4 +1,4 @@
-// T3 Prism v0.22.5 — Scheme-A flat-bottom crystal cup, default Porcelain Blue backdrop, top-pill dock,
+// T3 Prism v0.22.6 — Scheme-A flat-bottom crystal cup, default Porcelain Blue backdrop, top-pill dock,
 // global Hit Rate terminology, refactored 4-group Settings, English Starlight Effort Slider & 5-thread Vault (MIT).
 // 100% independent from quota panels: separate ID, storage, styles, and zero quota/billing code.
 
@@ -6671,7 +6671,6 @@
   function EnhanceMount({ snap, tr }) {
     const isDark = t3pUseDarkMode(React);
     const backdropRef = React.useRef(null);
-    const plaqueRef = React.useRef(null);
     const rimRef = React.useRef(null);
     const auraRef = React.useRef(null);
     const bordersRef = React.useRef(null);
@@ -6751,16 +6750,6 @@
         accentTone: resolvedTone,
         isDark,
       });
-      if (typeof t3pCreateGalleryPlaque === "function") {
-        if (!plaqueRef.current) plaqueRef.current = t3pCreateGalleryPlaque({ tr: (a, b) => trRef.current(a, b) });
-        const effectiveBackdrop =
-          typeof t3pResolveEffectiveBackdrop === "function"
-            ? t3pResolveEffectiveBackdrop(snap.canvasBackdrop, snap.wallpaperData)
-            : snap.canvasBackdrop === "wallpaper" && !normWallpaper(snap.wallpaperData)
-            ? "native"
-            : snap.canvasBackdrop;
-        plaqueRef.current.updateState({ backdrop: effectiveBackdrop, focusMode: snap.focusMode });
-      }
     }, [snap.canvasBackdrop, snap.backdropIntensity, snap.wallpaperScrim, snap.wallpaperData, snap.composerSurface, snap.composerBgScrim, snap.composerBgData, snap.eyeCare, snap.eyeCareTint, snap.eyeCareSoftInk, snap.eyeCareNight, snap.nightActive, snap.readingPolish, snap.readingScale, snap.readingMeasure, snap.quietDiff, snap.quietSteps, snap.uiRadius, snap.codeFont, snap.codeLigatures, snap.userBubbleStyle, snap.focusMode, snap.accentTone, snap.availableProviders, active?.driver, active?.model, resolvedTone, isDark]);
 
     React.useEffect(() => {
@@ -7071,7 +7060,6 @@
     React.useEffect(() => {
       return () => {
         backdropRef.current?.dispose();
-        plaqueRef.current?.dispose();
         rimRef.current?.dispose();
         auraRef.current?.dispose();
         bordersRef.current?.dispose();

@@ -5818,7 +5818,7 @@ test("v0.20.0 polish regressions: MCP --self-test/--version, project-memory muta
   // 1. MCP --version & --self-test
   const verRes = spawnSync(process.execPath, [mcpPath, "--version"], { encoding: "utf8" });
   assert.equal(verRes.status, 0, verRes.stderr);
-  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.5/);
+  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.6/);
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "t3p-v020-pol-"));
   const dataDir = path.join(tmpDir, "data");
@@ -6041,7 +6041,7 @@ test("v0.21.0 Home Studio local stats, Cut-Crystal effort (pure English), config
 
   // 3. v0.21.0 config keys, backdrops, rims & hygiene (zero quota coupling, zero GPL copy)
   const webSrc = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
-  for (const needle of ['"porcelain"', '"ceramic"', '"obsidian"', '"mica"', '"prism-corner"', '"horizon-aura"', '"prism-aura"', "homeStudioMode", "effortStyle", "quietDiff", "t3pCreateGalleryPlaque"]) {
+  for (const needle of ['"porcelain"', '"ceramic"', '"obsidian"', '"mica"', '"prism-corner"', '"horizon-aura"', '"prism-aura"', "homeStudioMode", "effortStyle", "quietDiff"]) {
     assert.ok(webSrc.includes(needle), `web.js missing v0.21.0 token: ${needle}`);
   }
   const v21Files = ["vial.js", "enhance.js", "shader.js", "settings.js", "effort.js", "web.js", "server.mjs", "prism.css"];
@@ -6159,6 +6159,7 @@ test("v0.21.0 Astra R1 regressions (all 6 P1 + 7 P2 fixes)", async () => {
     // P1-3: Gallery Plaque clears data-t3p-admire on dispose BEFORE setting disposed=true
     const attrs = new Map();
     const fakeRoot = {
+      style: { setProperty() {}, removeProperty() {} },
       setAttribute(k, v) { attrs.set(k, String(v)); },
       removeAttribute(k) { attrs.delete(k); },
       getAttribute(k) { return attrs.get(k) ?? null; },
@@ -6190,12 +6191,18 @@ test("v0.21.0 Astra R1 regressions (all 6 P1 + 7 P2 fixes)", async () => {
     };
     try {
       const enhSrc = await fs.readFile(path.join(ROOT, "enhance.js"), "utf8");
-      const { t3pCreateGalleryPlaque, t3pCreateTurnBar } = new Function(enhSrc + "\nreturn { t3pCreateGalleryPlaque, t3pCreateTurnBar };")();
-      const plaque = t3pCreateGalleryPlaque({ tr: (zh) => zh });
-      plaque.updateState({ backdrop: "ceramic", focusMode: false });
+      const webSrcP = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
+      const cssSrcP = await fs.readFile(path.join(ROOT, "prism.css"), "utf8");
+      assert.ok(!enhSrc.includes("t3pCreateGalleryPlaque") && !webSrcP.includes("t3pCreateGalleryPlaque"), "v0.22.6: Gallery Plaque must be completely removed");
+      assert.ok(!cssSrcP.includes(".t3p-plaque") && !cssSrcP.includes("data-t3p-admire"), "v0.22.6: dead plaque/admire CSS must be removed");
+      const { t3pCreateCanvasBackdrop, t3pCreateTurnBar } = new Function(enhSrc + "\nreturn { t3pCreateCanvasBackdrop, t3pCreateTurnBar };")();
+      const bdP = t3pCreateCanvasBackdrop();
       fakeRoot.setAttribute("data-t3p-admire", "1");
-      plaque.dispose();
-      assert.equal(fakeRoot.getAttribute("data-t3p-admire"), null, "dispose() must clear data-t3p-admire even while holding");
+      bdP.updateState({ backdrop: "porcelain" });
+      assert.equal(fakeRoot.getAttribute("data-t3p-admire"), null, "v0.22.6: backdrop updateState must clear stale data-t3p-admire");
+      fakeRoot.setAttribute("data-t3p-admire", "1");
+      bdP.dispose();
+      assert.equal(fakeRoot.getAttribute("data-t3p-admire"), null, "v0.22.6: backdrop dispose must clear stale data-t3p-admire");
 
       // P1-4: Alt+ArrowUp/Down ignores INPUT/TEXTAREA/contenteditable/IME
       let prevented = 0;
@@ -6225,7 +6232,7 @@ test("v0.21.0 Astra R1 regressions (all 6 P1 + 7 P2 fixes)", async () => {
       fs.readFile(path.join(ROOT, "prism.css"), "utf8"),
       fs.readFile(path.join(ROOT, "CHANGELOG.md"), "utf8"),
     ]);
-    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && !srvSrc.includes(': "0.22.1";') && !srvSrc.includes(': "0.22.2";') && !srvSrc.includes(': "0.22.3";') && !srvSrc.includes(': "0.22.4";') && srvSrc.includes(': "0.22.5";'), "PLUGIN_VERSION fallback must be 0.22.5");
+    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && !srvSrc.includes(': "0.22.1";') && !srvSrc.includes(': "0.22.2";') && !srvSrc.includes(': "0.22.3";') && !srvSrc.includes(': "0.22.4";') && !srvSrc.includes(': "0.22.5";') && srvSrc.includes(': "0.22.6";'), "PLUGIN_VERSION fallback must be 0.22.6");
     assert.ok(srvSrc.includes("if (canCache && value.ok === true && value.dbStatus === \"ok\")"), "force refresh must update cache when ok");
     assert.ok(webSrc.includes("confirm: Boolean(active?.awaiting)") && !webSrc.includes("awaitingConfirmation"), "web.js must use active.awaiting");
     assert.ok(webSrc.includes("state.homeStudioStatsAt = 0;"), "web.js must invalidate homeStudioStats cache on mutations");
@@ -7318,7 +7325,7 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
     const attrs = new Map();
     const styles = new Map();
     const bStart = enhanceSrc.indexOf("function t3pCreateCanvasBackdrop()");
-    const bEnd = enhanceSrc.indexOf("function t3pCreateGalleryPlaque(");
+    const bEnd = enhanceSrc.indexOf("function t3pCreateAnnotationBasket(");
     const bCtx = {
       document: {
         body: null,
@@ -9690,13 +9697,15 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
         const wSrc = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
         assert.ok(wSrc.includes("worktreePath: nextWorktreePath,") && wSrc.includes("prev.worktreePath === nextWorktreePath"), "P2-3: web.js must preserve and compare worktreePath on state.active");
         assert.ok(wSrc.includes("state.projectsRev = (state.projectsRev || 0) + 1;"), "P2-3: HostProjectsReader must bump projectsRev on change");
-        assert.ok(wSrc.includes("t3pResolveEffectiveBackdrop(snap.canvasBackdrop, snap.wallpaperData)"), "P2-5: web.js must pass effective backdrop to plaque");
+        const eSrcB = await fs.readFile(path.join(ROOT, "enhance.js"), "utf8");
+        const vSrcB = await fs.readFile(path.join(ROOT, "vial.js"), "utf8");
+        assert.ok(eSrcB.includes("t3pResolveEffectiveBackdrop(") && vSrcB.includes("t3pResolveEffectiveBackdrop("), "v0.22.6: t3pResolveEffectiveBackdrop remains active in enhance.js & vial.js");
       }
 
       // P2-8: no stale v0.15.0 / v0.20.0 file-header declarations in runtime JS/CSS/MJS
       for (const f of ["physics.js", "shader.js", "toolbox.js", "effort.js", "settings.js", "vial.js", "web.js", "prism.css", "enhance.js", "lib/prism-storage.mjs"]) {
         const firstLine = (await fs.readFile(path.join(ROOT, f), "utf8")).split(/\r?\n/, 1)[0];
-        assert.ok(firstLine.includes("v0.22.5"), `P2-8: ${f} header must declare v0.22.5, got: ${firstLine}`);
+        assert.ok(firstLine.includes("v0.22.6"), `P2-8: ${f} header must declare v0.22.6, got: ${firstLine}`);
       }
 
       // Real T3 Code host command & shortcut validation (prevents Alt+Shift+F activate() crash)
@@ -10013,7 +10022,7 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
           assert.ok(cSrc.includes(`html[data-t3p-backdrop="${bg}"] [data-chat-column]`), `v0.22.3: prism.css must target [data-chat-column] for ${bg}`);
         }
         assert.ok(cSrc.includes('html[data-t3p-eyecare]:not([data-t3p-backdrop="wallpaper"]) [data-chat-column]'), "v0.22.3: eyeCare must paint [data-chat-column]");
-        assert.ok(cSrc.includes('html[data-t3p-admire="1"] [data-chat-column] [data-chat-workspace-drop-target="true"] > *'), "v0.22.3: admire mode must dim real [data-chat-column]");
+        assert.ok(!cSrc.includes('html[data-t3p-admire="1"]') && !cSrc.includes(".t3p-plaque"), "v0.22.6: dead admire/plaque CSS rules must stay removed");
         assert.ok(cSrc.includes(".t3p-hs-live { font-size: 10px; color: var(--t3p-hs-ink, #1d4ed8);"), "v0.22.3: .t3p-hs-live must use theme blue ink instead of green");
         assert.ok(!cSrc.includes("--t3p-hs-hm4: #a7f3d0;"), "v0.22.3: grid dark heatmap must not jump to green");
         assert.ok(eSrc.includes('[data-chat-column]:not([data-chat-column-maximized-away="true"])'), "v0.22.3: enhance.js must scope to [data-chat-column]");
@@ -10106,7 +10115,7 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
         assert.ok(vSrc.includes('data-t3p-action": "handoff"') && vSrc.includes("ev.altKey"), "vial.js must offer handoff button & Alt+Click quick compact");
         assert.ok(tSrc.includes("localEnvironmentId: snap?.localEnvironmentId"), "toolbox.js must pass localEnvironmentId to Radar tab");
         assert.ok(cSrc.includes("align-items: center;") && cSrc.includes("text-align: center;") && cSrc.includes("font-size: 17px;"), "prism.css must center 6-KPI grid at 17px");
-        assert.ok(eSrc.includes('(hsEl && !b.dockR && currentBg !== "wallpaper")'), "enhance.js must hide floating plaque on clean empty non-wallpaper Home Studio");
+        assert.ok(!eSrc.includes("t3pCreateGalleryPlaque") && !wSrc.includes("t3pCreateGalleryPlaque"), "v0.22.6: floating gallery plaque must stay removed from enhance.js & web.js");
 
         // 4. Runtime simulation: real UUID auto-compact, auto-handoff, genuine remote rejection, empty-thread guard, pre-distill hot-capsule reuse, typing deferment & draft carry
         const REAL_UUID = "4e73a110-9999-4444-8888-abcdef123456";

@@ -972,7 +972,7 @@ HARNESS_HTML = r"""<!doctype html>
         },
         server: {
           call: async (name, params) => {
-            if (name === "ping") return { ok: true, version: "0.22.5", platform: "win32" };
+            if (name === "ping") return { ok: true, version: "0.22.6", platform: "win32" };
             if (name === "translate-thought" || name === "translate-thought-test") {
               return { ok: true, text: "正在核对布局并验证无回归。", cached: false, provider: params?.provider || "free" };
             }
@@ -4170,7 +4170,7 @@ def main() -> int:
             }""")
             assert all(a == "center" for a in kpi_style["aligns"]), f"All 6 KPIs must be centered: {kpi_style['aligns']}"
             assert "仅本地" not in kpi_style["txt"], f"Duplicate '仅本地' labels must be replaced in KPI grid: {kpi_style['txt']}"
-            assert page.locator('[data-t3p-plaque="1"]:visible').count() == 0, "Clean empty non-wallpaper Home Studio must hide floating plaque when Dock is closed"
+            assert page.locator('[data-t3p-plaque="1"]').count() == 0, "v0.22.6: floating gallery plaque must be completely removed"
             tile_count = hs.locator('[data-t3p-hs-grid="1"] .t3p-hs-cell:not(.is-pad)').count()
             assert 176 <= tile_count <= 182, f"Home Studio default 26w heatmap must render 176..182 Monday-aligned tiles, got {tile_count}"
             assert hs.locator('[data-t3p-hs-grid="1"] .t3p-hs-cell.is-pad').count() == 0, "Monday-aligned 26w grid must have zero dangling pad cells"
@@ -4278,19 +4278,7 @@ def main() -> int:
             page.wait_for_timeout(120)
             assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "ceramic"
             assert dock_set_v21.locator('[data-t3p-bg-intensity-well="1"]').is_visible(), "4 covers must expose intensity subwell"
-            plaque = page.locator('[data-t3p-plaque="1"]')
-            assert plaque.is_visible(), "Gallery plaque must appear on ceramic backdrop"
-            conv_box = page.evaluate("""() => {
-              const c = document.querySelector('[data-workspace-area="conversation"], .messages-timeline-scroll');
-              return c ? c.getBoundingClientRect().left : 0;
-            }""")
-            plaque_box = plaque.bounding_box()
-            assert plaque_box and plaque_box["x"] >= max(12, conv_box + 8), f"Plaque must align to conversation pane left edge: plaque={plaque_box} conv_left={conv_box}"
-            plaque.dispatch_event("pointerdown")
-            page.wait_for_timeout(60)
-            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-admire')") == "1"
-            page.evaluate("() => window.dispatchEvent(new PointerEvent('pointerup'))")
-            page.wait_for_timeout(60)
+            assert page.locator('[data-t3p-plaque="1"]').count() == 0, "v0.22.6: floating gallery plaque must not render on ceramic backdrop even with Dock open"
             assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-admire')") is None
 
             dock_set_v21.locator('[data-t3p-set-composer-surface="corner-tint"]').click()

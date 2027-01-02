@@ -1,4 +1,4 @@
-// T3 Prism v0.22.5 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
+// T3 Prism v0.22.6 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
 // Interactive optical prism border engine, smooth caret, 5-step CSS.highlights ink feathering,
 // live stream TTFT/TPS meter, smart Turn Bar, selection mini-bar, focus guard, sticky code folding,
 // conversation-aware zero-occlusion layout bounds, code line numbers, wide-table shadows,
@@ -59,7 +59,7 @@ function t3pGetConversationBounds() {
     const cands = conv.querySelectorAll('[data-workspace-area="details"], [data-right-panel], [style*="position"], .fixed, .absolute, aside, section');
     for (let i = 0; i < cands.length; i++) {
       const fEl = cands[i];
-      if (!fEl || fEl === compEl || fEl.closest?.(".t3p-dock, .t3p-popover, .t3p-modal, .t3p-home-studio, .t3p-basket, .t3p-turnbar, .t3p-outline, .t3p-findbar, .t3p-plaque, [data-chat-composer-overlay], [data-chat-composer-main-surface], [data-slot=\"composer-shell\"], [data-t3p-guard-banner], [data-slot=\"composer-banner\"], [data-side-chat-pane]")) continue;
+      if (!fEl || fEl === compEl || fEl.closest?.(".t3p-dock, .t3p-popover, .t3p-modal, .t3p-home-studio, .t3p-basket, .t3p-turnbar, .t3p-outline, .t3p-findbar, [data-chat-composer-overlay], [data-chat-composer-main-surface], [data-slot=\"composer-shell\"], [data-t3p-guard-banner], [data-slot=\"composer-banner\"], [data-side-chat-pane]")) continue;
       if (fEl.getAttribute?.("role") === "dialog" || fEl.getAttribute?.("aria-modal") === "true") continue;
       const cs = window.getComputedStyle(fEl);
       if (!cs || cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) <= 0.01) continue;
@@ -2016,6 +2016,7 @@ function t3pCreateCanvasBackdrop() {
     }
 
     const effective = t3pResolveEffectiveBackdrop(rawBg, rawData);
+    root.removeAttribute("data-t3p-admire");
     root.setAttribute("data-t3p-backdrop", effective);
     root.setAttribute("data-t3p-backdrop-intensity", intensity);
     root.setAttribute("data-t3p-backdrop-tone", tone);
@@ -2064,224 +2065,9 @@ function t3pCreateCanvasBackdrop() {
       apply(next || {});
     },
     dispose() {
+      document.documentElement?.removeAttribute?.("data-t3p-admire");
       clearAttrs();
       removeBgEl();
-    },
-  };
-}
-
-// ---------- V16: Minimalist Bottom-Left Gallery Plaque (Hold-to-Peek 220ms chrome fade) ----------
-function t3pCreateGalleryPlaque(options) {
-  const pill = document.createElement("button");
-  pill.type = "button";
-  pill.className = "t3p-plaque";
-  pill.setAttribute("data-t3p-plaque", "1");
-  pill.hidden = true;
-  document.body.appendChild(pill);
-
-  let disposed = false;
-  let admiring = false;
-  let wantVisible = false;
-  let currentBg = "native";
-  let convRo = null;
-  let bodyMo = null;
-  let moTimer = 0;
-  let observedConv = null;
-  let observedComp = null;
-  let observedHs = null;
-  const syncResizeObservers = (convEl, compEl, hsEl) => {
-    if (typeof ResizeObserver !== "function") return;
-    if (convEl === observedConv && compEl === observedComp && hsEl === observedHs) return;
-    if (convRo) convRo.disconnect();
-    observedConv = convEl;
-    observedComp = compEl;
-    observedHs = hsEl;
-    if (convEl || compEl || hsEl) {
-      convRo = new ResizeObserver(alignToConversation);
-      if (convEl) convRo.observe(convEl);
-      if (compEl && compEl !== convEl) convRo.observe(compEl);
-      if (hsEl && hsEl !== convEl && hsEl !== compEl) convRo.observe(hsEl);
-    } else {
-      convRo = null;
-    }
-  };
-  const setAdmire = (on) => {
-    if ((on && disposed) || typeof document === "undefined" || !document.documentElement) return;
-    admiring = Boolean(on);
-    if (admiring) document.documentElement.setAttribute("data-t3p-admire", "1");
-    else document.documentElement.removeAttribute("data-t3p-admire");
-  };
-
-  const renderLabel = (compact) => {
-    const tr = (options && options.tr) || ((zh) => zh);
-    const names = {
-      porcelain: tr("清瓷光晕 · 按住透视", "Porcelain · Hold to peek"),
-      ceramic: tr("暖陶书房 · 按住透视", "Ceramic · Hold to peek"),
-      obsidian: tr("曜石紫晶 · 按住透视", "Obsidian · Hold to peek"),
-      mica: tr("液态云母 · 按住透视", "Liquid Mica · Hold to peek"),
-      aurora: tr("极光薄雾 · 按住透视", "Aurora · Hold to peek"),
-      grid: tr("精密晶格 · 按住透视", "Optic Grid · Hold to peek"),
-      wallpaper: tr("壁纸透视 · 按住欣赏", "Wallpaper · Hold to peek"),
-    };
-    const dotColors = {
-      porcelain: "#2563eb",
-      ceramic: "#cc785c",
-      obsidian: "#8b5cf6",
-      mica: "#3b82f6",
-      aurora: "#0d9488",
-      grid: "#0ea5e9",
-      wallpaper: "#64748b",
-    };
-    const full = names[currentBg] || names.wallpaper;
-    pill.textContent = "";
-    const dot = document.createElement("i");
-    dot.className = "t3p-plaque-dot";
-    dot.style.background = dotColors[currentBg] || "#64748b";
-    const txt = document.createElement("span");
-    txt.textContent = compact ? tr("透视", "Peek") : full;
-    pill.appendChild(dot);
-    pill.appendChild(txt);
-    pill.setAttribute("aria-label", full);
-    pill.setAttribute("data-t3p-plaque-compact", compact ? "1" : "0");
-  };
-
-  const alignToConversation = () => {
-    if (disposed || typeof document === "undefined") return;
-    if (!wantVisible) {
-      if (admiring) setAdmire(false);
-      pill.hidden = true;
-      return;
-    }
-    const b = t3pGetConversationBounds();
-    const hsPick = t3pFirstVis('[data-t3p-home-studio="1"]');
-    const hsEl = hsPick.el;
-    const hsR = hsPick.rect;
-    const hsGreetR = hsEl ? t3pVisRect(hsEl.querySelector('[data-t3p-hs-greet="1"]')) : null;
-    const hsCardR = hsEl ? t3pVisRect(hsEl.querySelector('.t3p-hs-card')) : null;
-    syncResizeObservers(b.conv, b.compEl, hsEl);
-    const hitsRect = (ax1, ay1, ax2, ay2, r, pad = 6) =>
-      Boolean(r && ax1 < r.right + pad && ax2 > r.left - pad && ay1 < r.bottom + pad && ay2 > r.top - pad);
-    const hitsHomeStudio = (ax1, ay1, ax2, ay2) =>
-      hitsRect(ax1, ay1, ax2, ay2, hsR, 6) ||
-      hitsRect(ax1, ay1, ax2, ay2, hsGreetR, 6) ||
-      hitsRect(ax1, ay1, ax2, ay2, hsCardR, 6);
-    const hidePlaque = () => {
-      if (admiring) setAdmire(false);
-      pill.hidden = true;
-    };
-    if (b.modalOpen || (b.dockR && (b.vw < 720 || b.dockR.left < b.left + 170)) || (hsEl && !b.dockR && currentBg !== "wallpaper")) {
-      hidePlaque();
-      return;
-    }
-    const leftPx = Math.round(Math.max(14, b.left + 14));
-    const defaultW = 168;
-    const defTop = b.vh - 40;
-    const defBot = b.vh - 14;
-    const botBlocked =
-      hitsRect(leftPx, defTop, leftPx + defaultW, defBot, b.compR, 8) ||
-      hitsHomeStudio(leftPx, defTop, leftPx + defaultW, defBot);
-    const compact = botBlocked && b.width < 760;
-    const estW = compact ? 104 : 186;
-    let topPx = Math.round(Math.max(52, b.topbarB + 8));
-    if (botBlocked) {
-      if (b.findR && b.findR.left < leftPx + estW) {
-        topPx = Math.round(Math.max(topPx, b.findR.bottom + 8));
-      }
-      if (
-        (b.width < 520 && b.findR && b.compR && b.findR.bottom + 42 > b.compR.top) ||
-        hitsHomeStudio(leftPx, topPx, leftPx + estW, topPx + 28) ||
-        hitsRect(leftPx, topPx, leftPx + estW, topPx + 28, b.compR, 8)
-      ) {
-        hidePlaque();
-        return;
-      }
-    }
-    const pqTop = botBlocked ? topPx : defTop;
-    const pqBot = botBlocked ? topPx + 28 : defBot;
-    if (hitsRect(leftPx, pqTop, leftPx + estW, pqBot, b.popR, 8)) {
-      hidePlaque();
-      return;
-    }
-    renderLabel(compact);
-    pill.style.left = leftPx + "px";
-    if (botBlocked) {
-      pill.style.top = topPx + "px";
-      pill.style.bottom = "auto";
-    } else {
-      pill.style.top = "auto";
-      pill.style.bottom = "14px";
-    }
-    pill.hidden = false;
-    const pr = typeof pill.getBoundingClientRect === "function" ? pill.getBoundingClientRect() : null;
-    if (
-      pr &&
-      pr.width > 0.5 &&
-      pr.height > 0.5 &&
-      (hitsRect(pr.left, pr.top, pr.right, pr.bottom, b.compR, 4) ||
-        hitsRect(pr.left, pr.top, pr.right, pr.bottom, b.popR, 4) ||
-        hitsHomeStudio(pr.left, pr.top, pr.right, pr.bottom))
-    ) {
-      hidePlaque();
-      return;
-    }
-  };
-
-  if (typeof MutationObserver === "function" && document.body) {
-    bodyMo = new MutationObserver((recs) => {
-      if (Array.isArray(recs) && recs.length > 0 && recs.every((r) => pill.contains(r.target))) return;
-      if (moTimer) return;
-      moTimer = window.setTimeout(() => { moTimer = 0; alignToConversation(); }, 120);
-    });
-    bodyMo.observe(document.body, { childList: true, subtree: true });
-  }
-
-  const onDown = (ev) => {
-    if (ev && ev.pointerType === "mouse" && ev.button !== 0) return;
-    ev?.preventDefault?.();
-    setAdmire(true);
-  };
-  const onUp = () => {
-    if (admiring) setAdmire(false);
-  };
-
-  pill.addEventListener("pointerdown", onDown);
-  window.addEventListener("pointerup", onUp);
-  window.addEventListener("pointercancel", onUp);
-  window.addEventListener("resize", alignToConversation, { passive: true });
-  window.addEventListener("t3p-overlay-layout", alignToConversation);
-  window.addEventListener("blur", onUp);
-
-  return {
-    updateState(next) {
-      if (disposed) return;
-      const bg = String(next?.backdrop || "native");
-      currentBg = bg;
-      const plaqueBgs = new Set(["porcelain", "ceramic", "obsidian", "mica", "aurora", "grid", "wallpaper"]);
-      wantVisible = !next?.focusMode && plaqueBgs.has(bg);
-      alignToConversation();
-    },
-    dispose() {
-      setAdmire(false);
-      if (typeof document !== "undefined" && document.documentElement) {
-        document.documentElement.removeAttribute("data-t3p-admire");
-      }
-      disposed = true;
-      if (moTimer) { window.clearTimeout(moTimer); moTimer = 0; }
-      if (bodyMo) { bodyMo.disconnect(); bodyMo = null; }
-      if (convRo) {
-        convRo.disconnect();
-        convRo = null;
-      }
-      observedConv = null;
-      observedComp = null;
-      observedHs = null;
-      pill.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      window.removeEventListener("resize", alignToConversation);
-      window.removeEventListener("t3p-overlay-layout", alignToConversation);
-      window.removeEventListener("blur", onUp);
-      pill.remove();
     },
   };
 }
@@ -3287,7 +3073,7 @@ function t3pCreateInPageFind(options) {
           const p = node.parentElement;
           if (
             p &&
-            !p.closest?.(".t3p-findbar, .t3p-outline, .t3p-basket, .t3p-turnbar, .t3p-plaque, .t3p-code-bar, [data-t3p-code-gutter='1'], input, textarea, script, style") &&
+            !p.closest?.(".t3p-findbar, .t3p-outline, .t3p-basket, .t3p-turnbar, .t3p-code-bar, [data-t3p-code-gutter='1'], input, textarea, script, style") &&
             (!codeOnly || Boolean(p.closest?.("code, pre")))
           ) {
             const txt = String(node.nodeValue || "").toLowerCase();

@@ -1,13 +1,13 @@
 # T3 Prism (`t3code-prism`)
 
-Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.5`**) for **T3 Code Extensions** (`apiVersion 11`).
+Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.6`**) for **T3 Code Extensions** (`apiVersion 11`).
 
 > **Strict Independence**: Completely standalone from `t3code-quota-panel` (extension ID `t3-prism`, isolated storage and CSS, zero port/billing/quota backend code). Optional read-only pulse events (`t3x:carrier-pulse`) and a 1-click locate event are supported when both are installed; otherwise T3 Prism runs silently on its own.
 
 ## Quick Start (3-Second Hot-Install, Zero Restart)
 
 1. **In-app 1-click install (Recommended, zero restart)**: Open T3 Code Extensions → **Settings → Extensions → Extension Marketplace**, search `T3 Prism` (tagged `t3code-extension`), or paste **`https://github.com/lxwxy62-design/t3code-prism`** directly. Live in ~3 seconds; future updates take 1 click via **Check for updates**.
-2. **Offline ZIP import (3 seconds, zero restart)**: Download **`t3code-prism-v0.22.5.zip`** (~`510 KB`, **~95% slimmer** runtime-only archive), verify **`SHA256SUMS.txt`**, and import in **Settings → Extensions**.
+2. **Offline ZIP import (3 seconds, zero restart)**: Download **`t3code-prism-v0.22.6.zip`** (~`510 KB`, **~95% slimmer** runtime-only archive), verify **`SHA256SUMS.txt`**, and import in **Settings → Extensions**.
 3. **Shortcuts**: **`Ctrl+Alt+P`** (`⌘⌥P` on macOS) opens Prism Dock; **`Ctrl+Alt+K`** (`⌘⌥K`) or **`Alt+Click`** on the cup compacts/hands off in 1 step; **`Alt+Shift+Z`** toggles focus mode; **`Ctrl+Alt+F`** / **`Alt+Shift+F`** (`⌘⌥F`) opens in-page conversation & code find.
 
 > Regular users never need Python, CLI scripts, or T3 Code restarts. `scripts/safe_install.py` below is an **optional maintainer-only tool** for offline pre-bundled `server.asar` replacement.
@@ -22,6 +22,10 @@ Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-so
 
 - **100% Local & Redacted**: Telemetry, Draft Vault, CCR/FTS5 store, and cross-agent memory stay strictly on disk and redact secrets (including structured JSON objects and PowerShell `-Token`/`-Password` flags).
 - **Optional MCP Companion**: Requires **Node.js `>= 22.5`** (`node:sqlite`, zero npm dependencies), importing shared `lib/prism-storage.mjs`.
+
+## Highlights (`v0.22.6`)
+
+- **Cleaner Canvas — Removed Floating Hold-to-Peek Plaque**: Deleted the bottom-left `.t3p-plaque` floating pill, its `MutationObserver`/`ResizeObserver`, and dead `data-t3p-admire` CSS rules (automatically clears any stale `data-t3p-admire` attribute on upgrade/dispose). Keeps Prism Dock's `data-t3p-dock-peek` button and all zero-touch auto-compression & centered 6-KPI Home Studio features intact.
 
 ## Highlights (`v0.22.5`)
 

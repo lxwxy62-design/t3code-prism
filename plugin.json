@@ -2,8 +2,8 @@
   "id": "t3-prism",
   "apiVersion": 11,
   "name": "T3 棱镜工具箱",
-  "version": "0.22.5",
-  "description": "T3 Code 棱镜工具箱 v0.22.5（MIT）：打磨真机零人工自动压缩（冷启动等 UUID、后台完结回切接力、子代理避让、多环境路由、恢复后解锁冷却、持续打字暂缓、预蒸馏容错），含 Ctrl+Alt+K 与居中 6 宫格。",
+  "version": "0.22.6",
+  "description": "T3 Code 棱镜工具箱 v0.22.6（MIT）：移除左下角「按住透视」悬浮药丸，清理失效样式与残留缓存，界面更纯粹；保留真机零人工自动压缩、Ctrl+Alt+K 快压与居中 6 宫格。",
   "author": "Lim nuli",
   "repository": "https://github.com/lxwxy62-design/t3code-prism",
   "license": "MIT",
@@ -16,7 +16,7 @@
   "locales": {
     "en": {
       "name": "T3 Prism",
-      "description": "T3 Prism v0.22.5 (MIT): Hardens zero-touch real-host auto-compression (cold-start UUID wait, background-turn handoff, subagent guard, env-scoped providers, recovery cooldown reset, continuous typing defer & pre-distill fault tolerance)."
+      "description": "T3 Prism v0.22.6 (MIT): Removes the floating bottom-left hold-to-peek plaque and dead admire styles for a cleaner canvas, while keeping zero-touch auto-compression, Ctrl+Alt+K quick compact, and centered 6-KPI Home Studio."
     }
   }
 }

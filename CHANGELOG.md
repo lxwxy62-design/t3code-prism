@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.22.6 (2027-01-02)
+
+- **Removed Floating Gallery Plaque & Dead Admire Styles (`enhance.js`, `web.js`, `prism.css`)**:
+  - Deleted `t3pCreateGalleryPlaque()` (bottom-left floating `.t3p-plaque` pill, its `MutationObserver`, and `ResizeObserver`) and removed all `.t3p-plaque` / `html[data-t3p-admire="1"]` CSS rules and wiring from `enhance.js`, `web.js`, and `prism.css`.
+  - Added defensive `removeAttribute("data-t3p-admire")` cleanup in `t3pCreateCanvasBackdrop()` (`updateState` & `dispose`) so hot-upgrades from v0.22.5 never retain a stuck dimmed state.
+  - Preserved `t3pResolveEffectiveBackdrop` (used by `enhance.js` & `vial.js`) and Prism Dock's own `data-t3p-dock-peek` button.
+- **Installer Continuity & Cleanup (`scripts/safe_install.py`)**:
+  - Added `"0.22.5"` to `KNOWN_PRIOR_PRISM_VERSIONS` and cleaned leftover temp/cache artifacts.
+
 ## v0.22.5 (2027-01-02)
 
 - **Zero-Touch Real-Host Auto-Compression Hardening (7 fixes verified against T3 Code `server.asar`)**:
