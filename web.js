@@ -1,4 +1,4 @@
-// T3 Prism v0.22.3 — Scheme-A flat-bottom crystal cup, default Porcelain Blue backdrop, top-pill dock,
+// T3 Prism v0.22.4 — Scheme-A flat-bottom crystal cup, default Porcelain Blue backdrop, top-pill dock,
 // global Hit Rate terminology, refactored 4-group Settings, English Starlight Effort Slider & 5-thread Vault (MIT).
 // 100% independent from quota panels: separate ID, storage, styles, and zero quota/billing code.
 
@@ -81,9 +81,9 @@
     hiddenQuotaGroups: [],
     guardThreshold: "85",
     autoCompact: true,
-    smartDistill: false,
+    smartDistill: true,
     capsuleBudgetPreset: "auto",
-    cacheBreakOpportunistic: false,
+    cacheBreakOpportunistic: true,
     dockMode: "dock",
     showQuickSnipBtn: false,
     draftBadge: true,
@@ -777,9 +777,9 @@
     autoCompact:
       normGuardThreshold(safeGet(STORAGE_KEYS.guardThreshold, "85")) !== "off" &&
       safeGet(STORAGE_KEYS.autoCompact, true) !== false,
-    smartDistill: safeGet(STORAGE_KEYS.smartDistill, false) === true,
+    smartDistill: safeGet(STORAGE_KEYS.smartDistill, true) !== false,
     capsuleBudgetPreset: normCapsuleBudgetPreset(safeGet(STORAGE_KEYS.capsuleBudgetPreset, "auto")),
-    cacheBreakOpportunistic: safeGet(STORAGE_KEYS.cacheBreakOpportunistic, false) === true,
+    cacheBreakOpportunistic: safeGet(STORAGE_KEYS.cacheBreakOpportunistic, true) !== false,
     showQuotaRow: safeGet(STORAGE_KEYS.showQuotaRow, true) !== false,
     quotaScope: normQuotaScope(safeGet(STORAGE_KEYS.quotaScope, "current")),
     hiddenQuotaGroups: normHiddenPools(safeGet(STORAGE_KEYS.hiddenQuotaGroups, [])),
@@ -1555,6 +1555,10 @@
   const precompactInFlightByThread = Object.create(null);
   const preDistillAtByThread = Object.create(null);
   const preDistillInFlightByThread = Object.create(null);
+  const preDistillCapsuleByThread = Object.create(null);
+  let lastComposerKeystrokeAt = 0;
+  let autoHandoffDeferTimer = 0;
+  let draftCarryTimer = 0;
   const xrayInFlight = Object.create(null);
   const lastXrayFetchAt = Object.create(null);
   const handoffReqIdByThread = Object.create(null);
@@ -2482,6 +2486,29 @@
       Number(opts.maxBudgetChars) ||
       (typeof t3pResolveCapsuleBudgetChars === "function" ? t3pResolveCapsuleBudgetChars(state.capsuleBudgetPreset, activeMaxTok) : 4800);
     const reqEnvId = normEnvId(opts.environmentId || (sameActive ? state.active?.environmentId : ""));
+    if (opts.allowPreDistillReuse === true && threadId && !readOnly && preDistillCapsuleByThread[threadKey]) {
+      const cached = preDistillCapsuleByThread[threadKey];
+      const curTurnOrd = Number(telForMax?.latestOrdinal) || 0;
+      const curEdgeKey = makeEdgeKey(reqEnvId, threadId, threadKey);
+      const curTurnGen = turnGenerationByThread[curEdgeKey] || 0;
+      if (
+        cached.threadId === threadId &&
+        normEnvId(cached.envId) === reqEnvId &&
+        cached.turnOrd > 0 &&
+        cached.turnOrd === curTurnOrd &&
+        cached.turnGen === curTurnGen &&
+        cached.lang === lang &&
+        cached.maxBudgetChars === maxBudgetChars &&
+        cached.smartDistill === (state.smartDistill === true) &&
+        Date.now() - cached.at < 120000
+      ) {
+        if (!disposed) {
+          state.capsuleByThread = { ...state.capsuleByThread, [threadKey]: cached.capsule };
+          emit("memory");
+        }
+        return cached.capsule;
+      }
+    }
     const reqSnap = {
       threadId: threadId || (sameActive ? state.active?.threadId || "" : ""),
       environmentId: reqEnvId,
@@ -2699,6 +2726,10 @@
       if (!isAuto) showToast(tr("正在压缩或接力，请稍候", "Compaction or handoff already in progress"));
       return { ok: false, reason: "in-flight" };
     }
+    if (!threadId) {
+      if (!isAuto) showToast(tr("当前还没有对话内容，无需压缩", "No messages yet — nothing to compact"), { durationMs: 2200 });
+      return { ok: false, reason: "empty-thread" };
+    }
     const threads = Array.isArray(threadsRef.current) ? threadsRef.current : [];
     const origin = opts.originSnapshot && typeof opts.originSnapshot === "object" ? opts.originSnapshot : null;
     const initialEnvId = origin ? normEnvId(origin.environmentId) : normEnvId(active?.environmentId);
@@ -2767,7 +2798,7 @@
         return "thread-config-changed";
       }
       if (!isAuto) return null;
-      if (initialEnvId !== "local") return "remote-environment-unsupported";
+      if (!isLocalEnvId(initialEnvId)) return "remote-environment-unsupported";
       if (!state.autoCompact) return "disabled";
       const curFlags = getThreadStateFlags(snapChk.curTh, curAct);
       if (curFlags.busy) return "working";
@@ -2822,6 +2853,25 @@
     };
     const initialBlock = checkAutoGuards();
     if (initialBlock) return { ok: false, reason: initialBlock };
+    if (isAuto && !opts._deferredAfterTyping && lastComposerKeystrokeAt > 0 && Date.now() - lastComposerKeystrokeAt < 3500) {
+      if (autoHandoffDeferTimer && typeof window !== "undefined") window.clearTimeout(autoHandoffDeferTimer);
+      if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+        autoHandoffDeferTimer = window.setTimeout(() => {
+          autoHandoffDeferTimer = 0;
+          if (disposed) return;
+          if ((state.active?.threadKey || "__global__") !== threadKey || (state.active?.threadId || "") !== threadId) return;
+          if (state.active?.working || state.active?.compacting) return;
+          void triggerHandoff({
+            ...opts,
+            _deferredAfterTyping: true,
+            expectedThreadKey: threadKey,
+            expectedThreadId: threadId,
+            expectedEnvironmentId: initialEnvId,
+          }).catch(() => {});
+        }, 3800);
+      }
+      return { ok: false, reason: "typing-deferred" };
+    }
 
     const reqId = ++handoffReqSeq;
     handoffReqIdByThread[threadKey] = reqId;
@@ -2835,13 +2885,15 @@
     state.handoffInFlight = { ...state.handoffInFlight, [threadKey]: true };
     emit();
     try {
-      if (!(isAuto && !state.draftAutoSave) && host.composer?.getText) {
+      let carryDraftText = "";
+      if (host.composer?.getText) {
         let backed = true;
         try {
           const cur = host.composer.getText();
           if (typeof cur === "string" && cur.trim() && cur.trim() !== "/compact") {
+            carryDraftText = cur;
             if (isAuto) {
-              void saveDraftSnapshot(threadKey, cur, modelLabel, "auto").catch(() => {});
+              if (state.draftAutoSave) void saveDraftSnapshot(threadKey, cur, modelLabel, "auto").catch(() => {});
             } else {
               backed = await saveDraftSnapshot(threadKey, cur, modelLabel, "handoff");
             }
@@ -2862,6 +2914,7 @@
         const cap = await buildThreadCapsule(threadKey, threadId, {
           lang,
           saveCheckpoint: true,
+          allowPreDistillReuse: true,
           reason: isAuto ? "auto-handoff" : "manual-handoff",
           environmentId: initialEnvId,
         });
@@ -3010,6 +3063,33 @@
           try {
             host.agent?.open?.({ environmentId: childEnvId, threadId: created.threadId });
           } catch {}
+          if (carryDraftText && typeof host.composer?.setText === "function" && typeof window !== "undefined" && typeof window.setTimeout === "function") {
+            if (draftCarryTimer) {
+              window.clearTimeout(draftCarryTimer);
+              draftCarryTimer = 0;
+            }
+            const targetChildId = created.threadId;
+            let attempts = 0;
+            const tryCarryDraft = () => {
+              draftCarryTimer = 0;
+              if (disposed) return;
+              attempts += 1;
+              if (state.active?.threadId === targetChildId) {
+                try {
+                  const existingChildTxt = typeof host.composer?.getText === "function" ? host.composer.getText() : "";
+                  if (typeof existingChildTxt !== "string" || !existingChildTxt.trim()) {
+                    host.composer.setText(carryDraftText);
+                    host.composer?.focus?.();
+                  }
+                } catch {}
+                return;
+              }
+              if (attempts < 12) {
+                draftCarryTimer = window.setTimeout(tryCarryDraft, 150);
+              }
+            };
+            draftCarryTimer = window.setTimeout(tryCarryDraft, 150);
+          }
         }
       }
       if (isStaleReq()) return { ok: true, mode: "handoff", stale: true, created, title };
@@ -3044,7 +3124,7 @@
         isAuto
           ? tr(`已自动接力至「${title}」`, `Auto handed off to "${title}"`)
           : tr(`已接力至「${title}」`, `Handed off to "${title}"`),
-        { durationMs: threadId ? 9000 : 2600, actions: toastActions }
+        { durationMs: threadId ? (isAuto ? 5000 : 9000) : 2600, actions: toastActions }
       );
       return { ok: true, mode: "handoff", created, title };
     } catch (err) {
@@ -3086,6 +3166,10 @@
     ) {
       if (!isAuto) showToast(tr("正在压缩或接力，请稍候", "Compaction or handoff already in progress"));
       return { ok: false, reason: "in-flight" };
+    }
+    if (!threadId) {
+      if (!isAuto) showToast(tr("当前还没有对话内容，无需压缩", "No messages yet — nothing to compact"), { durationMs: 2200 });
+      return { ok: false, reason: "empty-thread" };
     }
     const initThreadsList = Array.isArray(threadsRef.current) ? threadsRef.current : [];
     const initEnvId = normEnvId(active?.environmentId);
@@ -3138,7 +3222,7 @@
     if (opts.mode === "handoff" || (strategy.track === "handoff" && opts.mode !== "native")) {
       return await triggerHandoff({ source: isAuto ? "auto" : source, triggerReason: opts.triggerReason || "", expectedThreadKey: threadKey, expectedThreadId: threadId, originSnapshot: compactOrigin });
     }
-    if (isAuto && initEnvId !== "local") {
+    if (isAuto && !isLocalEnvId(initEnvId)) {
       return { ok: false, reason: "remote-environment-unsupported" };
     }
     if (isAuto && strategy.track === "host-precompute" && opts.mode !== "native") {
@@ -4091,8 +4175,9 @@
   const runAutoPreDistill = (tKey, tId, driver, model, envId = "") => {
     if (disposed || !tKey || !tId || preDistillInFlightByThread[tKey] || typeof host.server?.call !== "function") return;
     const reqEnvId = normEnvId(envId || (state.active?.threadKey === tKey ? state.active?.environmentId : ""));
-    if (reqEnvId !== "local") return;
+    if (!isLocalEnvId(reqEnvId)) return;
     const turnOrd = Number(state.telemetryByThread?.[tKey]?.latestOrdinal) || 0;
+    const turnGen = turnGenerationByThread[makeEdgeKey(reqEnvId, tId, tKey)] || 0;
     const distillKey = `${reqEnvId}:${tId}:${turnOrd}`;
     if (distilledTurnKeyByThread[tKey] === distillKey) return;
     const last = preDistillAtByThread[tKey] || 0;
@@ -4130,6 +4215,24 @@
           if (preDistillAtByThread[tKey] === startedAt) delete preDistillAtByThread[tKey];
           if (distilledTurnKeyByThread[tKey] === distillKey) delete distilledTurnKeyByThread[tKey];
           return;
+        }
+        if (res.capsule && res.checkpointSaved && Number(res.sourceCount) > 0) {
+          preDistillCapsuleByThread[tKey] = {
+            at: Date.now(),
+            threadId: tId,
+            envId: reqEnvId,
+            turnOrd,
+            turnGen,
+            lang,
+            maxBudgetChars,
+            smartDistill: state.smartDistill === true,
+            capsule: {
+              ...res.capsule,
+              sourceCount: res.sourceCount,
+              checkpointSaved: true,
+              checkpointError: null,
+            },
+          };
         }
         // Only update global stats when server returned unfiltered global stats; otherwise invalidate TTL.
         if (!disposed && res.stats) {
@@ -4272,7 +4375,7 @@
     const tid = activeObj?.threadId || "";
     const envId = normEnvId(activeObj?.environmentId);
     const scopeKey = tid ? `${envId}:${tid}` : "";
-    const envPrefix = envId && envId !== "local" ? `${envId}::` : "";
+    const envPrefix = envId && !isLocalEnvId(envId) ? `${envId}::` : "";
     const tKey = activeObj?.threadKey || "";
     const projs = Array.isArray(projectsRef.current) ? projectsRef.current : [];
     const proj = pid
@@ -4320,7 +4423,7 @@
     const tid = String(threadId || "").trim();
     const envId = String(environmentId || state.active?.environmentId || "local").trim() || "local";
     const scopeKey = tid ? `${envId}:${tid}` : "";
-    const envPrefix = envId && envId !== "local" ? `${envId}::` : "";
+    const envPrefix = envId && !isLocalEnvId(envId) ? `${envId}::` : "";
     if (!pk && !ws && !tid) return null;
     const normWs = ws ? normalizeClientWs(ws) : "";
     const cacheKey = envPrefix + (normWs || pk);
@@ -4332,7 +4435,7 @@
       const authWs = typeof res.authoritativeWorkspaceRoot === "string" ? res.authoritativeWorkspaceRoot.trim() : "";
       const authNormWs = authWs ? normalizeClientWs(authWs) : "";
       if (scopeKey) {
-        if (authWs && envId === "local") authWsByThread[scopeKey] = authWs;
+        if (authWs && isLocalEnvId(envId)) authWsByThread[scopeKey] = authWs;
         else delete authWsByThread[scopeKey];
       }
       const next = { ...(state.projectMemoryByKey || {}) };
@@ -4359,7 +4462,7 @@
     const ws = String(opts?.workspaceRoot || "").trim();
     const tid = String(opts?.threadId || "").trim();
     const envId = String(opts?.environmentId || state.active?.environmentId || "local").trim() || "local";
-    const envPrefix = envId && envId !== "local" ? `${envId}::` : "";
+    const envPrefix = envId && !isLocalEnvId(envId) ? `${envId}::` : "";
     const normWs = ws ? normalizeClientWs(ws) : "";
     const cacheKey = envPrefix + (normWs || pk);
     try {
@@ -5531,9 +5634,9 @@
     state.rimIntensity = "standard";
     state.guardThreshold = "85";
     state.autoCompact = true;
-    state.smartDistill = false;
+    state.smartDistill = true;
     state.capsuleBudgetPreset = "auto";
-    state.cacheBreakOpportunistic = false;
+    state.cacheBreakOpportunistic = true;
     state.showQuotaRow = true;
     state.quotaScope = "current";
     state.hiddenQuotaGroups = [];
@@ -5848,9 +5951,9 @@
     [STORAGE_KEYS.rimIntensity, (v) => (state.rimIntensity = normRim(v))],
     [STORAGE_KEYS.guardThreshold, (v) => { state.guardThreshold = normGuardThreshold(v); if (state.guardThreshold === "off") state.autoCompact = false; }],
     [STORAGE_KEYS.autoCompact, (v) => { state.autoCompact = state.guardThreshold !== "off" && v !== false; }],
-    [STORAGE_KEYS.smartDistill, (v) => (state.smartDistill = v === true)],
+    [STORAGE_KEYS.smartDistill, (v) => (state.smartDistill = v !== false)],
     [STORAGE_KEYS.capsuleBudgetPreset, (v) => (state.capsuleBudgetPreset = normCapsuleBudgetPreset(v))],
-    [STORAGE_KEYS.cacheBreakOpportunistic, (v) => (state.cacheBreakOpportunistic = v === true)],
+    [STORAGE_KEYS.cacheBreakOpportunistic, (v) => (state.cacheBreakOpportunistic = v !== false)],
     [STORAGE_KEYS.showQuotaRow, (v) => (state.showQuotaRow = v !== false)],
     [STORAGE_KEYS.quotaScope, (v) => (state.quotaScope = normQuotaScope(v))],
     [STORAGE_KEYS.hiddenQuotaGroups, (v) => (state.hiddenQuotaGroups = normHiddenPools(v))],
@@ -6025,7 +6128,7 @@
               : wasAuto
               ? tr("自动压缩完成", "Auto-compacted")
               : tr("压缩完成", "Compacted"),
-            { durationMs: 2500 }
+            { durationMs: 2000 }
           );
         }
       }
@@ -6355,6 +6458,7 @@
       resolvedTone,
       activeOverlay: snap.activeOverlay,
       toggleOverlay,
+      triggerCompact,
       overlayAnchors,
       useChatSnapshot: () => snap,
       tr,
@@ -7314,6 +7418,7 @@
       id: "compact-safe",
       title: () => makeTr(typeof host.lang === "function" ? host.lang() : "zh")("压缩上下文（先备份草稿）", "Compact context (backup draft first)"),
       keywords: ["compact", "context", "auto", "压缩", "上下文", "自动压缩"],
+      shortcut: "Mod+Alt+K",
       run: () => triggerCompact({ source: "command" }),
     });
     host.commands.register({
@@ -7336,7 +7441,17 @@
       openInPageFind();
     }
   };
+  const onComposerActivity = (ev) => {
+    const t = ev && ev.target;
+    if (t && typeof t.closest === "function" && t.closest('[data-testid="composer-editor"], .composer-tiptap, .mock-textarea, [data-chat-composer-main-surface="true"] [contenteditable="true"]')) {
+      lastComposerKeystrokeAt = Date.now();
+    }
+  };
   let eyeNightTimer = 0;
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("input", onComposerActivity, { passive: true, capture: true });
+    document.addEventListener("keydown", onComposerActivity, { passive: true, capture: true });
+  }
   if (typeof window !== "undefined") {
     state.nightActive = state.eyeCareNight && isNightEyeHour();
     if (typeof window.addEventListener === "function") window.addEventListener("keydown", onFocusKeyDown);
@@ -7357,6 +7472,12 @@
     disposed = true;
     egressWriteSeq += 1;
     if (eyeNightTimer && typeof window !== "undefined" && typeof window.clearInterval === "function") { window.clearInterval(eyeNightTimer); eyeNightTimer = 0; }
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("input", onComposerActivity, { capture: true });
+      document.removeEventListener("keydown", onComposerActivity, { capture: true });
+    }
+    if (autoHandoffDeferTimer && typeof window !== "undefined" && typeof window.clearTimeout === "function") { window.clearTimeout(autoHandoffDeferTimer); autoHandoffDeferTimer = 0; }
+    if (draftCarryTimer && typeof window !== "undefined" && typeof window.clearTimeout === "function") { window.clearTimeout(draftCarryTimer); draftCarryTimer = 0; }
     if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("keydown", onFocusKeyDown);
     for (const tid of compactSendTimers) {
       window.clearTimeout(tid);

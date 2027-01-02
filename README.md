@@ -1,14 +1,14 @@
 # T3 棱镜工具箱（`t3code-prism`）
 
-面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室编写的 **MIT 开源**光学遥测、空会话 Home Studio、单源脱敏压缩中枢与多 Agent 工作流增强套件（**`v0.22.3`**）。
+面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室编写的 **MIT 开源**光学遥测、空会话 Home Studio、单源脱敏压缩中枢与多 Agent 工作流增强套件（**`v0.22.4`**）。
 
 > **独立边界**：本插件与 `t3code-quota-panel` **完全独立**（独立扩展 ID `t3-prism`、独立存储与样式，不含任何端口、额度后端或账单逻辑）；仅通过可选只读浏览器事件 `t3x:carrier-pulse` 联动（未装额度面板时静默独立运行）。除可选被动展示外，插件还提供用于定位额度面板的双向事件跳转。
 
 ## 快速开始（3 秒热装与一键更新，零重启）
 
 1. **方式一｜应用内一键热装（最推荐，零重启）**：打开 T3 Code Extensions → **设置 → 扩展 → 扩展市场** 搜索 `T3 Prism`（仓库已打 `t3code-extension` 标签），或直接粘贴 **`https://github.com/lxwxy62-design/t3code-prism`** 点击安装，**约 3 秒生效**；后续升级只需在扩展页点击 **检查更新 → 更新**。
-2. **方式二｜离线 ZIP 导入（3 秒，零重启）**：前往 Releases 下载 **`t3code-prism-v0.22.3.zip`**（运行包已瘦身 **~95%**，仅约 `500 KB`）并核对 **`SHA256SUMS.txt`**，在 **设置 → 扩展** 导入即用。
-3. **快捷键**：**`Ctrl+Alt+P`**（macOS **`⌘⌥P`**）呼出 Prism Dock 抽屉，**`Alt+Shift+Z`** 开关专注模式，**`Ctrl+Alt+F`** / **`Alt+Shift+F`**（macOS **`⌘⌥F`**）页内查找对话与代码。
+2. **方式二｜离线 ZIP 导入（3 秒，零重启）**：前往 Releases 下载 **`t3code-prism-v0.22.4.zip`**（运行包已瘦身 **~95%**，仅约 `510 KB`）并核对 **`SHA256SUMS.txt`**，在 **设置 → 扩展** 导入即用。
+3. **快捷键**：**`Ctrl+Alt+P`**（macOS **`⌘⌥P`**）呼出 Prism Dock 抽屉，**`Ctrl+Alt+K`**（macOS **`⌘⌥K`**）或 **`Alt + 点击晶杯`** 一键备份草稿并压缩/接力，**`Alt+Shift+Z`** 开关专注模式，**`Ctrl+Alt+F`** / **`Alt+Shift+F`**（macOS **`⌘⌥F`**）页内查找对话与代码。
 
 > 普通用户无需安装 Python、无需敲命令行、无需重启 T3 Code。下方的 `scripts/safe_install.py` **仅作维护者离线替换预装 `server.asar` 使用**。
 
@@ -22,6 +22,12 @@
 
 - **隐私与零外发**：所有遥测、草稿保险库、CCR/FTS5 缓存与跨 Agent 项目记忆仅落本机磁盘，自动递归脱敏密钥、对象型凭据与 PowerShell 敏感参数，绝不上传第三方服务器。
 - **可选 MCP 伴侣**：需 **Node.js `>= 22.5`**（依赖内置 `node:sqlite`，零 npm 依赖），直接复用共享模块 `lib/prism-storage.mjs`。
+
+## `v0.22.4` 核心亮点
+
+- **零感知自动压缩与真机 UUID 全链路修复**：修复真实宿主机器 UUID 下自动压缩、自动无损接力、70% 预沉淀（`pre-distill`）、跨会话项目记忆键与系统雷达本机仓库过滤 5 处 `"local"` 硬编码失效 Bug；默认开启 `smartDistill` 与 `cacheBreakOpportunistic` 并识别真实 `claudeAgent` / `sonnet` / `opus` / `haiku`；新增打字中自动延后 `3.8s` 防打断、预沉淀热胶囊复用（`<50ms` 接力）、新会话无缝携带未发送草稿、空会话误点保护，以及 `priorMemory` 跨代硬事实/未解坑点继承、自适应 4 轮保护尾段与静默就绪协议。
+- **1 步快压控制**：新增全局快捷键 **`Ctrl+Alt+K`**（`Mod+Alt+K`）与 **`Alt + 点击晶杯`** 直压（零弹窗），弹窗与预警条提供防连点禁用态及 `压缩` / `接力` 2 字直达按钮。
+- **Home Studio 6 宫格居中 + 6 项视觉精修**：6 宫格全面居中（`17px` 等宽粗体 + 千分位逗号）；去掉 3 处重复「仅本地」副标改为均轮数、均 Token 与命中评级；外置问候语居中对齐；顶栏右侧过滤组去外框减重；底栏典籍比喻居中加细分割线与圆点；无壁纸空会话收起悬浮「● 透视」药丸。
 
 ## `v0.22.3` 核心亮点
 

@@ -972,7 +972,7 @@ HARNESS_HTML = r"""<!doctype html>
         },
         server: {
           call: async (name, params) => {
-            if (name === "ping") return { ok: true, version: "0.22.3", platform: "win32" };
+            if (name === "ping") return { ok: true, version: "0.22.4", platform: "win32" };
             if (name === "translate-thought" || name === "translate-thought-test") {
               return { ok: true, text: "正在核对布局并验证无回归。", cached: false, provider: params?.provider || "free" };
             }
@@ -2783,7 +2783,7 @@ def main() -> int:
             auto_pill.click()
             page.wait_for_timeout(60)
             assert "自动" in auto_pill.inner_text(), auto_pill.inner_text()
-            assert page.locator('[data-t3p-popover="1"] [data-t3p-action="compact"]').inner_text().strip() == "压缩"
+            assert page.locator('[data-t3p-popover="1"] [data-t3p-action="compact"]').inner_text().strip() == "接力", "Handoff-only engine primary button must clearly read '接力'"
             # Verify short-viewport scrolling keeps compact button reachable
             orig_vp = page.viewport_size
             page.set_viewport_size({"width": 1280, "height": 500})
@@ -3570,16 +3570,16 @@ def main() -> int:
             assert page.locator('[data-t3p-set-auto-compact="1"]').get_attribute("aria-checked") == "true"
             assert "active" in (page.locator('[data-t3p-set-guard-th="85"]').get_attribute("class") or ""), "Enabling auto-compact while guard off must restore 85% (P2-1)"
             sd_btn = page.locator('[data-t3p-set-smart-distill="1"]')
-            assert sd_btn.is_visible() and sd_btn.get_attribute("aria-checked") == "false"
+            assert sd_btn.is_visible() and sd_btn.get_attribute("aria-checked") == "true", "v0.22.4 defaults smartDistill to true"
             sd_btn.click()
             page.wait_for_timeout(50)
-            assert sd_btn.get_attribute("aria-checked") == "true"
+            assert sd_btn.get_attribute("aria-checked") == "false"
             sd_btn.click()
             cb_btn = page.locator('[data-t3p-set-cache-break-opt="1"]')
-            assert cb_btn.is_visible() and cb_btn.get_attribute("aria-checked") == "false"
+            assert cb_btn.is_visible() and cb_btn.get_attribute("aria-checked") == "true", "v0.22.4 defaults cacheBreakOpportunistic to true"
             cb_btn.click()
             page.wait_for_timeout(50)
-            assert cb_btn.get_attribute("aria-checked") == "true"
+            assert cb_btn.get_attribute("aria-checked") == "false"
             cb_btn.click()
             page.click('[data-t3p-set-capsule-budget="rich"]')
             page.wait_for_timeout(50)
@@ -3619,20 +3619,20 @@ def main() -> int:
               document.body.style.justifyContent = '';
               document.body.style.alignItems = '';
             }""")
-            # Two-click safe inline reset confirmation (toggle smartDistill ON first to prove click 1 keeps state and click 2 resets)
+            # Two-click safe inline reset confirmation (toggle smartDistill OFF first to prove click 1 keeps state and click 2 resets back to default ON)
             sd_btn.click()
             page.wait_for_timeout(50)
-            assert sd_btn.get_attribute("aria-checked") == "true"
+            assert sd_btn.get_attribute("aria-checked") == "false"
             assert page.locator('[data-t3p-cfg-reset="1"]').get_attribute("data-t3p-cfg-reset-armed") is None
             page.click('[data-t3p-cfg-reset="1"]')
             page.wait_for_timeout(80)
             assert page.locator('[data-t3p-cfg-reset="1"]').get_attribute("data-t3p-cfg-reset-armed") == "1", "First click must arm reset confirm"
             assert page.locator('[data-t3p-cfg-reset="1"]').inner_text().strip() == "确认", "Armed reset label must be 2 chars: 确认"
-            assert sd_btn.get_attribute("aria-checked") == "true", "First click must NOT wipe state yet"
+            assert sd_btn.get_attribute("aria-checked") == "false", "First click must NOT wipe state yet"
             page.click('[data-t3p-cfg-reset="1"]')
             page.wait_for_timeout(120)
             assert page.locator('[data-t3p-cfg-reset="1"]').get_attribute("data-t3p-cfg-reset-armed") is None, "Second click must disarm after reset"
-            assert page.locator('[data-t3p-set-smart-distill="1"]').get_attribute("aria-checked") == "false", "Second click must reset defaults"
+            assert page.locator('[data-t3p-set-smart-distill="1"]').get_attribute("aria-checked") == "true", "Second click must reset defaults (smartDistill=true)"
             # Cut-Crystal Effort Slider (28px host-aligned track) + compact Dock Settings stage (120x276 @2x)
             page.evaluate("""() => {
               window.__t3pTest.showSettings(false);
@@ -4163,6 +4163,14 @@ def main() -> int:
             comp_box = page.locator('[data-chat-composer-main-surface="true"]').bounding_box()
             assert hs_box and comp_box and hs_box["y"] >= 50 and hs_box["y"] + hs_box["height"] <= comp_box["y"], f"Home Studio golden-center geometry failed: hs={hs_box} comp={comp_box}"
             assert hs.locator('[data-t3p-hs-kpis="1"] .t3p-hs-kpi').count() == 6, "Home Studio must show 6 KPI cards"
+            kpi_style = hs.evaluate("""(el) => {
+              const cells = Array.from(el.querySelectorAll('.t3p-hs-kpi'));
+              const txt = el.querySelector('[data-t3p-hs-kpis="1"]')?.innerText || '';
+              return { aligns: cells.map(c => getComputedStyle(c).textAlign), txt };
+            }""")
+            assert all(a == "center" for a in kpi_style["aligns"]), f"All 6 KPIs must be centered: {kpi_style['aligns']}"
+            assert "仅本地" not in kpi_style["txt"], f"Duplicate '仅本地' labels must be replaced in KPI grid: {kpi_style['txt']}"
+            assert page.locator('[data-t3p-plaque="1"]:visible').count() == 0, "Clean empty non-wallpaper Home Studio must hide floating plaque when Dock is closed"
             tile_count = hs.locator('[data-t3p-hs-grid="1"] .t3p-hs-cell:not(.is-pad)').count()
             assert 176 <= tile_count <= 182, f"Home Studio default 26w heatmap must render 176..182 Monday-aligned tiles, got {tile_count}"
             assert hs.locator('[data-t3p-hs-grid="1"] .t3p-hs-cell.is-pad').count() == 0, "Monday-aligned 26w grid must have zero dangling pad cells"

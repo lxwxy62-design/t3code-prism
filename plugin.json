@@ -2,8 +2,8 @@
   "id": "t3-prism",
   "apiVersion": 11,
   "name": "T3 棱镜工具箱",
-  "version": "0.22.3",
-  "description": "T3 Code 棱镜工具箱 v0.22.3（MIT）：默认启用清瓷蓝画布与纯净光学蓝热力图（护眼柔灰蓝、默认蓝强调色），打通真实宿主 [data-chat-column] 全套背景与悬浮边界避让，支持扩展市场 / GitHub 链接 3 秒热装与一键更新。",
+  "version": "0.22.4",
+  "description": "T3 Code 棱镜工具箱 v0.22.4（MIT）：修复真机 UUID 下自动压缩/自动接力/预沉淀失效，实现零感知自动压缩与无缝草稿携带，新增 Ctrl+Alt+K 与 Alt+点杯一键压；空会话 6 宫格居中并完成 6 项视觉精修。",
   "author": "Lim nuli",
   "repository": "https://github.com/lxwxy62-design/t3code-prism",
   "license": "MIT",
@@ -16,7 +16,7 @@
   "locales": {
     "en": {
       "name": "T3 Prism",
-      "description": "T3 Prism v0.22.3 (MIT): Defaults to Porcelain Blue canvas & optical blue heatmap/accent (Cool Mist eye-care), enables all 7 backdrops/wallpapers and overlay bounds on real [data-chat-column] hosts, plus 3-second Marketplace/GitHub hot-install."
+      "description": "T3 Prism v0.22.4 (MIT): Fixes real-host UUID auto-compact/handoff/pre-distill, adds zero-perception typing deferment, hot-capsule reuse, draft carry, Ctrl+Alt+K & Alt+Click quick compact, plus centered 6-KPI Home Studio polish."
     }
   }
 }

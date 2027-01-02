@@ -1,4 +1,4 @@
-// T3 Prism v0.22.3 — Refactored 4-Group Scheme-A Settings View (Porcelain Blue Default, Wallpaper Scrim, Global Hit Rate).
+// T3 Prism v0.22.4 — Refactored 4-Group Scheme-A Settings View (Porcelain Blue Default, Wallpaper Scrim, Global Hit Rate).
 // Loaded in strict mode after effort.js and before web.js. Zero external dependencies.
 
 const T3P_WALLPAPER_MIME_RE = /^image\/(png|jpeg|jpg|webp|gif|avif)$/i;
@@ -538,9 +538,9 @@ function T3PSettingsView(ctx) {
     hiddenQuotaGroups: () => setHiddenQuotaGroups([]),
     guardThreshold: () => setGuardThreshold("85"),
     autoCompact: () => setAutoCompact(true),
-    smartDistill: () => setSmartDistill?.(false),
+    smartDistill: () => setSmartDistill?.(true),
     capsuleBudgetPreset: () => setCapsuleBudgetPreset?.("auto"),
-    cacheBreakOpportunistic: () => setCacheBreakOpportunistic?.(false),
+    cacheBreakOpportunistic: () => setCacheBreakOpportunistic?.(true),
     dockMode: () => setDockMode("dock"),
     showQuickSnipBtn: () => setShowQuickSnipBtn(false),
     draftBadge: () => setDraftBadge(true),

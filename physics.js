@@ -1,4 +1,4 @@
-// T3 Prism v0.22.3 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
+// T3 Prism v0.22.4 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
 // DB/stream telemetry hydration, passive host limits normalizer, persistent caches & Draft Vault v2.
 // Clean-room MIT implementation. Loaded before shader.js, enhance.js, vial.js, toolbox.js, and web.js in strict mode.
 // Zero browser globals required so Node unit tests can evaluate this file directly via node:vm.
@@ -2075,11 +2075,11 @@ function t3pResolveCompactionStrategy(opts = {}) {
   const preferHandoff = Boolean(opts.preferHandoff);
   const hasHostAutoCompact =
     Boolean(opts.hasHostAutoCompact) ||
-    driverRaw === "claude" ||
+    /^claude(?:[-_]?agent|[-_]?code)?$/i.test(driverRaw) ||
     driverRaw === "opencode" ||
     driverRaw === "opencode2" ||
     driverRaw === "pi" ||
-    /^claude\b/.test(modelRaw);
+    /(?:^|[-_/])(?:claude|sonnet|opus|haiku)\b/i.test(modelRaw);
 
   if (preferHandoff || unsupported || compactionCount >= 2) {
     return {

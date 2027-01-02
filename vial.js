@@ -1,4 +1,4 @@
-// T3 Prism v0.22.3 — Scheme-A flat-bottom crystal cup, global Hit Rate terminology,
+// T3 Prism v0.22.4 — Scheme-A flat-bottom crystal cup, global Hit Rate terminology,
 // dual-window passive host quota block, DB/stream telemetry & 280ms big card (MIT).
 
 function T3PIcon({ h, name, size = 14, color = "currentColor" }) {
@@ -679,6 +679,7 @@ function T3PVialPopovers({
   const [draftFocus, setDraftFocus] = React.useState(false);
   const [activeSnipIdx, setActiveSnipIdx] = React.useState(0);
   const [stirTick, setStirTick] = React.useState(0);
+  const [compactBusy, setCompactBusy] = React.useState(false);
   const [sloshImpulse, setSloshImpulse] = React.useState({ tick: 0, impulse: 0 });
   const [pos, setPos] = React.useState({ left: 0, top: 0 });
   const [snipPos, setSnipPos] = React.useState({ left: 0, top: 0 });
@@ -1074,15 +1075,33 @@ function T3PVialPopovers({
       ? tr(`余 ${freePct}%`, `${freePct}%`)
       : null;
 
+  const isHandoffBusy = Boolean(handoffInFlight && handoffInFlight[threadKey]);
+  const actionBusy = Boolean(compactBusy || isAutoCompacting || isHandoffBusy);
   const runCompact = async () => {
-    if (typeof triggerCompact !== "function") return;
+    if (typeof triggerCompact !== "function" || actionBusy) return;
+    setCompactBusy(true);
     try {
       const res = await triggerCompact({ source: "popover" });
       if (res && res.ok) {
         setOpen(false);
         setStirTick((n) => n + 1);
       }
-    } catch {}
+    } catch {} finally {
+      setCompactBusy(false);
+    }
+  };
+  const runHandoff = async () => {
+    if (typeof triggerCompact !== "function" || actionBusy) return;
+    setCompactBusy(true);
+    try {
+      const res = await triggerCompact({ source: "popover", mode: "handoff" });
+      if (res && res.ok) {
+        setOpen(false);
+        setStirTick((n) => n + 1);
+      }
+    } catch {} finally {
+      setCompactBusy(false);
+    }
   };
 
   const popStrategy =
@@ -1385,7 +1404,6 @@ function T3PVialPopovers({
   );
   const hasJump = Boolean(carrierPulse);
   const autoEntryActive = Boolean(autoCompactByThread && autoCompactByThread[threadKey]?.active);
-  const isHandoffBusy = Boolean(handoffInFlight && handoffInFlight[threadKey]);
   const isHandedOff = Boolean(autoHandoffDoneByThread && autoHandoffDoneByThread[threadKey]);
   const activePulseInfo = carrierPulse && carrierPulse.carriers && activeCarrier ? carrierPulse.carriers[activeCarrier] : null;
   const altCarrier = typeof t3pPickAlternativeCarrier === "function" ? t3pPickAlternativeCarrier(carrierPulse, activeCarrier) : null;
@@ -1924,7 +1942,28 @@ function T3PVialPopovers({
                 savedDraft
                   ? h("button", { type: "button", className: "t3p-pop-restore", "data-t3p-pop-restore": "1", onClick: () => { restoreDraft(savedDraft.text, "replace"); setOpen(false); } }, tr("恢复", "Restore"))
                   : null,
-                h("button", { type: "button", className: "t3p-btn t3p-btn-primary", onClick: runCompact, "data-t3p-action": "compact", title: tr("按当前引擎自动选择原地压缩或无损接力", "Smart compact or lossless handoff for current engine") }, h(T3PIcon, { h, name: "compact", size: 12 }), tr("压缩", "Compact"))
+                popStrategy.track !== "handoff"
+                  ? h("button", { type: "button", className: "t3p-btn", disabled: actionBusy, onClick: runHandoff, "data-t3p-action": "handoff", title: tr("0% 满血无损新开会话并带走记忆胶囊", "Start fresh 0% thread with lossless capsule") }, tr("接力", "Handoff"))
+                  : null,
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "t3p-btn t3p-btn-primary",
+                    disabled: actionBusy,
+                    onClick: runCompact,
+                    "data-t3p-action": "compact",
+                    title: tr("按当前引擎自动选择原地压缩或无损接力（Ctrl+Alt+K）", "Smart compact or lossless handoff for current engine (Ctrl+Alt+K)"),
+                  },
+                  h(T3PIcon, { h, name: "compact", size: 12 }),
+                  actionBusy
+                    ? popStrategy.track === "handoff"
+                      ? tr("接力中…", "Handing off…")
+                      : tr("压缩中…", "Compacting…")
+                    : popStrategy.track === "handoff"
+                    ? tr("接力", "Handoff")
+                    : tr("压缩", "Compact")
+                )
               )
             )
           )
@@ -1957,6 +1996,7 @@ function T3PVialToolbarWidget({
   resolvedTone,
   activeOverlay = null,
   toggleOverlay,
+  triggerCompact,
   overlayAnchors,
   useChatSnapshot,
   tr,
@@ -2179,7 +2219,14 @@ function T3PVialToolbarWidget({
                 ev.preventDefault();
                 toggleOverlay && toggleOverlay("snips");
               },
-              onClick: () => toggleOverlay && toggleOverlay("popover"),
+              title: tr("点击查看上下文 · Alt+点击一键压缩 · Ctrl+Alt+K", "Click for console · Alt+Click quick compact · Ctrl+Alt+K"),
+              onClick: (ev) => {
+                if (ev && ev.altKey && typeof triggerCompact === "function") {
+                  void Promise.resolve(triggerCompact({ source: "toolbar-alt" })).catch(() => {});
+                  return;
+                }
+                toggleOverlay && toggleOverlay("popover");
+              },
             },
             h(T3PVialCanvas, { h, React, metrics, working, compacting, sensitivity: vialSensitivity, variant: "mini", vialStyle: effStyle, isDark, accentTone: effTone, stirSignal: stirTick, hoveredSlice: null, interactive: false }),
             metricsSet.has("context") ? h("span", { className: "t3p-trigger-pct t3p-num" }, badgeText) : null,
@@ -2291,16 +2338,33 @@ function T3PContextGuardBanner({
       : tr("本轮结束后将自动压缩，也可立即处理。", "Auto-compact runs after this turn, or compact now.")
     : tr("上下文接近上限，点击压缩将自动备份草稿。", "Context is nearly full. Compact backs up your draft first.");
 
+  const bannerStrat =
+    typeof t3pResolveCompactionStrategy === "function"
+      ? t3pResolveCompactionStrategy({
+          driver: state?.driver,
+          model: state?.model,
+          compactionCount: threadTelemetry?.compactionCount || 0,
+          unsupported: Boolean(snap?.unsupportedCompactByThread && snap.unsupportedCompactByThread[threadKey]),
+        })
+      : { track: "native-compact", suggestHandoff: false };
   const onCompact = () => {
     if (typeof triggerCompact === "function") {
       void Promise.resolve(triggerCompact({ source: "banner" })).catch(() => {});
+    }
+  };
+  const onHandoff = () => {
+    if (typeof triggerCompact === "function") {
+      void Promise.resolve(triggerCompact({ source: "banner", mode: "handoff" })).catch(() => {});
     }
   };
 
   const actions = h(
     "span",
     { ref: actionsRef, style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
-    h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-primary t3p-banner-cta", onClick: onCompact, "data-t3p-guard-action": "compact" }, tr("压缩", "Compact"))
+    bannerStrat.track !== "handoff"
+      ? h("button", { type: "button", className: "t3p-btn t3p-btn-sm", onClick: onHandoff, "data-t3p-guard-action": "handoff" }, tr("接力", "Handoff"))
+      : null,
+    h("button", { type: "button", className: "t3p-btn t3p-btn-sm t3p-btn-primary t3p-banner-cta", onClick: onCompact, "data-t3p-guard-action": "compact" }, bannerStrat.track === "handoff" ? tr("接力", "Handoff") : tr("压缩", "Compact"))
   );
 
   if (useNativeBanner) {
@@ -3046,6 +3110,7 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
     );
   }
 
+  const t3pFmtInt = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");
   const kpis = statsUnavailable
     ? [
         [tr("会话数", "Threads"), "—", "—"],
@@ -3056,11 +3121,11 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
         [tr("主力模型", "Top Model"), "—", "—"],
       ]
     : [
-        [tr("会话数", "Threads"), threadsPartialMissing ? "—" : String(scopeTotals.threads), runsPartialMissing ? tr("任务统计缺失", "Tasks unavailable") : tr(`完成 ${scopeTotals.completedTasks} 项`, `${scopeTotals.completedTasks} done`)],
-        [tr("轮次数", "Turns"), String(scopeTotals.turns), isTruncated ? tr("近 1 万轮", "Last 10k") : effScope === "project" ? tr("当前项目", "Project") : tr("仅本地", "Local")],
-        [tr("Token 总量", "Total Tokens"), t3pFmtTok(scopeTotals.tokens), effScope === "project" ? tr("当前项目", "Project") : tr("仅本地", "Local only")],
-        [tr("活跃天数", "Active Days"), String(activeDaysVal), tr(`连续 ${streak} 天`, `${streak}d streak`)],
-        [tr("缓存命中率", "Cache Hit"), hitPct === null ? "—" : `${hitPct}%`, effScope === "project" ? tr("当前项目", "Project") : tr("仅本地", "Local only")],
+        [tr("会话数", "Threads"), threadsPartialMissing ? "—" : t3pFmtInt(scopeTotals.threads), runsPartialMissing ? tr("任务统计缺失", "Tasks unavailable") : tr(`完成 ${t3pFmtInt(scopeTotals.completedTasks)} 项`, `${t3pFmtInt(scopeTotals.completedTasks)} done`)],
+        [tr("轮次数", "Turns"), t3pFmtInt(scopeTotals.turns), isTruncated ? tr("近 1 万轮", "Last 10k") : scopeTotals.threads > 0 && scopeTotals.turns > 0 ? tr(`均 ${(scopeTotals.turns / scopeTotals.threads).toFixed(1)} 轮/会话`, `${(scopeTotals.turns / scopeTotals.threads).toFixed(1)}/thread`) : effScope === "project" ? tr("当前项目", "Project") : "—"],
+        [tr("Token 总量", "Total Tokens"), t3pFmtTok(scopeTotals.tokens), scopeTotals.turns > 0 && scopeTotals.tokens > 0 ? tr(`均 ${t3pFmtTok(Math.round(scopeTotals.tokens / scopeTotals.turns))}/轮`, `${t3pFmtTok(Math.round(scopeTotals.tokens / scopeTotals.turns))}/turn`) : effScope === "project" ? tr("当前项目", "Project") : "—"],
+        [tr("活跃天数", "Active Days"), t3pFmtInt(activeDaysVal), tr(`连续 ${streak} 天`, `${streak}d streak`)],
+        [tr("缓存命中率", "Cache Hit"), hitPct === null ? "—" : `${hitPct}%`, hitPct === null ? "—" : hitPct >= 85 ? tr("命中极佳", "Excellent") : hitPct >= 60 ? tr("命中良好", "Good") : tr("偏低", "Low hit")],
         [tr("主力模型", "Top Model"), scopeTotals.topModel || "—", hasActivity ? tr(`高峰 ${pkStart}–${pkEnd}`, `Peak ${pkStart}–${pkEnd}`) : "—"],
       ];
 
@@ -3305,9 +3370,10 @@ function T3PHomeStudio({ host, snap, fetchHomeStudioStats, resolveActiveProjectI
                 className: "t3p-hs-metaphor t3p-num",
                 "data-t3p-hs-metaphor": "1",
                 disabled: statsUnavailable,
-                title: statsUnavailable ? statusNotice : tr("点击切换名著比喻", "Click to cycle classic comparison"),
+                title: statsUnavailable ? statusNotice : tr("点击切换典籍比喻", "Click to cycle literary metaphor"),
                 onClick: () => { if (!statsUnavailable) setMetaIdx((v) => (v + 1) % 6); },
               },
+              h("span", { className: "t3p-hs-metaphor-dot", "aria-hidden": "true" }),
               statsUnavailable
                 ? statusNotice
                 : hasActivity

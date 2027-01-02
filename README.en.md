@@ -1,14 +1,14 @@
 # T3 Prism (`t3code-prism`)
 
-Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.3`**) for **T3 Code Extensions** (`apiVersion 11`).
+Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.4`**) for **T3 Code Extensions** (`apiVersion 11`).
 
 > **Strict Independence**: Completely standalone from `t3code-quota-panel` (extension ID `t3-prism`, isolated storage and CSS, zero port/billing/quota backend code). Optional read-only pulse events (`t3x:carrier-pulse`) and a 1-click locate event are supported when both are installed; otherwise T3 Prism runs silently on its own.
 
 ## Quick Start (3-Second Hot-Install, Zero Restart)
 
 1. **In-app 1-click install (Recommended, zero restart)**: Open T3 Code Extensions → **Settings → Extensions → Extension Marketplace**, search `T3 Prism` (tagged `t3code-extension`), or paste **`https://github.com/lxwxy62-design/t3code-prism`** directly. Live in ~3 seconds; future updates take 1 click via **Check for updates**.
-2. **Offline ZIP import (3 seconds, zero restart)**: Download **`t3code-prism-v0.22.3.zip`** (~`500 KB`, **~95% slimmer** runtime-only archive), verify **`SHA256SUMS.txt`**, and import in **Settings → Extensions**.
-3. **Shortcuts**: **`Ctrl+Alt+P`** (`⌘⌥P` on macOS) opens Prism Dock; **`Alt+Shift+Z`** toggles focus mode; **`Ctrl+Alt+F`** / **`Alt+Shift+F`** (`⌘⌥F` on macOS) opens in-page conversation & code find.
+2. **Offline ZIP import (3 seconds, zero restart)**: Download **`t3code-prism-v0.22.4.zip`** (~`510 KB`, **~95% slimmer** runtime-only archive), verify **`SHA256SUMS.txt`**, and import in **Settings → Extensions**.
+3. **Shortcuts**: **`Ctrl+Alt+P`** (`⌘⌥P` on macOS) opens Prism Dock; **`Ctrl+Alt+K`** (`⌘⌥K`) or **`Alt+Click`** on the cup compacts/hands off in 1 step; **`Alt+Shift+Z`** toggles focus mode; **`Ctrl+Alt+F`** / **`Alt+Shift+F`** (`⌘⌥F`) opens in-page conversation & code find.
 
 > Regular users never need Python, CLI scripts, or T3 Code restarts. `scripts/safe_install.py` below is an **optional maintainer-only tool** for offline pre-bundled `server.asar` replacement.
 
@@ -22,6 +22,12 @@ Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-so
 
 - **100% Local & Redacted**: Telemetry, Draft Vault, CCR/FTS5 store, and cross-agent memory stay strictly on disk and redact secrets (including structured JSON objects and PowerShell `-Token`/`-Password` flags).
 - **Optional MCP Companion**: Requires **Node.js `>= 22.5`** (`node:sqlite`, zero npm dependencies), importing shared `lib/prism-storage.mjs`.
+
+## Highlights (`v0.22.4`)
+
+- **Zero-Perception Auto-Compression & Real-Host UUID Fixes**: Fixed all 5 `"local"` vs real machine-UUID mismatches blocking auto-compact, auto-handoff, 70% `pre-distill`, cross-thread project memory keys, and System Radar repo scanning; enabled `smartDistill` & `cacheBreakOpportunistic` by default; broadened `claudeAgent` / `sonnet` / `opus` / `haiku` strategy matching; added active-typing deferment (`3.8s`), pre-distill hot-capsule reuse (`<50ms` handoff), seamless draft carry to child threads, empty-thread guard, `priorMemory` carry-over, adaptive 4-turn tail, and quiet readiness directive.
+- **1-Step Quick Controls**: Added **`Ctrl+Alt+K`** (`Mod+Alt+K`) global shortcut and **`Alt+Click`** quick compact on the Crystal Cup, plus busy-disabled feedback and side-by-side **`Compact`** / **`Handoff`** CTAs in both Popover and Guard Banner.
+- **Centered 6-KPI Home Studio & 6 Visual Upgrades**: Centered 6-KPI cells (`17px` bold `tabular-nums` with comma grouping), replaced 3 duplicate `"Local only"` subtitles with avg turns/thread, avg tokens/turn & hit-rate quality, centered the greeting axis, simplified topbar right-side filter pills to borderless tints, added a centered hairline footer with themed dot for literary metaphors, and hid the floating gallery plaque on clean non-wallpaper Home Studio views.
 
 ## Highlights (`v0.22.3`)
 

@@ -1,4 +1,4 @@
-// T3 Prism v0.22.3 — Scheme-A Top-Pill Control Dock (5 tabs incl. refactored Settings),
+// T3 Prism v0.22.4 — Scheme-A Top-Pill Control Dock (5 tabs incl. refactored Settings),
 // Hit-Rate Context Lab KPI strip, titlebar-safe inset, hold-to-peek & Vault v2 (MIT).
 
 function t3pFmtTime(ts, tr) {
@@ -2049,7 +2049,7 @@ function T3PThreadsTab({ host, activeProjectId, activeEnvironmentId = "local", f
 }
 
 // Mounted ONLY when the System Radar tab is active AND modules.radar is enabled.
-function T3PRadarTab({ host, modules, carrierPulse, rendererMode, notify, tr }) {
+function T3PRadarTab({ host, modules, carrierPulse, rendererMode, localEnvironmentId = "", notify, tr }) {
   const { React, h } = host;
   const rawProjects = host.agent && typeof host.agent.useProjects === "function" ? host.agent.useProjects({ allEnvironments: true }) : [];
   const [data, setData] = React.useState(null);
@@ -2058,13 +2058,18 @@ function T3PRadarTab({ host, modules, carrierPulse, rendererMode, notify, tr }) 
   const [skillQuery, setSkillQuery] = React.useState("");
   const [dirtyOnly, setDirtyOnly] = React.useState(false);
 
+  const localEnvLower = String(localEnvironmentId || "").trim().toLowerCase();
+  const isLocalProj = (p) => {
+    const pe = t3pNormEnv(p?.environmentId).toLowerCase();
+    return pe === "local" || Boolean(localEnvLower && pe === localEnvLower);
+  };
   const roots = React.useMemo(
     () =>
       t3pNormalizeProjects(rawProjects)
-        .filter((p) => p && t3pNormEnv(p.environmentId) === "local")
+        .filter((p) => p && isLocalProj(p))
         .map((p) => (typeof p.workspaceRoot === "string" ? p.workspaceRoot.trim() : ""))
         .filter(Boolean),
-    [rawProjects]
+    [rawProjects, localEnvLower]
   );
   const rootsKey = roots.join("\n");
   const trRef = React.useRef(tr);
@@ -2463,7 +2468,7 @@ function T3PPrismToolbox({
       : activeTab === "threads" && modules.threads
       ? h(T3PThreadsTab, { host, activeProjectId: snap.active?.projectId || null, activeEnvironmentId: snap.active?.environmentId || "local", foldedHandoffThreads: snap.foldedHandoffThreads, handoffLinks: snap.handoffLinks, unfoldHandoffThread, closeModal, tr })
       : activeTab === "radar" && modules.radar
-      ? h(T3PRadarTab, { host, modules, carrierPulse, rendererMode, notify, tr })
+      ? h(T3PRadarTab, { host, modules, carrierPulse, rendererMode, localEnvironmentId: snap?.localEnvironmentId || "", notify, tr })
       : activeTab === "settings" && typeof renderSettings === "function"
       ? renderSettings({ inDock: true })
       : null

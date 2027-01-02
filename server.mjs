@@ -1,4 +1,4 @@
-// Read-only background system radar, thread telemetry, Home Studio stats & Prism Context Engine for T3 Prism v0.22.3 (apiVersion 11, entries.server).
+// Read-only background system radar, thread telemetry, Home Studio stats & Prism Context Engine for T3 Prism v0.22.4 (apiVersion 11, entries.server).
 // On-demand ONLY: zero background timers, zero mutations to T3 DB or user repos, zero secret/env/header leaks.
 // Sandboxed checkpoints live solely inside t3x.dataDir/checkpoints (max 5 per thread, secret-redacted).
 import { execFile } from "node:child_process";
@@ -157,7 +157,7 @@ export const CONTEXT_QUERIES = {
 };
 
 // >>> CONTEXT_ENGINE_BEGIN (auto-synced from context-engine.mjs — do not edit directly)
-// MIT License — Prism Context Engine v0.22.3
+// MIT License — Prism Context Engine v0.22.4
 // Pure ESM, zero Node/DOM/UI dependencies. Drop-in portable context X-Ray,
 // deterministic 0-token pruning, 6-section structured Memory Capsule builder,
 // secret redaction, and 3-track per-engine compaction router.
@@ -173,7 +173,7 @@ export const CONTEXT_QUERIES = {
 //     redactSecrets,
 //   } from "./context-engine.mjs";
 
-const CONTEXT_ENGINE_VERSION = "0.22.3";
+const CONTEXT_ENGINE_VERSION = "0.22.4";
 
 // >>> PRISM_REDACT_EXPORT_BEGIN (single source synced into physics.js)
 const _CRED_KEY_STEM = "(?:[A-Za-z][A-Za-z0-9_-]{0,32}[_-])?(?:secret[_-]?access[_-]?key|access[_-]?key(?:[_-]?id)?|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|pwd|token|secret)";
@@ -2687,11 +2687,11 @@ function resolveEngineCompactionStrategy(opts = {}) {
   const preferHandoff = Boolean(opts.preferHandoff);
   const hasHostAutoCompact =
     Boolean(opts.hasHostAutoCompact) ||
-    driverRaw === "claude" ||
+    /^claude(?:[-_]?agent|[-_]?code)?$/i.test(driverRaw) ||
     driverRaw === "opencode" ||
     driverRaw === "opencode2" ||
     driverRaw === "pi" ||
-    /^claude\b/.test(modelRaw);
+    /(?:^|[-_/])(?:claude|sonnet|opus|haiku)\b/i.test(modelRaw);
 
   if (preferHandoff || unsupported || compactionCount >= 2) {
     return {
@@ -3309,6 +3309,7 @@ function buildMemoryCapsule(input = {}) {
   const totalRawTokens = Math.max(0, Number(input.rawEstimatedTokens) || 0);
   const ccrRefs = Array.isArray(input.ccrRefs) ? input.ccrRefs.filter((r) => r && r.refId).slice(0, 8) : [];
   const smartDistill = Boolean(input.smartDistill);
+  const priorMem = input.priorMemory && typeof input.priorMemory === "object" ? input.priorMemory : null;
   const generatedAt = new Date().toISOString();
 
   const { items, prunedDuplicates, staleReads } = dedupeToolCalls(itemsRaw);
@@ -3447,15 +3448,17 @@ function buildMemoryCapsule(input = {}) {
       .map((info) => info.sig)
   )];
 
-  // Protected tail: last 2 non-empty user/assistant turns.
+  // Adaptive protected tail: up to 4 recent messages for larger budgets, 2 for tight budgets (<= 3599 chars).
+  const tailCap = maxBudgetChars >= 3600 ? 4 : 2;
+  const tailClip = maxBudgetChars >= 3600 ? 480 : 420;
   const tailPairs = [];
-  for (let i = orderedMsgs.length - 1; i >= 0 && tailPairs.length < 2; i -= 1) {
+  for (let i = orderedMsgs.length - 1; i >= 0 && tailPairs.length < tailCap; i -= 1) {
     const m = orderedMsgs[i];
     if (!m) continue;
     const p = safeParseJson(m.payload_json ?? m.payload);
     const txt = m.role === "user" ? cleanUserPrompt(p?.text ?? m.text ?? "") : String(p?.text ?? m.text ?? "").trim();
     if (!txt || isCompactOnlyText(txt)) continue;
-    tailPairs.unshift({ role: m.role === "user" ? "User" : "Assistant", text: clipLine(txt, 420) });
+    tailPairs.unshift({ role: m.role === "user" ? "User" : "Assistant", text: clipLine(txt, tailClip) });
   }
   const latestAsst = [...orderedMsgs].reverse().find((m) => m && m.role === "assistant");
   const latestAsstText = latestAsst ? clipLine(safeParseJson(latestAsst.payload_json ?? latestAsst.payload)?.text ?? latestAsst.text ?? "", 360) : "";
@@ -3463,6 +3466,20 @@ function buildMemoryCapsule(input = {}) {
   const omittedItemIds = [...new Set(largeOmittedIds)].slice(-12);
   const lockedCorpus = [goalText, ...latestUserDirectives, latestAsstText, ...deadEnds].filter(Boolean).join("\n");
   const lockedEntities = extractLockedEntities(lockedCorpus, 8);
+  if (priorMem && Array.isArray(priorMem.lockedEntities) && priorMem.lockedEntities.length > 0 && lockedEntities.length < 8) {
+    const seenEnt = new Set(lockedEntities.map((x) => String(x || "").trim().toLowerCase()));
+    let carried = 0;
+    for (const rawEnt of priorMem.lockedEntities) {
+      if (carried >= 4 || lockedEntities.length >= 8) break;
+      const cleanEnt = clipLine(String(rawEnt || "").trim(), 96);
+      if (!cleanEnt) continue;
+      const key = cleanEnt.toLowerCase();
+      if (seenEnt.has(key)) continue;
+      seenEnt.add(key);
+      lockedEntities.push(cleanEnt);
+      carried += 1;
+    }
+  }
   const proseHeavy =
     smartDistill &&
     orderedMsgs.length >= 6 &&
@@ -3580,6 +3597,26 @@ function buildMemoryCapsule(input = {}) {
   }
 
   const deadEndsClean = [...new Set(deadEnds.map((e) => clipLine(e, 200)).filter(Boolean))];
+  if (priorMem && Array.isArray(priorMem.deadEnds) && priorMem.deadEnds.length > 0) {
+    const seenDead = new Set(deadEndsClean.map((e) => e.toLowerCase()));
+    const resolvedCmdLower = new Set(resolvedCmds.map((c) => String(c || "").trim().toLowerCase()).filter(Boolean));
+    const resolvedSigSet = new Set(resolvedSigs.map((s) => String(s || "").trim()).filter(Boolean));
+    let carriedDead = 0;
+    for (const rawDead of priorMem.deadEnds) {
+      if (carriedDead >= 2) break;
+      const cleanDead = clipLine(String(rawDead || "").trim(), 200);
+      if (!cleanDead) continue;
+      const low = cleanDead.toLowerCase();
+      if (seenDead.has(low)) continue;
+      const strippedDead = cleanDead.replace(/\s*\(exit\s+-?\d+\)\s*$/i, "").trim().toLowerCase();
+      if (strippedDead && resolvedCmdLower.has(strippedDead)) continue;
+      const priorSigs = priorMem.deadEndSigs && Array.isArray(priorMem.deadEndSigs[cleanDead]) ? priorMem.deadEndSigs[cleanDead] : [];
+      if (priorSigs.some((sg) => resolvedSigSet.has(String(sg || "").trim()))) continue;
+      seenDead.add(low);
+      deadEndsClean.push(cleanDead);
+      carriedDead += 1;
+    }
+  }
   const sec4Lines = deadEndsClean.slice(-5).map((e) => `- ${e}`);
   if (sec4Lines.length === 0) sec4Lines.push(`- ${isEn ? "None recorded" : "暂无记录到的失败路径"}`);
 
@@ -3642,9 +3679,14 @@ function buildMemoryCapsule(input = {}) {
   }
   const sec6Lines = [...sec6Pinned, ...sec6Extra];
 
+  const hasPendingWork = validTodos.some((s) => s && s.status !== "done" && s.status !== "completed" && s.status !== "skipped") || pendingProposals.length > 0;
   const header = isEn
-    ? `# Context Capsule${title ? ` · ${clipLine(title, 60)}` : ""}\n> Deterministic 0-token handoff snapshot (${generatedAt}). Verify files on disk before editing.`
-    : `# 上下文记忆胶囊${title ? ` · ${clipLine(title, 60)}` : ""}\n> 0-Token 确定性无损接力快照（${generatedAt}）。修改代码前先以磁盘实盘为准，勿重复已排除方案。`;
+    ? hasPendingWork
+      ? `# Context Capsule${title ? ` · ${clipLine(title, 60)}` : ""}\n> Deterministic 0-token handoff (${generatedAt}). Verify disk files first; resume pending items in Sec 5 without redoing completed work.`
+      : `# Context Capsule${title ? ` · ${clipLine(title, 60)}` : ""}\n> Deterministic 0-token context sync (${generatedAt}). Acknowledge readiness in 1 concise sentence and await instructions without editing files.`
+    : hasPendingWork
+    ? `# 上下文记忆胶囊${title ? ` · ${clipLine(title, 60)}` : ""}\n> 0-Token 无损接力快照（${generatedAt}）。先核磁盘实盘，直接承接第5节待办推进，勿重复已完成项。`
+    : `# 上下文记忆胶囊${title ? ` · ${clipLine(title, 60)}` : ""}\n> 0-Token 上下文同步快照（${generatedAt}）。请用1句话确认已接手当前进度并等待下一步指示，勿擅自改文件或重跑命令。`;
 
   const fitSection = (heading, lines, budget, secIdx = -1) => {
     const safeLines = lines.map((l) => redactSecrets(l));
@@ -4901,9 +4943,9 @@ const PLUGIN_VERSION = (() => {
   try {
     const manifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "plugin.json");
     const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8").replace(/^\uFEFF/, ""));
-    return typeof parsed?.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.22.3";
+    return typeof parsed?.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.22.4";
   } catch {
-    return "0.22.3";
+    return "0.22.4";
   }
 })();
 
@@ -7962,6 +8004,7 @@ export async function activate(t3x) {
         ccrRefs = await harvestBulkyItemsToCcr(dataDir, rawId, projectKey, insp.recentItems || [], insp.ccrCandidates || []);
       } catch {}
     }
+    const priorMemory = projectKey ? await readProjectMemory(dataDir, projectKey, wsRoot, envId).catch(() => null) : null;
     const capsule = buildMemoryCapsule({
       threadId: rawId,
       title: meta?.title || "",
@@ -7972,6 +8015,7 @@ export async function activate(t3x) {
       items: insp.recentItems || [],
       git,
       ccrRefs,
+      priorMemory,
       smartDistill: params?.smartDistill === true,
       rawEstimatedTokens: xray.estimatedUsedTokens || xray.totalEstimatedTokens || 0,
     });
@@ -8074,6 +8118,7 @@ export async function activate(t3x) {
     const git = wsRoot ? await inspectWorkspaceTruth(wsRoot) : { ok: false };
     const ccrRefs = await harvestBulkyItemsToCcr(dataDir, rawId, projectKey, insp.recentItems || [], insp.ccrCandidates || []);
     const xray = { ...buildContextXRay(insp.recentItems || [], insp.recentMessages || [], { aggRows: insp.aggRows || [] }), base64SampledIncomplete: Boolean(insp.base64SampledIncomplete) };
+    const priorMemory = projectKey ? await readProjectMemory(dataDir, projectKey, wsRoot, envId).catch(() => null) : null;
     const capsule = buildMemoryCapsule({
       threadId: rawId,
       title: meta?.title || "",
@@ -8084,6 +8129,7 @@ export async function activate(t3x) {
       items: insp.recentItems || [],
       git,
       ccrRefs,
+      priorMemory,
       smartDistill: params?.smartDistill === true,
       rawEstimatedTokens: xray.estimatedUsedTokens || xray.totalEstimatedTokens || 0,
     });

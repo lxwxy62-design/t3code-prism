@@ -867,8 +867,8 @@ test("t3-prism stays strictly independent from quota panel and passes manifest c
   assert.ok(!/\u53cd\u4ee3|reverse[\s-]*proxy|\bproxied\b/i.test(allCode));
   assert.ok(allCode.includes('"data-t3p-pop-auto-toggle": "1"'), "v0.17.0 Big Card must expose auto-compact toggle pill");
   assert.ok(allCode.includes('"data-t3p-dock-handoff": "1"'), "v0.17.0 Prism Dock must keep lossless handoff action");
-  assert.ok(!allCode.includes('"data-t3p-action": "handoff"'), "v0.17.0 Big Card footer must stay decluttered without handoff button");
-  assert.ok(!allCode.includes('data-t3p-guard-action": "handoff"'));
+  assert.ok(allCode.includes('"data-t3p-action": "handoff"'), "v0.22.4 Big Card footer exposes side-by-side 2-char handoff CTA next to compact");
+  assert.ok(allCode.includes('"data-t3p-guard-action": "handoff"'), "v0.22.4 Guard Banner exposes side-by-side 2-char handoff CTA");
 });
 
 test("Scheme-A flat-bottom crystal tumbler geometry & left outside tick clearance", async () => {
@@ -3466,7 +3466,7 @@ test("v0.17.0 review #1 regressions: WAL/SHM symlink, redaction-before-slice, ch
 
   // 6. P2-4, P1-5, P2-5, P2-7 static + source hygiene (P2-8)
   const webCode = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
-  assert.ok(webCode.includes("smartDistill: safeGet(STORAGE_KEYS.smartDistill, false) === true"), "web.js must hydrate smartDistill on init");
+  assert.ok(webCode.includes("smartDistill: safeGet(STORAGE_KEYS.smartDistill, true) !== false"), "web.js must hydrate smartDistill default-on on init");
   assert.ok(webCode.includes("expectedThreadKey: threadKey, expectedThreadId: threadId"), "web.js fallback handoff must lock source thread");
   assert.ok(webCode.includes("maybeRunLevel1PreDistill(threadKey, threadId, postMetrics"), "delayed telemetry must evaluate Level 1 pre-distill");
   assert.ok(!webCode.includes("~/.t3/userdata/t3x-server/data/t3-prism/ccr-memory.sqlite"), "offline MCP fallback must omit ~ db path");
@@ -5059,7 +5059,7 @@ test("v0.18.1 Codex High Round 4 regressions: all 8 P1 + 12 P2 root-cause fixes 
   assert.ok(webSrcR4.includes("getThreadStateFlags") && webSrcR4.includes("isNonUnsupportedErr"), "Unified thread busy/failed flags required");
   assert.ok(webSrcR4.includes("turnStartOrdinalByThread"), "Turn-start ordinal baseline must prevent double bump");
   assert.ok(webSrcR4.includes("needRetryStale") && webSrcR4.includes("clearStaleSeqIfDone"), "Stale seq cleanup & retry must track pendFreshTurn");
-  assert.ok(webSrcR4.includes("environmentId: envId") && webSrcR4.includes('envId === "local"'), "Remote env isolation required on project-memory RPC and authWs cache");
+  assert.ok(webSrcR4.includes("environmentId: envId") && webSrcR4.includes("isLocalEnvId(envId)"), "Remote env isolation required on project-memory RPC and authWs cache");
   assert.ok(webSrcR4.includes("!state.routeByThread?.[k]?.switched && unsupportedCompactByRoute"), "Switched routes must require full model match");
 });
 
@@ -5383,7 +5383,7 @@ test("v0.18.1 Codex High Round 6 regressions: all 10 P1 + 7 P2 fixes verified", 
   const cssSrcR6 = await fs.readFile(path.join(ROOT, "prism.css"), "utf8");
   assert.ok(!cssSrcR6.includes(".t3p-bar-chip + .t3p-trigger::before"), "Stray middot ::before before vial trigger must be removed");
   assert.match(cssSrcR6, /\.t3p-bar-dim\s*\{[^}]*display:\s*inline-flex;[^}]*gap:\s*4px;/s, ".t3p-bar-dim must use inline-flex with 4px gap for .t3p-live-dot");
-  assert.ok(tbSrcR6.includes("expectedProjectId") && tbSrcR6.includes("t3pScopedThreadId") && tbSrcR6.includes('t3pNormEnv(p.environmentId) === "local"'), "Toolbox must scope threads/projects by env and filter radar roots to local");
+  assert.ok(tbSrcR6.includes("expectedProjectId") && tbSrcR6.includes("t3pScopedThreadId") && tbSrcR6.includes("isLocalProj(p)") && tbSrcR6.includes("localEnvLower"), "Toolbox must scope threads/projects by env and filter radar roots to local (including machine UUID)");
 });
 
 test("v0.19.0 P0+P1+P2 compression upgrades & PowerShell MCP", async () => {
@@ -5818,7 +5818,7 @@ test("v0.20.0 polish regressions: MCP --self-test/--version, project-memory muta
   // 1. MCP --version & --self-test
   const verRes = spawnSync(process.execPath, [mcpPath, "--version"], { encoding: "utf8" });
   assert.equal(verRes.status, 0, verRes.stderr);
-  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.3/);
+  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.4/);
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "t3p-v020-pol-"));
   const dataDir = path.join(tmpDir, "data");
@@ -6225,7 +6225,7 @@ test("v0.21.0 Astra R1 regressions (all 6 P1 + 7 P2 fixes)", async () => {
       fs.readFile(path.join(ROOT, "prism.css"), "utf8"),
       fs.readFile(path.join(ROOT, "CHANGELOG.md"), "utf8"),
     ]);
-    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && !srvSrc.includes(': "0.22.1";') && !srvSrc.includes(': "0.22.2";') && srvSrc.includes(': "0.22.3";'), "PLUGIN_VERSION fallback must be 0.22.3");
+    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && !srvSrc.includes(': "0.22.1";') && !srvSrc.includes(': "0.22.2";') && !srvSrc.includes(': "0.22.3";') && srvSrc.includes(': "0.22.4";'), "PLUGIN_VERSION fallback must be 0.22.4");
     assert.ok(srvSrc.includes("if (canCache && value.ok === true && value.dbStatus === \"ok\")"), "force refresh must update cache when ok");
     assert.ok(webSrc.includes("confirm: Boolean(active?.awaiting)") && !webSrc.includes("awaitingConfirmation"), "web.js must use active.awaiting");
     assert.ok(webSrc.includes("state.homeStudioStatsAt = 0;"), "web.js must invalidate homeStudioStats cache on mutations");
@@ -9696,7 +9696,7 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
       // P2-8: no stale v0.15.0 / v0.20.0 file-header declarations in runtime JS/CSS/MJS
       for (const f of ["physics.js", "shader.js", "toolbox.js", "effort.js", "settings.js", "vial.js", "web.js", "prism.css", "enhance.js", "lib/prism-storage.mjs"]) {
         const firstLine = (await fs.readFile(path.join(ROOT, f), "utf8")).split(/\r?\n/, 1)[0];
-        assert.ok(firstLine.includes("v0.22.3"), `P2-8: ${f} header must declare v0.22.3, got: ${firstLine}`);
+        assert.ok(firstLine.includes("v0.22.4"), `P2-8: ${f} header must declare v0.22.4, got: ${firstLine}`);
       }
 
       // Real T3 Code host command & shortcut validation (prevents Alt+Shift+F activate() crash)
@@ -10053,6 +10053,195 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
         assert.equal(b.left, 220);
         assert.equal(b.right, 1280);
         assert.equal(b.effRight, 1004, "v0.22.3: effRight must clamp 8px left of floating right-hand Details card");
+      }
+
+      // v0.22.4 regressions: zero-perception auto-compression, real UUID env parity, hot-capsule reuse, typing deferment, draft carry, priorMemory, adaptive tail & centered KPI CSS
+      {
+        const eng = await import("../context-engine.mjs");
+        const wSrc = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
+        const vSrc = await fs.readFile(path.join(ROOT, "vial.js"), "utf8");
+        const tSrc = await fs.readFile(path.join(ROOT, "toolbox.js"), "utf8");
+        const cSrc = await fs.readFile(path.join(ROOT, "prism.css"), "utf8");
+        const eSrc = await fs.readFile(path.join(ROOT, "enhance.js"), "utf8");
+
+        // 1. claudeAgent / sonnet / opus / haiku resolve to host-precompute
+        assert.equal(eng.resolveEngineCompactionStrategy({ driver: "claudeAgent", model: "sonnet-4" }).track, "host-precompute");
+        assert.equal(eng.resolveEngineCompactionStrategy({ driver: "claude-agent", model: "claude-opus-4" }).track, "host-precompute");
+
+        // 2. buildMemoryCapsule: priorMemory carry-over, adaptive 4-msg tail at 4800, strict <=1600 at 1600, quiet readiness directive
+        const msgs = [
+          { role: "user", created_at: "2027-01-02T00:00:00Z", text: "初始化项目" },
+          { role: "assistant", created_at: "2027-01-02T00:01:00Z", text: "MSG_TAIL_1_OK" },
+          { role: "user", created_at: "2027-01-02T00:02:00Z", text: "MSG_TAIL_2_OK" },
+          { role: "assistant", created_at: "2027-01-02T00:03:00Z", text: "MSG_TAIL_3_OK" },
+          { role: "user", created_at: "2027-01-02T00:04:00Z", text: "MSG_TAIL_4_OK" },
+        ];
+        const cap4800 = eng.buildMemoryCapsule({
+          lang: "zh",
+          threadId: "th-cap-4800",
+          maxBudgetChars: 4800,
+          messages: msgs,
+          items: [],
+          priorMemory: { lockedEntities: ["PRIOR_FACT_99"], deadEnds: ["old-fail-cmd (exit 1)"] },
+        });
+        assert.ok(cap4800.markdown.includes("PRIOR_FACT_99"), "priorMemory lockedEntities must carry over");
+        assert.ok(cap4800.markdown.includes("old-fail-cmd (exit 1)"), "unresolved priorMemory deadEnds must carry over");
+        assert.ok(cap4800.markdown.includes("MSG_TAIL_1_OK") && cap4800.markdown.includes("MSG_TAIL_4_OK"), "4800-char capsule must keep 4 tail messages");
+        assert.ok(cap4800.markdown.includes("用1句话确认已接手"), "capsule without pending todos must include quiet readiness directive");
+        const cap1600 = eng.buildMemoryCapsule({
+          lang: "en",
+          threadId: "th-cap-1600",
+          maxBudgetChars: 1600,
+          messages: msgs,
+          items: [{ type: "todo_list", payload: { steps: [{ title: "Ship release", status: "pending" }] } }],
+          priorMemory: { lockedEntities: ["PRIOR_FACT_EN"], deadEnds: ["stale-cmd (exit 2)"] },
+        });
+        assert.ok(cap1600.markdown.length <= 1600, `1600-char cap exceeded: ${cap1600.markdown.length}`);
+        assert.ok(cap1600.markdown.includes("resume pending items in Sec 5"), "pending todo capsule must use continuation directive");
+
+        // 3. Static checks: compact-safe Mod+Alt+K, radar UUID fix, centered KPI CSS & empty Home Studio plaque hide
+        assert.ok(wSrc.includes('shortcut: "Mod+Alt+K"'), "compact-safe must register Mod+Alt+K");
+        assert.ok(wSrc.includes("if (!isLocalEnvId(initialEnvId))") && wSrc.includes("if (isAuto && !isLocalEnvId(initEnvId))") && wSrc.includes("if (!isLocalEnvId(reqEnvId)) return;"), "web.js must use isLocalEnvId in auto-compact/handoff/pre-distill");
+        assert.ok(wSrc.includes('return { ok: false, reason: "empty-thread" };'), "triggerCompact must guard empty draft threads");
+        assert.ok(vSrc.includes('data-t3p-action": "handoff"') && vSrc.includes("ev.altKey"), "vial.js must offer handoff button & Alt+Click quick compact");
+        assert.ok(tSrc.includes("localEnvironmentId: snap?.localEnvironmentId"), "toolbox.js must pass localEnvironmentId to Radar tab");
+        assert.ok(cSrc.includes("align-items: center;") && cSrc.includes("text-align: center;") && cSrc.includes("font-size: 17px;"), "prism.css must center 6-KPI grid at 17px");
+        assert.ok(eSrc.includes('(hsEl && !b.dockR && currentBg !== "wallpaper")'), "enhance.js must hide floating plaque on clean empty non-wallpaper Home Studio");
+
+        // 4. Runtime simulation: real UUID auto-compact, auto-handoff, genuine remote rejection, empty-thread guard, pre-distill hot-capsule reuse, typing deferment & draft carry
+        const REAL_UUID = "4e73a110-9999-4444-8888-abcdef123456";
+        const parts = ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "effort.js", "settings.js", "web.js"];
+        const simBundle = (await Promise.all(parts.map((f) => fs.readFile(path.join(ROOT, f), "utf8")))).join("\n;\n")
+          .replace("const triggerCompact = async (opts = {}) => {", "const triggerCompact = globalThis.__simCompact = async (opts = {}) => {")
+          .replace("const triggerHandoff = async (opts = {}) => {", "const triggerHandoff = globalThis.__simHandoff = async (opts = {}) => {");
+        const simStore = new Map();
+        const simSlots = {};
+        const simCmds = {};
+        const simRpcs = [];
+        const simSends = [];
+        let simComposer = "UNSENT_IMPORTANT_DRAFT";
+        let simOpened = null;
+        const docListeners = {};
+        let simChat = { threadId: "th-u1", projectId: "proj-1", environmentId: REAL_UUID, driver: "codex", model: "gpt-6.3-astra", working: false, compacting: false, context: { usedTokens: 430000, maxTokens: 490200 } };
+        const simThreads = [{ threadId: "th-u1", projectId: "proj-1", environmentId: REAL_UUID, instanceId: "codex", driver: "codex", model: "gpt-6.3-astra", runtimeMode: "full-access", title: "UUID Test", status: "idle" }];
+        const simProvs = [
+          { instanceId: "codex", driver: "codex", enabled: true, runtimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"], models: ["gpt-6.3-astra"] },
+          { instanceId: "antigravity", driver: "antigravity", enabled: true, runtimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"], models: ["gemini-4-neon"] },
+        ];
+        const simProjs = [{ projectId: "proj-1", id: "proj-1", title: "Demo", environmentId: REAL_UUID, workspaceRoot: "D:/repo" }];
+        const hookBuf = []; let hIdx = 0;
+        const mReact = {
+          createElement: (type, props, ...ch) => ({ type, props: props || {}, children: ch.flat(Infinity) }),
+          Fragment: (p) => p.children,
+          useState: (init) => { const i = hIdx++; if (!(i in hookBuf)) hookBuf[i] = typeof init === "function" ? init() : init; return [hookBuf[i], (v) => { hookBuf[i] = typeof v === "function" ? v(hookBuf[i]) : v; }]; },
+          useRef: (init) => { const i = hIdx++; if (!(i in hookBuf)) hookBuf[i] = { current: init }; return hookBuf[i]; },
+          useMemo: (fn) => fn(), useCallback: (fn) => fn,
+          useEffect: (fn) => { try { fn(); } catch {} }, useLayoutEffect: (fn) => { try { fn(); } catch {} },
+          useSyncExternalStore: (_, get) => get(),
+        };
+        const simHost = {
+          React: mReact, h: mReact.createElement, lang: () => "zh", useLang: () => "zh", t: (z) => z,
+          register: (s, C) => { simSlots[s] = C; return () => {}; },
+          commands: { register: (c) => { simCmds[c.id] = c; } },
+          settings: (C) => { simSlots.settings = C; },
+          storage: { get: (k, fb) => (simStore.has(k) ? simStore.get(k) : fb), set: (k, v) => { simStore.set(k, v); return Promise.resolve(); }, subscribe: () => () => {} },
+          composer: { getText: () => simComposer, setText: (t) => { simComposer = String(t); return true; }, insert: (t) => { simComposer += t; return true; }, focus: () => {} },
+          agent: {
+            providers: () => simProvs, useProviders: () => simProvs,
+            useEnvironments: () => [{ id: REAL_UUID, primary: true, kind: "local" }],
+            useThreads: () => simThreads, useProjects: () => simProjs, useLimits: () => [],
+            useSend: () => async (req) => { simSends.push(req); return { environmentId: REAL_UUID, threadId: "th-child-" + simSends.length }; },
+            open: (ref) => { simOpened = ref; },
+          },
+          server: {
+            call: async (name) => {
+              simRpcs.push(name);
+              if (name === "local-env-id") return { ok: true, localEnvironmentId: REAL_UUID };
+              if (name === "pre-distill") return { ok: true, sourceCount: 8, checkpointSaved: true, memorySaved: true, capsule: { markdown: "# HOT_CAPSULE_REUSED", estimatedTokens: 120, savedTokens: 80000, compressionRatioPct: 95 }, stats: { entries: 4 } };
+              if (name === "build-capsule") return { ok: true, sourceCount: 8, checkpoint: { id: "cp-1" }, memorySaved: true, capsule: { markdown: "# FRESH_CAPSULE", estimatedTokens: 120, savedTokens: 80000, compressionRatioPct: 95 } };
+              if (name === "thread-telemetry") return { ok: true, summary: { hasExactWindowUsage: true, latestOrdinal: 10, compactionCount: 0, estimatedUsedTokens: 430000 } };
+              return { ok: true };
+            },
+          },
+          ui: { toast: () => {} },
+          onDispose: (fn) => { simHost._dispose = fn; },
+        };
+        const simSb = vm.createContext({
+          window: { innerWidth: 1280, innerHeight: 800, setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => {}, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, navigator: { clipboard: { writeText: async () => {} } } },
+          document: { hidden: false, documentElement: { clientWidth: 1280, clientHeight: 800, setAttribute: () => {}, removeAttribute: () => {}, style: { setProperty: () => {}, removeProperty: () => {} } }, body: { appendChild: () => {}, querySelector: () => null, querySelectorAll: () => [] }, querySelector: () => null, querySelectorAll: () => [], createElement: () => ({ style: {}, classList: { add: () => {}, remove: () => {}, toggle: () => {} }, setAttribute: () => {}, removeAttribute: () => {}, appendChild: () => {}, remove: () => {}, addEventListener: () => {}, removeEventListener: () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) }), addEventListener: (ev, fn) => { docListeners[ev] = fn; }, removeEventListener: () => {} },
+          navigator: { clipboard: { writeText: async () => {} } },
+          localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+          CustomEvent: function (t, o) { this.type = t; this.detail = o?.detail; },
+          MutationObserver: function () { this.observe = () => {}; this.disconnect = () => {}; },
+          ResizeObserver: function () { this.observe = () => {}; this.disconnect = () => {}; },
+          console, Date, Math, Number, String, Array, Object, Boolean, RegExp, Set, Map, Float32Array, Promise, JSON, URL, Error, parseFloat, parseInt, isFinite, isNaN, setTimeout, clearTimeout,
+          host: simHost,
+        });
+        try {
+          vm.runInContext(simBundle, simSb);
+          const walkTree = (n) => { if (!n || typeof n !== "object") return; if (Array.isArray(n)) return n.forEach(walkTree); if (typeof n.type === "function") try { walkTree(n.type(n.props || {})); } catch {} if (n.children) walkTree(n.children); };
+          simChat = { ...simChat, threadId: "th-rem", environmentId: "remote-ssh-01" };
+          simThreads.push({ threadId: "th-rem", projectId: "proj-1", environmentId: "remote-ssh-01", instanceId: "codex", driver: "codex", model: "gpt-6.3-astra", runtimeMode: "full-access", status: "idle" });
+          hIdx = 0; walkTree(simSlots.app({})); walkTree(simSlots["chat.overlay"](simChat));
+          await new Promise((r) => setTimeout(r, 30));
+
+          // Verify compact-safe shortcut matches T3 shortcut syntax
+          assert.equal(simCmds["compact-safe"]?.shortcut, "Mod+Alt+K");
+          assert.match(simCmds["compact-safe"].shortcut, /^(?:(?:Mod|Ctrl|Meta|Alt|Shift)\+)+[A-Z0-9]$/, "Mod+Alt+K must match T3 shortcut format");
+
+          // B. Genuine remote environment MUST still be blocked
+          const rRemote = await simSb.__simCompact({ source: "auto" });
+          assert.equal(rRemote.ok, false);
+          assert.equal(rRemote.reason, "remote-environment-unsupported");
+
+          // C. Empty draft thread guard
+          simChat = { ...simChat, threadId: "", environmentId: REAL_UUID, context: null };
+          walkTree(simSlots["chat.overlay"](simChat));
+          const rEmpty = await simSb.__simCompact({ source: "manual" });
+          assert.equal(rEmpty.ok, false);
+          assert.equal(rEmpty.reason, "empty-thread");
+
+          // D. Real UUID 70% pre-distill fires & hot-capsule is reused on handoff, with active-typing deferment & draft carry
+          simChat = { ...simChat, threadId: "th-agy", environmentId: REAL_UUID, driver: "antigravity", model: "gemini-4-neon", working: true, context: { usedTokens: 740000, maxTokens: 1000000 } };
+          simThreads.push({ threadId: "th-agy", projectId: "proj-1", environmentId: REAL_UUID, instanceId: "antigravity", driver: "antigravity", model: "gemini-4-neon", runtimeMode: "full-access", title: "AGY UUID", status: "working" });
+          walkTree(simSlots["chat.overlay"](simChat));
+          simChat = { ...simChat, working: false };
+          simThreads[simThreads.length - 1].status = "idle";
+          walkTree(simSlots["chat.overlay"](simChat));
+          await new Promise((r) => setTimeout(r, 40));
+          assert.ok(simRpcs.includes("pre-distill"), "70% pre-distill must run under real machine UUID");
+
+          // User is actively typing when context reaches 90% -> auto handoff defers!
+          docListeners.input?.({ target: { closest: () => ({}) } });
+          simChat = { ...simChat, context: { usedTokens: 900000, maxTokens: 1000000 } };
+          walkTree(simSlots["chat.overlay"](simChat));
+          const rDefer = await simSb.__simCompact({ source: "auto" });
+          assert.equal(rDefer.reason, "typing-deferred", `Active typing must defer auto-handoff: ${JSON.stringify(rDefer)}`);
+
+          // Now manual handoff (bypasses typing defer) reuses pre-distilled hot capsule without calling build-capsule RPC, and carries draft!
+          const bcBefore = simRpcs.filter((x) => x === "build-capsule").length;
+          const rHandoff = await simSb.__simCompact({ source: "manual" });
+          assert.equal(rHandoff.ok, true);
+          assert.equal(rHandoff.mode, "handoff");
+          const bcAfter = simRpcs.filter((x) => x === "build-capsule").length;
+          assert.equal(bcAfter, bcBefore, "Pre-distilled hot capsule must be reused without extra build-capsule RPC");
+          assert.ok(simSends[simSends.length - 1].text.includes("HOT_CAPSULE_REUSED"), "Handoff must send hot capsule");
+          assert.ok(!simSends[simSends.length - 1].text.includes("UNSENT_IMPORTANT_DRAFT"), "Private draft must never leak into handoff capsule");
+          assert.ok(simOpened && simOpened.threadId.startsWith("th-child-"));
+          simComposer = "";
+          simChat = { ...simChat, threadId: simOpened.threadId };
+          walkTree(simSlots["chat.overlay"](simChat));
+          await new Promise((r) => setTimeout(r, 240));
+          assert.equal(simComposer, "UNSENT_IMPORTANT_DRAFT", "Draft must be carried seamlessly into mounted child composer");
+
+          // A. Real UUID auto-compact succeeds on Codex (run last so active /compact watch does not block B/D)
+          simChat = { threadId: "th-u1", projectId: "proj-1", environmentId: REAL_UUID, driver: "codex", model: "gpt-6.3-astra", working: false, compacting: false, context: { usedTokens: 430000, maxTokens: 490200 } };
+          walkTree(simSlots["chat.overlay"](simChat));
+          const rCodex = await simSb.__simCompact({ source: "auto" });
+          assert.equal(rCodex.ok, true, `Real UUID Codex auto-compact failed: ${JSON.stringify(rCodex)}`);
+        } finally {
+          simHost._dispose?.();
+        }
       }
     }
   }

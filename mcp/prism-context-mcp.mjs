@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// T3 Prism v0.22.3 — Zero-dependency portable MIT MCP Companion (CCR + SQLite FTS5 + Cross-Agent Memory).
+// T3 Prism v0.22.4 — Zero-dependency portable MIT MCP Companion (CCR + SQLite FTS5 + Cross-Agent Memory).
 // Shares canonical SQLite storage via ../lib/prism-storage.mjs (zero npm installs, Windows/macOS/Linux).
 // Profiles:
 //   --profile=minimal (default, 3 tools): prism_run, prism_retrieve, prism_memory
@@ -24,7 +24,7 @@ import {
   upsertProjectMemoryTx,
 } from "../lib/prism-storage.mjs";
 
-const MCP_VERSION = "0.22.3";
+const MCP_VERSION = "0.22.4";
 const MAX_OUTLINE_BYTES = 2 * 1024 * 1024;
 const MAX_MSG_BYTES = 8 * 1024 * 1024;
 const DEFAULT_DB_PATH = path.join(

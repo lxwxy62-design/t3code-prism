@@ -1,4 +1,4 @@
-// T3 Prism v0.22.3 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
+// T3 Prism v0.22.4 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
 // Interactive optical prism border engine, smooth caret, 5-step CSS.highlights ink feathering,
 // live stream TTFT/TPS meter, smart Turn Bar, selection mini-bar, focus guard, sticky code folding,
 // conversation-aware zero-occlusion layout bounds, code line numbers, wide-table shadows,
@@ -2124,7 +2124,7 @@ function t3pCreateGalleryPlaque(options) {
       wallpaper: tr("壁纸透视 · 按住欣赏", "Wallpaper · Hold to peek"),
     };
     const dotColors = {
-      porcelain: "#0284c7",
+      porcelain: "#2563eb",
       ceramic: "#cc785c",
       obsidian: "#8b5cf6",
       mica: "#3b82f6",
@@ -2169,7 +2169,7 @@ function t3pCreateGalleryPlaque(options) {
       if (admiring) setAdmire(false);
       pill.hidden = true;
     };
-    if (b.modalOpen || (b.dockR && (b.vw < 720 || b.dockR.left < b.left + 170))) {
+    if (b.modalOpen || (b.dockR && (b.vw < 720 || b.dockR.left < b.left + 170)) || (hsEl && !b.dockR && currentBg !== "wallpaper")) {
       hidePlaque();
       return;
     }

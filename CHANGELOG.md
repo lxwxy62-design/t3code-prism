@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.22.4 (2027-01-02)
+
+- **Real-Host Machine-UUID Fixes & Zero-Perception Auto-Compression (`web.js`, `toolbox.js`, `settings.js`, `server.mjs`, `context-engine.mjs`, `physics.js`)**:
+  - Replaced all remaining literal `"local"` checks with `isLocalEnvId(...)` in auto-compact, auto-handoff, 70% `pre-distill`, project-memory key prefixing, `authWsByThread`, and `T3PRadarTab` repo scanning (genuine remote environments remain strictly blocked).
+  - Enabled `smartDistill: true` and `cacheBreakOpportunistic: true` by default (hydration, storage subscribe, and resets updated); expanded `hasHostAutoCompact` matching for `claudeAgent`, `claude-agent`, `claude_code`, `sonnet`, `opus`, and `haiku`.
+  - Upgraded `buildMemoryCapsule` with optional cross-generation `priorMemory` carry-over (up to 4 unique locked facts & 2 unresolved dead ends), adaptive 4-message protected tail at `maxBudgetChars >= 3600` (2 when `< 3600`, preserving strict `<= 1600` invariant), and concise quiet readiness / continuation directives.
+  - Added pre-distill hot-capsule reuse (`allowPreDistillReuse: true`, strict thread/env/ordinal/gen/lang/budget/smartDistill/TTL checks) for `<50ms` handoffs, active-typing deferment (`3.8s` single retry when typing inside composer), seamless draft carry to child thread composer (without leaking draft into capsule), empty-thread manual-compact guard (`empty-thread`), and shorter quiet auto toasts (`5000ms` handoff / `2000ms` compact).
+  - Wired `server.mjs` `build-capsule` and `pre-distill` to load read-only `priorMemory` before capsule generation.
+- **1-Step Fast Compression Controls (`web.js`, `vial.js`)**:
+  - Bound `compact-safe` to `Mod+Alt+K` (`Ctrl+Alt+K` / `⌘⌥K`) and added `Alt+Click` quick compact on the Crystal Cup trigger.
+  - Added busy-disabled state (`压缩中…` / `接力中…`) and side-by-side 2-char `压缩` / `接力` CTAs across both Popover and Guard Banner (auto-promoting `接力` as primary for handoff engines).
+- **Centered 6-KPI Home Studio & 6 Visual Polish Upgrades (`vial.js`, `prism.css`, `enhance.js`)**:
+  - Centered `.t3p-hs-kpi` cells with `17px` bold `tabular-nums` and comma-grouped integers (`t3pFmtInt`).
+  - Replaced 3 duplicate `"仅本地"` / `"Local only"` subtitles with avg turns/thread, avg tokens/turn, and cache-hit quality (`命中极佳` / `命中良好` / `偏低`).
+  - Centered `.t3p-hs-ext-greet` along the card axis; decluttered `.t3p-hs-ranges` to borderless light-tinted pills with a hairline divider between scope and range groups.
+  - Added a centered hairline top rule and subtle blue dot to `.t3p-hs-metaphor`.
+  - Updated porcelain plaque dot to `#2563eb` and hid the floating gallery plaque on clean empty non-wallpaper Home Studio views when Dock is closed.
+- **Installer Continuity (`scripts/safe_install.py`)**:
+  - Added `"0.22.3"` to `KNOWN_PRIOR_PRISM_VERSIONS`.
+
 ## v0.22.3 (2027-01-02)
 
 - **Scheme-A Default Porcelain Blue & Zero-Green Defaults (`web.js`, `settings.js`, `enhance.js`, `prism.css`)**:

@@ -1,4 +1,4 @@
-// T3 Prism v0.22.3 — Pure-English carrier-matched Starlight Energy Reasoning Effort Slider (composer.effort replace slot).
+// T3 Prism v0.22.4 — Pure-English carrier-matched Starlight Energy Reasoning Effort Slider (composer.effort replace slot).
 // Loaded in strict mode after toolbox.js and before settings.js. Zero external dependencies.
 
 function t3pComputeEffortMetrics(index, count) {
