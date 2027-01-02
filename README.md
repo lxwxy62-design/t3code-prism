@@ -1,14 +1,16 @@
 # T3 棱镜工具箱（`t3code-prism`）
 
-面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室编写的 **MIT 开源**光学遥测、空会话 Home Studio、单源脱敏压缩中枢与多 Agent 工作流增强套件（**`v0.22.2`**）。
+面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室编写的 **MIT 开源**光学遥测、空会话 Home Studio、单源脱敏压缩中枢与多 Agent 工作流增强套件（**`v0.22.3`**）。
 
 > **独立边界**：本插件与 `t3code-quota-panel` **完全独立**（独立扩展 ID `t3-prism`、独立存储与样式，不含任何端口、额度后端或账单逻辑）；仅通过可选只读浏览器事件 `t3x:carrier-pulse` 联动（未装额度面板时静默独立运行）。除可选被动展示外，插件还提供用于定位额度面板的双向事件跳转。
 
-## 快速开始（推荐通用 ZIP 安装）
+## 快速开始（3 秒热装与一键更新，零重启）
 
-1. 前往 Releases 下载 **`t3code-prism-v0.22.2.zip`**（运行包已瘦身 **~95%**，仅约 `490 KB`）并核对 **`SHA256SUMS.txt`**；
-2. 打开 T3 Code Extensions → **Settings → Extensions** → 选择 ZIP 安装启用；
-3. 快捷键 **`Ctrl+Alt+P`**（macOS **`⌘⌥P`**）呼出 Prism Dock 抽屉，**`Alt+Shift+Z`** 开关专注模式，**`Alt+Shift+F`** 页内查找对话与代码。
+1. **方式一｜应用内一键热装（最推荐，零重启）**：打开 T3 Code Extensions → **设置 → 扩展 → 扩展市场** 搜索 `T3 Prism`（仓库已打 `t3code-extension` 标签），或直接粘贴 **`https://github.com/lxwxy62-design/t3code-prism`** 点击安装，**约 3 秒生效**；后续升级只需在扩展页点击 **检查更新 → 更新**。
+2. **方式二｜离线 ZIP 导入（3 秒，零重启）**：前往 Releases 下载 **`t3code-prism-v0.22.3.zip`**（运行包已瘦身 **~95%**，仅约 `500 KB`）并核对 **`SHA256SUMS.txt`**，在 **设置 → 扩展** 导入即用。
+3. **快捷键**：**`Ctrl+Alt+P`**（macOS **`⌘⌥P`**）呼出 Prism Dock 抽屉，**`Alt+Shift+Z`** 开关专注模式，**`Ctrl+Alt+F`** / **`Alt+Shift+F`**（macOS **`⌘⌥F`**）页内查找对话与代码。
+
+> 普通用户无需安装 Python、无需敲命令行、无需重启 T3 Code。下方的 `scripts/safe_install.py` **仅作维护者离线替换预装 `server.asar` 使用**。
 
 ## 平台兼容性与权限说明
 
@@ -20,6 +22,12 @@
 
 - **隐私与零外发**：所有遥测、草稿保险库、CCR/FTS5 缓存与跨 Agent 项目记忆仅落本机磁盘，自动递归脱敏密钥、对象型凭据与 PowerShell 敏感参数，绝不上传第三方服务器。
 - **可选 MCP 伴侣**：需 **Node.js `>= 22.5`**（依赖内置 `node:sqlite`，零 npm 依赖），直接复用共享模块 `lib/prism-storage.mjs`。
+
+## `v0.22.3` 核心亮点
+
+- **默认清瓷蓝（`porcelain`）与纯净光学蓝配色**：首次打开默认启用 **清瓷蓝画布 + `#2563eb / #3b82f6` 光学蓝热力图**、默认强调色 `cobalt`（不自动跳翡翠绿）、护眼模式默认 `mist`（柔灰蓝），并同步将 `grid` 暗色高档格、Home Studio 顶脊与 `● 本地` 状态标签改为蓝系主题联动（零默认绿）；同时更新设置页「26 周 / 90 天热力图」说明与预设顺序。
+- **真实宿主 `[data-chat-column]` 全背景与悬浮边界打通**：补齐 `aurora` / `grid` / `porcelain` / `ceramic` / `obsidian` / `mica` / `wallpaper`、护眼底色与「按住透视」对 `[data-chat-column]` 及内层 `bg-background` 的无缝透传，使全部 7 套画布背景与本地壁纸在真实 T3 Code 中即时生效；同时更新 `T3P_CONV_SEL` 与 `t3pGetConversationBounds()` 识别 `[data-chat-column]` 与右侧详情/额度浮卡，画廊铭牌、批注篮、大纲、查找与轮次条均零重叠避让。
+- **置顶 3 秒热装文档**：明确扩展市场 / GitHub 链接 3 秒热装与一键检查更新流程，标注 `safe_install.py` 仅作维护者离线工具。
 
 ## `v0.22.2` 核心亮点
 

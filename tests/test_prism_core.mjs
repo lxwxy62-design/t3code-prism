@@ -5818,7 +5818,7 @@ test("v0.20.0 polish regressions: MCP --self-test/--version, project-memory muta
   // 1. MCP --version & --self-test
   const verRes = spawnSync(process.execPath, [mcpPath, "--version"], { encoding: "utf8" });
   assert.equal(verRes.status, 0, verRes.stderr);
-  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.2/);
+  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.3/);
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "t3p-v020-pol-"));
   const dataDir = path.join(tmpDir, "data");
@@ -6225,7 +6225,7 @@ test("v0.21.0 Astra R1 regressions (all 6 P1 + 7 P2 fixes)", async () => {
       fs.readFile(path.join(ROOT, "prism.css"), "utf8"),
       fs.readFile(path.join(ROOT, "CHANGELOG.md"), "utf8"),
     ]);
-    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && !srvSrc.includes(': "0.22.1";') && srvSrc.includes(': "0.22.2";'), "PLUGIN_VERSION fallback must be 0.22.2");
+    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && !srvSrc.includes(': "0.22.1";') && !srvSrc.includes(': "0.22.2";') && srvSrc.includes(': "0.22.3";'), "PLUGIN_VERSION fallback must be 0.22.3");
     assert.ok(srvSrc.includes("if (canCache && value.ok === true && value.dbStatus === \"ok\")"), "force refresh must update cache when ok");
     assert.ok(webSrc.includes("confirm: Boolean(active?.awaiting)") && !webSrc.includes("awaitingConfirmation"), "web.js must use active.awaiting");
     assert.ok(webSrc.includes("state.homeStudioStatsAt = 0;"), "web.js must invalidate homeStudioStats cache on mutations");
@@ -9696,7 +9696,7 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
       // P2-8: no stale v0.15.0 / v0.20.0 file-header declarations in runtime JS/CSS/MJS
       for (const f of ["physics.js", "shader.js", "toolbox.js", "effort.js", "settings.js", "vial.js", "web.js", "prism.css", "enhance.js", "lib/prism-storage.mjs"]) {
         const firstLine = (await fs.readFile(path.join(ROOT, f), "utf8")).split(/\r?\n/, 1)[0];
-        assert.ok(firstLine.includes("v0.22.2"), `P2-8: ${f} header must declare v0.22.2, got: ${firstLine}`);
+        assert.ok(firstLine.includes("v0.22.3"), `P2-8: ${f} header must declare v0.22.3, got: ${firstLine}`);
       }
 
       // Real T3 Code host command & shortcut validation (prevents Alt+Shift+F activate() crash)
@@ -9996,6 +9996,63 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
         domCards.splice(0, 1, centerExtCard);
         assert.equal(helperCtx.t3pHasExternalEmptyCard(860, compRect), true, "t3pHasExternalEmptyCard must still detect real center-column overview cards");
         assert.equal(helperCtx.t3pMeasureComposerCeiling(compEl, 860), 820, "t3pMeasureComposerCeiling must reserve room for stack > .bottom-full draft hero");
+      }
+
+      // v0.22.3 regressions: Scheme-A Porcelain Blue defaults, [data-chat-column] backdrops/eyecare/admire, floating right-panel bounds
+      {
+        const wSrc = await fs.readFile(path.join(ROOT, "web.js"), "utf8");
+        const cSrc = await fs.readFile(path.join(ROOT, "prism.css"), "utf8");
+        const eSrc = await fs.readFile(path.join(ROOT, "enhance.js"), "utf8");
+        const sSrc = await fs.readFile(path.join(ROOT, "settings.js"), "utf8");
+        assert.ok(wSrc.includes('canvasBackdrop: "porcelain"') && wSrc.includes('eyeCareTint: "mist"') && wSrc.includes('accentTone: "cobalt"'), "v0.22.3: DEFAULT_CFG must default to porcelain/mist/cobalt");
+        assert.ok(wSrc.includes('normBackdrop(safeGet(STORAGE_KEYS.canvasBackdrop, "porcelain"))'), "v0.22.3: initial backdrop hydration must default to porcelain");
+        assert.ok(wSrc.includes('normEyeTint(safeGet(STORAGE_KEYS.eyeCareTint, "mist"))'), "v0.22.3: initial eyeCareTint hydration must default to mist");
+        assert.ok(wSrc.includes('normTone(safeGet(STORAGE_KEYS.accentTone, "cobalt"))'), "v0.22.3: initial accentTone hydration must default to cobalt");
+        assert.ok(sSrc.includes("26 周 / 90 天热力图") && sSrc.includes("26w / 90d heatmap"), "v0.22.3: settings homeStudio copy must reflect 26w/90d");
+        for (const bg of ["aurora", "grid", "porcelain", "ceramic", "obsidian", "mica", "wallpaper"]) {
+          assert.ok(cSrc.includes(`html[data-t3p-backdrop="${bg}"] [data-chat-column]`), `v0.22.3: prism.css must target [data-chat-column] for ${bg}`);
+        }
+        assert.ok(cSrc.includes('html[data-t3p-eyecare]:not([data-t3p-backdrop="wallpaper"]) [data-chat-column]'), "v0.22.3: eyeCare must paint [data-chat-column]");
+        assert.ok(cSrc.includes('html[data-t3p-admire="1"] [data-chat-column] [data-chat-workspace-drop-target="true"] > *'), "v0.22.3: admire mode must dim real [data-chat-column]");
+        assert.ok(cSrc.includes(".t3p-hs-live { font-size: 10px; color: var(--t3p-hs-ink, #1d4ed8);"), "v0.22.3: .t3p-hs-live must use theme blue ink instead of green");
+        assert.ok(!cSrc.includes("--t3p-hs-hm4: #a7f3d0;"), "v0.22.3: grid dark heatmap must not jump to green");
+        assert.ok(eSrc.includes('[data-chat-column]:not([data-chat-column-maximized-away="true"])'), "v0.22.3: enhance.js must scope to [data-chat-column]");
+
+        // Verify enhance.js t3pGetConversationBounds() respects [data-chat-column] and right-hand floating Details/Quota card
+        const chatCol = {
+          isConnected: true,
+          closest: () => null,
+          getAttribute: () => "false",
+          getBoundingClientRect: () => ({ left: 220, top: 0, right: 1280, bottom: 760, width: 1060, height: 760 }),
+          _cs: { display: "flex", visibility: "visible", opacity: "1", position: "relative" },
+        };
+        const detailsCard = {
+          isConnected: true,
+          closest: () => null,
+          getAttribute: () => null,
+          getBoundingClientRect: () => ({ left: 1012, top: 52, right: 1268, bottom: 420, width: 256, height: 368 }),
+          _cs: { display: "block", visibility: "visible", opacity: "1", position: "fixed" },
+        };
+        chatCol.querySelectorAll = (sel) => (sel.includes("details") ? [detailsCard] : []);
+        const boundsCtx = vm.createContext({
+          window: { innerWidth: 1280, innerHeight: 760, getComputedStyle: (el) => el._cs || { display: "block", visibility: "visible", opacity: "1", position: "static" } },
+          document: {
+            documentElement: { clientWidth: 1280, clientHeight: 760 },
+            querySelectorAll: (sel) => {
+              if (sel === '[data-chat-column]:not([data-chat-column-maximized-away="true"])') return [chatCol];
+              return [];
+            },
+          },
+          Math, Number, Boolean, String, Array, parseFloat,
+        });
+        const bEnd = eSrc.indexOf("function t3pFindEditor()");
+        assert.ok(bEnd > 0);
+        vm.runInContext(eSrc.slice(0, bEnd), boundsCtx);
+        const b = boundsCtx.t3pGetConversationBounds();
+        assert.equal(b.conv, chatCol, "v0.22.3: t3pGetConversationBounds must pick [data-chat-column]");
+        assert.equal(b.left, 220);
+        assert.equal(b.right, 1280);
+        assert.equal(b.effRight, 1004, "v0.22.3: effRight must clamp 8px left of floating right-hand Details card");
       }
     }
   }

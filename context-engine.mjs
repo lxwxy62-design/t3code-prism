@@ -1,4 +1,4 @@
-// MIT License — Prism Context Engine v0.22.2
+// MIT License — Prism Context Engine v0.22.3
 // Pure ESM, zero Node/DOM/UI dependencies. Drop-in portable context X-Ray,
 // deterministic 0-token pruning, 6-section structured Memory Capsule builder,
 // secret redaction, and 3-track per-engine compaction router.
@@ -14,7 +14,7 @@
 //     redactSecrets,
 //   } from "./context-engine.mjs";
 
-export const CONTEXT_ENGINE_VERSION = "0.22.2";
+export const CONTEXT_ENGINE_VERSION = "0.22.3";
 
 // >>> PRISM_REDACT_EXPORT_BEGIN (single source synced into physics.js)
 const _CRED_KEY_STEM = "(?:[A-Za-z][A-Za-z0-9_-]{0,32}[_-])?(?:secret[_-]?access[_-]?key|access[_-]?key(?:[_-]?id)?|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|pwd|token|secret)";

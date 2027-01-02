@@ -1,4 +1,4 @@
-/* T3 Prism v0.22.2 — Scheme-A flat-bottom optical crystal cup, atmospheric canvas backdrops,
+/* T3 Prism v0.22.3 — Scheme-A flat-bottom optical crystal cup, atmospheric canvas backdrops,
  * top-brand optical ridge rim, top-pill dock, refactored 4-group Settings & English Effort Slider (MIT).
  */
 
@@ -117,6 +117,7 @@ html[data-t3p-backdrop-tone="mono"] { --t3p-bg-hue: #52525b; }
 
 html[data-t3p-backdrop="aurora"] body,
 html[data-t3p-backdrop="aurora"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="aurora"] [data-chat-column],
 html[data-t3p-backdrop="aurora"] .messages-timeline-scroll {
   background-color: #fcfdff !important;
   background-image:
@@ -125,6 +126,7 @@ html[data-t3p-backdrop="aurora"] .messages-timeline-scroll {
 }
 html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="soft"] body,
 html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="soft"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="soft"] [data-chat-column],
 html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="soft"] .messages-timeline-scroll {
   background-image:
     radial-gradient(50% 38% at 88% 8%, color-mix(in srgb, var(--t3p-bg-hue, #7c3aed) 6%, transparent) 0%, transparent 72%),
@@ -132,6 +134,7 @@ html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="soft"] .messages-t
 }
 html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="vivid"] body,
 html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="vivid"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="vivid"] [data-chat-column],
 html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="vivid"] .messages-timeline-scroll {
   background-image:
     radial-gradient(56% 44% at 88% 8%, color-mix(in srgb, var(--t3p-bg-hue, #7c3aed) 18%, transparent) 0%, transparent 74%),
@@ -140,7 +143,9 @@ html[data-t3p-backdrop="aurora"][data-t3p-backdrop-intensity="vivid"] .messages-
 html.dark[data-t3p-backdrop="aurora"] body,
 html[data-theme="dark"][data-t3p-backdrop="aurora"] body,
 html.dark[data-t3p-backdrop="aurora"] [data-workspace-area="conversation"],
+html.dark[data-t3p-backdrop="aurora"] [data-chat-column],
 html[data-theme="dark"][data-t3p-backdrop="aurora"] [data-workspace-area="conversation"],
+html[data-theme="dark"][data-t3p-backdrop="aurora"] [data-chat-column],
 html.dark[data-t3p-backdrop="aurora"] .messages-timeline-scroll,
 html[data-theme="dark"][data-t3p-backdrop="aurora"] .messages-timeline-scroll {
   background-color: #0e1017 !important;
@@ -151,6 +156,7 @@ html[data-theme="dark"][data-t3p-backdrop="aurora"] .messages-timeline-scroll {
 
 html[data-t3p-backdrop="grid"] body,
 html[data-t3p-backdrop="grid"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="grid"] [data-chat-column],
 html[data-t3p-backdrop="grid"] .messages-timeline-scroll {
   background-color: #f8fafc !important;
   background-image:
@@ -160,6 +166,7 @@ html[data-t3p-backdrop="grid"] .messages-timeline-scroll {
 }
 html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="soft"] body,
 html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="soft"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="soft"] [data-chat-column],
 html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="soft"] .messages-timeline-scroll {
   background-image:
     linear-gradient(128deg, rgba(255, 255, 255, 0.50) 0%, transparent 52%),
@@ -167,6 +174,7 @@ html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="soft"] .messages-tim
 }
 html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="vivid"] body,
 html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="vivid"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="vivid"] [data-chat-column],
 html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="vivid"] .messages-timeline-scroll {
   background-image:
     linear-gradient(128deg, rgba(255, 255, 255, 0.60) 0%, transparent 52%),
@@ -175,7 +183,9 @@ html[data-t3p-backdrop="grid"][data-t3p-backdrop-intensity="vivid"] .messages-ti
 html.dark[data-t3p-backdrop="grid"] body,
 html[data-theme="dark"][data-t3p-backdrop="grid"] body,
 html.dark[data-t3p-backdrop="grid"] [data-workspace-area="conversation"],
+html.dark[data-t3p-backdrop="grid"] [data-chat-column],
 html[data-theme="dark"][data-t3p-backdrop="grid"] [data-workspace-area="conversation"],
+html[data-theme="dark"][data-t3p-backdrop="grid"] [data-chat-column],
 html.dark[data-t3p-backdrop="grid"] .messages-timeline-scroll,
 html[data-theme="dark"][data-t3p-backdrop="grid"] .messages-timeline-scroll {
   background-color: #0e1219 !important;
@@ -216,6 +226,11 @@ html[data-t3p-backdrop="wallpaper"] #root,
 html[data-t3p-backdrop="wallpaper"] #app,
 html[data-t3p-backdrop="wallpaper"] .mock-shell,
 html[data-t3p-backdrop="wallpaper"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="wallpaper"] [data-chat-column],
+html[data-t3p-backdrop="wallpaper"] div:has(> [data-chat-column]),
+html[data-t3p-backdrop="wallpaper"] [data-slot="sidebar-inset"],
+html[data-t3p-backdrop="wallpaper"] [data-chat-column] > [data-chat-header],
+html[data-t3p-backdrop="wallpaper"] [data-chat-column] [data-chat-workspace-drop-target="true"],
 html[data-t3p-backdrop="wallpaper"] .messages-timeline-scroll {
   background-color: transparent !important;
   background-image: none !important;
@@ -231,8 +246,18 @@ html.dark[data-t3p-eyecare="ivory"], html[data-theme="dark"][data-t3p-eyecare="i
 
 html[data-t3p-eyecare]:not([data-t3p-backdrop="wallpaper"]) body,
 html[data-t3p-eyecare]:not([data-t3p-backdrop="wallpaper"]) [data-workspace-area="conversation"],
+html[data-t3p-eyecare]:not([data-t3p-backdrop="wallpaper"]) [data-chat-column],
 html[data-t3p-eyecare]:not([data-t3p-backdrop="wallpaper"]) .messages-timeline-scroll {
   background-color: var(--t3p-eye-bg) !important;
+}
+html[data-t3p-backdrop]:not([data-t3p-backdrop="native"]) [data-chat-column] > [data-chat-header],
+html[data-t3p-backdrop]:not([data-t3p-backdrop="native"]) [data-chat-column] [data-chat-workspace-drop-target="true"],
+html[data-t3p-backdrop]:not([data-t3p-backdrop="native"]) [data-chat-column] .messages-timeline-scroll,
+html[data-t3p-eyecare] [data-chat-column] > [data-chat-header],
+html[data-t3p-eyecare] [data-chat-column] [data-chat-workspace-drop-target="true"],
+html[data-t3p-eyecare] [data-chat-column] .messages-timeline-scroll {
+  background-color: transparent !important;
+  background-image: none !important;
 }
 html[data-t3p-eyecare][data-t3p-backdrop="wallpaper"] .t3p-canvas-bg::after {
   background: rgba(var(--t3p-eye-scrim, 239, 244, 240), var(--t3p-scrim-alpha, 0.84)) !important;
@@ -4248,26 +4273,30 @@ button.t3p-kpi-cell:focus-visible .t3p-kpi-swap { opacity: 0.72; }
 /* ---------- v0.21.0 Optical Studio Backdrops, A+B Rims, Plaque, Quiet Diff, Crystal Effort & Home Studio ---------- */
 html[data-t3p-backdrop="porcelain"] body,
 html[data-t3p-backdrop="porcelain"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="porcelain"] [data-chat-column],
 html[data-t3p-backdrop="porcelain"] .messages-timeline-scroll {
-  background-color: #f4f7fb !important;
+  background-color: #f3f7fc !important;
   background-image:
-    radial-gradient(42% 30% at 86% 6%, rgba(251, 146, 60, 0.12), transparent 72%),
-    radial-gradient(46% 32% at 14% 18%, rgba(125, 211, 252, 0.18), transparent 72%);
+    radial-gradient(44% 32% at 86% 6%, rgba(59, 130, 246, 0.13), transparent 72%),
+    radial-gradient(48% 34% at 14% 18%, rgba(125, 211, 252, 0.18), transparent 72%);
 }
 html.dark[data-t3p-backdrop="porcelain"] body,
 html[data-theme="dark"][data-t3p-backdrop="porcelain"] body,
 html.dark[data-t3p-backdrop="porcelain"] [data-workspace-area="conversation"],
+html.dark[data-t3p-backdrop="porcelain"] [data-chat-column],
 html[data-theme="dark"][data-t3p-backdrop="porcelain"] [data-workspace-area="conversation"],
+html[data-theme="dark"][data-t3p-backdrop="porcelain"] [data-chat-column],
 html.dark[data-t3p-backdrop="porcelain"] .messages-timeline-scroll,
 html[data-theme="dark"][data-t3p-backdrop="porcelain"] .messages-timeline-scroll {
-  background-color: #101319 !important;
+  background-color: #0f131c !important;
   background-image:
-    radial-gradient(46% 32% at 84% 8%, rgba(96, 165, 250, 0.16), transparent 72%),
-    radial-gradient(48% 34% at 16% 88%, rgba(129, 140, 248, 0.12), transparent 74%);
+    radial-gradient(46% 32% at 84% 8%, rgba(59, 130, 246, 0.18), transparent 72%),
+    radial-gradient(48% 34% at 16% 88%, rgba(96, 165, 250, 0.14), transparent 74%);
 }
 
 html[data-t3p-backdrop="ceramic"] body,
 html[data-t3p-backdrop="ceramic"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="ceramic"] [data-chat-column],
 html[data-t3p-backdrop="ceramic"] .messages-timeline-scroll {
   background-color: #f6f4ee !important;
   background-image:
@@ -4277,7 +4306,9 @@ html[data-t3p-backdrop="ceramic"] .messages-timeline-scroll {
 html.dark[data-t3p-backdrop="ceramic"] body,
 html[data-theme="dark"][data-t3p-backdrop="ceramic"] body,
 html.dark[data-t3p-backdrop="ceramic"] [data-workspace-area="conversation"],
+html.dark[data-t3p-backdrop="ceramic"] [data-chat-column],
 html[data-theme="dark"][data-t3p-backdrop="ceramic"] [data-workspace-area="conversation"],
+html[data-theme="dark"][data-t3p-backdrop="ceramic"] [data-chat-column],
 html.dark[data-t3p-backdrop="ceramic"] .messages-timeline-scroll,
 html[data-theme="dark"][data-t3p-backdrop="ceramic"] .messages-timeline-scroll {
   background-color: #151412 !important;
@@ -4288,6 +4319,7 @@ html[data-theme="dark"][data-t3p-backdrop="ceramic"] .messages-timeline-scroll {
 
 html[data-t3p-backdrop="obsidian"] body,
 html[data-t3p-backdrop="obsidian"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="obsidian"] [data-chat-column],
 html[data-t3p-backdrop="obsidian"] .messages-timeline-scroll {
   background-color: #eef1f6 !important;
   background-image:
@@ -4297,7 +4329,9 @@ html[data-t3p-backdrop="obsidian"] .messages-timeline-scroll {
 html.dark[data-t3p-backdrop="obsidian"] body,
 html[data-theme="dark"][data-t3p-backdrop="obsidian"] body,
 html.dark[data-t3p-backdrop="obsidian"] [data-workspace-area="conversation"],
+html.dark[data-t3p-backdrop="obsidian"] [data-chat-column],
 html[data-theme="dark"][data-t3p-backdrop="obsidian"] [data-workspace-area="conversation"],
+html[data-theme="dark"][data-t3p-backdrop="obsidian"] [data-chat-column],
 html.dark[data-t3p-backdrop="obsidian"] .messages-timeline-scroll,
 html[data-theme="dark"][data-t3p-backdrop="obsidian"] .messages-timeline-scroll {
   background-color: #0e0f13 !important;
@@ -4308,6 +4342,7 @@ html[data-theme="dark"][data-t3p-backdrop="obsidian"] .messages-timeline-scroll 
 
 html[data-t3p-backdrop="mica"] body,
 html[data-t3p-backdrop="mica"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop="mica"] [data-chat-column],
 html[data-t3p-backdrop="mica"] .messages-timeline-scroll {
   background-color: #ecf1f7 !important;
   background-image:
@@ -4318,7 +4353,9 @@ html[data-t3p-backdrop="mica"] .messages-timeline-scroll {
 html.dark[data-t3p-backdrop="mica"] body,
 html[data-theme="dark"][data-t3p-backdrop="mica"] body,
 html.dark[data-t3p-backdrop="mica"] [data-workspace-area="conversation"],
+html.dark[data-t3p-backdrop="mica"] [data-chat-column],
 html[data-theme="dark"][data-t3p-backdrop="mica"] [data-workspace-area="conversation"],
+html[data-theme="dark"][data-t3p-backdrop="mica"] [data-chat-column],
 html.dark[data-t3p-backdrop="mica"] .messages-timeline-scroll,
 html[data-theme="dark"][data-t3p-backdrop="mica"] .messages-timeline-scroll {
   background-color: #0c1018 !important;
@@ -4366,20 +4403,23 @@ html[data-theme="dark"][data-t3p-backdrop="mica"] .messages-timeline-scroll {
 /* 4-cover intensity tiers (soft / vivid) */
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="porcelain"] body,
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="porcelain"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="porcelain"] [data-chat-column],
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="porcelain"] .messages-timeline-scroll {
   background-image:
-    radial-gradient(42% 30% at 86% 6%, rgba(251, 146, 60, 0.06), transparent 72%),
-    radial-gradient(46% 32% at 14% 18%, rgba(125, 211, 252, 0.10), transparent 72%);
+    radial-gradient(44% 32% at 86% 6%, rgba(59, 130, 246, 0.07), transparent 72%),
+    radial-gradient(48% 34% at 14% 18%, rgba(125, 211, 252, 0.11), transparent 72%);
 }
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="porcelain"] body,
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="porcelain"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="porcelain"] [data-chat-column],
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="porcelain"] .messages-timeline-scroll {
   background-image:
-    radial-gradient(46% 34% at 86% 6%, rgba(251, 146, 60, 0.22), transparent 72%),
-    radial-gradient(50% 36% at 14% 18%, rgba(56, 189, 248, 0.28), transparent 72%);
+    radial-gradient(48% 34% at 86% 6%, rgba(59, 130, 246, 0.24), transparent 72%),
+    radial-gradient(52% 36% at 14% 18%, rgba(56, 189, 248, 0.28), transparent 72%);
 }
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="ceramic"] body,
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="ceramic"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="ceramic"] [data-chat-column],
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="ceramic"] .messages-timeline-scroll {
   background-image:
     radial-gradient(46% 34% at 88% 10%, rgba(251, 146, 60, 0.08), transparent 72%),
@@ -4387,6 +4427,7 @@ html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="ceramic"] .messages-
 }
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="ceramic"] body,
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="ceramic"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="ceramic"] [data-chat-column],
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="ceramic"] .messages-timeline-scroll {
   background-image:
     radial-gradient(48% 36% at 88% 10%, rgba(251, 146, 60, 0.26), transparent 72%),
@@ -4394,6 +4435,7 @@ html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="ceramic"] .messages
 }
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="obsidian"] body,
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="obsidian"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="obsidian"] [data-chat-column],
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="obsidian"] .messages-timeline-scroll {
   background-image:
     radial-gradient(48% 32% at 84% 10%, rgba(99, 102, 241, 0.08), transparent 72%),
@@ -4401,6 +4443,7 @@ html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="obsidian"] .messages
 }
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="obsidian"] body,
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="obsidian"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="obsidian"] [data-chat-column],
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="obsidian"] .messages-timeline-scroll {
   background-image:
     radial-gradient(50% 36% at 84% 10%, rgba(139, 92, 246, 0.28), transparent 72%),
@@ -4408,6 +4451,7 @@ html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="obsidian"] .message
 }
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="mica"] body,
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="mica"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="mica"] [data-chat-column],
 html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="mica"] .messages-timeline-scroll {
   background-image:
     radial-gradient(42% 30% at 24% 24%, rgba(147, 197, 253, 0.18), transparent 72%),
@@ -4416,6 +4460,7 @@ html[data-t3p-backdrop-intensity="soft"][data-t3p-backdrop="mica"] .messages-tim
 }
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="mica"] body,
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="mica"] [data-workspace-area="conversation"],
+html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="mica"] [data-chat-column],
 html[data-t3p-backdrop-intensity="vivid"][data-t3p-backdrop="mica"] .messages-timeline-scroll {
   background-image:
     radial-gradient(46% 34% at 24% 24%, rgba(96, 165, 250, 0.44), transparent 72%),
@@ -4540,6 +4585,8 @@ html[data-theme="dark"][data-t3p-composer-surface="image"] [data-chat-composer-s
 .t3p-plaque-dot { width: 6px; height: 6px; border-radius: 999px; display: block; flex-shrink: 0; }
 
 html[data-t3p-admire="1"] [data-workspace-area="conversation"] > *,
+html[data-t3p-admire="1"] [data-chat-column] [data-chat-workspace-drop-target="true"] > *,
+html[data-t3p-admire="1"] [data-chat-composer-overlay="true"],
 html[data-t3p-admire="1"] .messages-timeline-scroll,
 html[data-t3p-admire="1"] [data-slot="composer-shell"] {
   opacity: 0.06 !important;
@@ -4638,15 +4685,15 @@ html[data-t3p-quiet-diff="1"] :is([data-diff-line="removed"], [data-line-type="c
 
 /* Clean-Room Home Studio Empty-Chat Dashboard (A+B Hybrid + 8 Harmonized Backdrop Themes) */
 .t3p-home-studio {
-  --t3p-hs-accent: #6366f1;
-  --t3p-hs-ink: #3730a3;
+  --t3p-hs-accent: #2563eb;
+  --t3p-hs-ink: #1e40af;
   --t3p-hs-rule: rgba(15, 23, 42, 0.085);
   --t3p-hs-surface: color-mix(in srgb, var(--t3p-card) 92%, transparent);
   --t3p-hs-hm0: rgba(15, 23, 42, 0.06);
   --t3p-hs-hm1: #dbeafe;
   --t3p-hs-hm2: #93c5fd;
-  --t3p-hs-hm3: #6366f1;
-  --t3p-hs-hm4: #3730a3;
+  --t3p-hs-hm3: #3b82f6;
+  --t3p-hs-hm4: #1d4ed8;
   position: fixed;
   z-index: 21;
   transform: translateX(-50%);
@@ -4689,35 +4736,35 @@ html[data-t3p-home-dock="1"] [data-chat-composer-stack="true"] > .bottom-full > 
   padding-bottom: 8px !important;
 }
 .dark .t3p-home-studio, [data-theme="dark"] .t3p-home-studio {
-  --t3p-hs-accent: #818cf8;
-  --t3p-hs-ink: #a5b4fc;
+  --t3p-hs-accent: #60a5fa;
+  --t3p-hs-ink: #93c5fd;
   --t3p-hs-rule: rgba(255, 255, 255, 0.09);
   --t3p-hs-surface: color-mix(in srgb, var(--t3p-card) 88%, transparent);
   --t3p-hs-hm0: rgba(255, 255, 255, 0.07);
-  --t3p-hs-hm1: rgba(59, 130, 246, 0.28);
-  --t3p-hs-hm2: rgba(99, 102, 241, 0.54);
-  --t3p-hs-hm3: rgba(129, 140, 248, 0.84);
-  --t3p-hs-hm4: #a5b4fc;
+  --t3p-hs-hm1: rgba(37, 99, 235, 0.28);
+  --t3p-hs-hm2: rgba(59, 130, 246, 0.54);
+  --t3p-hs-hm3: rgba(96, 165, 250, 0.84);
+  --t3p-hs-hm4: #bfdbfe;
 }
 
 /* 2. porcelain (dual-corner ice-sky & apricot refraction) */
 :is(html[data-t3p-backdrop="porcelain"] .t3p-home-studio, .t3p-home-studio[data-t3p-hs-backdrop="porcelain"]) {
-  --t3p-hs-accent: #0284c7;
-  --t3p-hs-ink: #075985;
+  --t3p-hs-accent: #2563eb;
+  --t3p-hs-ink: #1d4ed8;
   --t3p-hs-hm0: rgba(15, 23, 42, 0.055);
-  --t3p-hs-hm1: #e0f2fe;
-  --t3p-hs-hm2: #7dd3fc;
-  --t3p-hs-hm3: #38bdf8;
-  --t3p-hs-hm4: #0369a1;
+  --t3p-hs-hm1: #dbeafe;
+  --t3p-hs-hm2: #93c5fd;
+  --t3p-hs-hm3: #3b82f6;
+  --t3p-hs-hm4: #1d4ed8;
 }
 :is(html.dark[data-t3p-backdrop="porcelain"] .t3p-home-studio, html[data-theme="dark"][data-t3p-backdrop="porcelain"] .t3p-home-studio, .dark .t3p-home-studio[data-t3p-hs-backdrop="porcelain"], [data-theme="dark"] .t3p-home-studio[data-t3p-hs-backdrop="porcelain"]) {
-  --t3p-hs-accent: #38bdf8;
-  --t3p-hs-ink: #7dd3fc;
+  --t3p-hs-accent: #60a5fa;
+  --t3p-hs-ink: #93c5fd;
   --t3p-hs-hm0: rgba(255, 255, 255, 0.065);
-  --t3p-hs-hm1: rgba(14, 165, 233, 0.26);
-  --t3p-hs-hm2: rgba(56, 189, 248, 0.52);
-  --t3p-hs-hm3: rgba(125, 211, 252, 0.82);
-  --t3p-hs-hm4: #bae6fd;
+  --t3p-hs-hm1: rgba(37, 99, 235, 0.28);
+  --t3p-hs-hm2: rgba(59, 130, 246, 0.54);
+  --t3p-hs-hm3: rgba(96, 165, 250, 0.84);
+  --t3p-hs-hm4: #bfdbfe;
 }
 :is(html[data-t3p-backdrop="porcelain"] .t3p-home-studio, .t3p-home-studio[data-t3p-hs-backdrop="porcelain"]) .t3p-hs-card::before {
   inset: 0;
@@ -4890,8 +4937,8 @@ html[data-t3p-home-dock="1"] [data-chat-composer-stack="true"] > .bottom-full > 
   --t3p-hs-hm0: rgba(255, 255, 255, 0.065);
   --t3p-hs-hm1: rgba(6, 182, 212, 0.26);
   --t3p-hs-hm2: rgba(34, 211, 238, 0.50);
-  --t3p-hs-hm3: rgba(52, 211, 153, 0.80);
-  --t3p-hs-hm4: #a7f3d0;
+  --t3p-hs-hm3: rgba(56, 189, 248, 0.82);
+  --t3p-hs-hm4: #bae6fd;
 }
 :is(html[data-t3p-backdrop="grid"] .t3p-home-studio, .t3p-home-studio[data-t3p-hs-backdrop="grid"]) .t3p-hs-card {
   border-radius: 10px;
@@ -4971,7 +5018,7 @@ html[data-t3p-home-dock="1"] [data-chat-composer-stack="true"] > .bottom-full > 
   padding: 8px 12px;
   border-radius: 12px;
   border: 1px solid var(--t3p-border);
-  border-left: 3px solid var(--t3p-hs-accent, #6366f1);
+  border-left: 3px solid var(--t3p-hs-accent, #2563eb);
   background: var(--t3p-hs-surface, color-mix(in srgb, var(--t3p-card) 88%, transparent));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -4983,8 +5030,8 @@ html[data-t3p-backdrop-intensity="soft"] .t3p-home-studio .t3p-hs-card::after { 
 html[data-t3p-backdrop-intensity="vivid"] .t3p-home-studio .t3p-hs-card::before { opacity: 1; }
 html[data-t3p-backdrop-intensity="vivid"] .t3p-home-studio .t3p-hs-card::after { opacity: 1; }
 /* Companion Prism panel linkage (strictly yields to explicit custom accent) */
-html[data-t3p-backdrop="porcelain"] { --t3p-backdrop-accent: #0284c7; }
-html.dark[data-t3p-backdrop="porcelain"], html[data-theme="dark"][data-t3p-backdrop="porcelain"] { --t3p-backdrop-accent: #38bdf8; }
+html[data-t3p-backdrop="porcelain"] { --t3p-backdrop-accent: #2563eb; }
+html.dark[data-t3p-backdrop="porcelain"], html[data-theme="dark"][data-t3p-backdrop="porcelain"] { --t3p-backdrop-accent: #60a5fa; }
 html[data-t3p-backdrop="ceramic"] { --t3p-backdrop-accent: #cc785c; --t3p-backdrop-border: #e6dfd8; }
 html.dark[data-t3p-backdrop="ceramic"], html[data-theme="dark"][data-t3p-backdrop="ceramic"] { --t3p-backdrop-accent: #e8a586; --t3p-backdrop-border: #34312c; }
 html[data-t3p-backdrop="obsidian"] { --t3p-backdrop-accent: #8b5cf6; }
@@ -5030,7 +5077,7 @@ html[data-t3p-backdrop="grid"]:not([data-t3p-custom-accent="1"]) :is(.t3p-popove
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--t3p-hs-accent, #6366f1);
+  color: var(--t3p-hs-accent, #2563eb);
   flex-shrink: 0;
 }
 .t3p-hs-proj-pill {
@@ -5043,9 +5090,9 @@ html[data-t3p-backdrop="grid"]:not([data-t3p-custom-accent="1"]) :is(.t3p-popove
   text-overflow: ellipsis;
   white-space: nowrap;
   flex-shrink: 0;
-  color: var(--t3p-hs-ink, var(--t3p-hs-accent, #3730a3));
-  background: color-mix(in srgb, var(--t3p-hs-accent, #6366f1) 9%, transparent);
-  border: 1px solid color-mix(in srgb, var(--t3p-hs-accent, #6366f1) 24%, transparent);
+  color: var(--t3p-hs-ink, var(--t3p-hs-accent, #1e40af));
+  background: color-mix(in srgb, var(--t3p-hs-accent, #2563eb) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--t3p-hs-accent, #2563eb) 24%, transparent);
 }
 .t3p-hs-greet { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t3p-hs-card {
@@ -5075,7 +5122,7 @@ html[data-t3p-backdrop="grid"]:not([data-t3p-custom-accent="1"]) :is(.t3p-popove
   right: 16%;
   height: 1.5px;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent 0%, #60a5fa 26%, #6366f1 50%, #a78bfa 74%, transparent 100%);
+  background: linear-gradient(90deg, transparent 0%, #93c5fd 26%, #2563eb 50%, #60a5fa 74%, transparent 100%);
   opacity: 0.92;
 }
 .t3p-hs-card::after {
@@ -5086,7 +5133,7 @@ html[data-t3p-backdrop="grid"]:not([data-t3p-custom-accent="1"]) :is(.t3p-popove
   right: 24%;
   height: 34px;
   pointer-events: none;
-  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--t3p-hs-accent, #6366f1) 18%, transparent) 0%, transparent 72%);
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--t3p-hs-accent, #2563eb) 18%, transparent) 0%, transparent 72%);
 }
 .t3p-hs-topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .t3p-hs-topbar-r { display: inline-flex; align-items: center; gap: 6px; }
@@ -5220,8 +5267,8 @@ html[data-t3p-backdrop="grid"]:not([data-t3p-custom-accent="1"]) :is(.t3p-popove
 .t3p-hs-swatch[data-lv="4"] { background: var(--t3p-hs-hm4); }
 .t3p-hs-metaphor { border: 0; background: transparent; padding: 2px 0 0; font-size: 12px; font-weight: 500; color: var(--t3p-fg-sub); cursor: pointer; text-align: left; }
 .t3p-hs-metaphor:hover { color: var(--t3p-accent); }
-.t3p-hs-live { font-size: 10px; color: #065f46; white-space: nowrap; }
-.dark .t3p-hs-live, [data-theme="dark"] .t3p-hs-live { color: #34d399; }
+.t3p-hs-live { font-size: 10px; color: var(--t3p-hs-ink, #1d4ed8); white-space: nowrap; }
+.dark .t3p-hs-live, [data-theme="dark"] .t3p-hs-live { color: var(--t3p-hs-ink, #93c5fd); }
 .t3p-hs-hub { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 2px; }
 .t3p-hs-bars { display: flex; flex-direction: column; gap: 10px; }
 .t3p-hs-bar-item { display: flex; flex-direction: column; gap: 4px; }
@@ -5229,7 +5276,7 @@ html[data-t3p-backdrop="grid"]:not([data-t3p-custom-accent="1"]) :is(.t3p-popove
 .t3p-hs-bar-top i { font-style: normal; color: var(--t3p-muted); font-size: 9.5px; }
 .t3p-hs-track { height: 5px; border-radius: 999px; background: var(--t3p-well); overflow: hidden; }
 .t3p-hs-fill { height: 100%; border-radius: inherit; transition: width 240ms ease; }
-.t3p-hs-fill.is-1 { background: var(--t3p-hs-accent, #6366f1); }
+.t3p-hs-fill.is-1 { background: var(--t3p-hs-accent, #2563eb); }
 .t3p-hs-fill.is-2 { background: #0ea5e9; }
 .t3p-hs-fill.is-3 { background: #8b5cf6; }
 .t3p-hs-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--t3p-border); font-size: 10.5px; color: var(--t3p-muted); }

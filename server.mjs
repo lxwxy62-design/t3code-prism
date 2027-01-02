@@ -1,4 +1,4 @@
-// Read-only background system radar, thread telemetry, Home Studio stats & Prism Context Engine for T3 Prism v0.22.2 (apiVersion 11, entries.server).
+// Read-only background system radar, thread telemetry, Home Studio stats & Prism Context Engine for T3 Prism v0.22.3 (apiVersion 11, entries.server).
 // On-demand ONLY: zero background timers, zero mutations to T3 DB or user repos, zero secret/env/header leaks.
 // Sandboxed checkpoints live solely inside t3x.dataDir/checkpoints (max 5 per thread, secret-redacted).
 import { execFile } from "node:child_process";
@@ -157,7 +157,7 @@ export const CONTEXT_QUERIES = {
 };
 
 // >>> CONTEXT_ENGINE_BEGIN (auto-synced from context-engine.mjs — do not edit directly)
-// MIT License — Prism Context Engine v0.22.2
+// MIT License — Prism Context Engine v0.22.3
 // Pure ESM, zero Node/DOM/UI dependencies. Drop-in portable context X-Ray,
 // deterministic 0-token pruning, 6-section structured Memory Capsule builder,
 // secret redaction, and 3-track per-engine compaction router.
@@ -173,7 +173,7 @@ export const CONTEXT_QUERIES = {
 //     redactSecrets,
 //   } from "./context-engine.mjs";
 
-const CONTEXT_ENGINE_VERSION = "0.22.2";
+const CONTEXT_ENGINE_VERSION = "0.22.3";
 
 // >>> PRISM_REDACT_EXPORT_BEGIN (single source synced into physics.js)
 const _CRED_KEY_STEM = "(?:[A-Za-z][A-Za-z0-9_-]{0,32}[_-])?(?:secret[_-]?access[_-]?key|access[_-]?key(?:[_-]?id)?|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|pwd|token|secret)";
@@ -4901,9 +4901,9 @@ const PLUGIN_VERSION = (() => {
   try {
     const manifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "plugin.json");
     const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8").replace(/^\uFEFF/, ""));
-    return typeof parsed?.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.22.2";
+    return typeof parsed?.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.22.3";
   } catch {
-    return "0.22.2";
+    return "0.22.3";
   }
 })();
 

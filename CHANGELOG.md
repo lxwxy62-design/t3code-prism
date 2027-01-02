@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.22.3 (2027-01-02)
+
+- **Scheme-A Default Porcelain Blue & Zero-Green Defaults (`web.js`, `settings.js`, `enhance.js`, `prism.css`)**:
+  - Updated `DEFAULT_CFG`, normalizer fallbacks, hydration defaults, `settings.js` reset handlers, and `resetAppearanceConfig` / `resetAllConfig` to default to **`canvasBackdrop: "porcelain"`**, **`accentTone: "cobalt"`**, and **`eyeCareTint: "mist"`** (keeping `"auto"` and `"native"` fully selectable while upgrading legacy `"paper"` to `"porcelain"`).
+  - Refined `porcelain` canvas (`#f3f7fc` / `#0f131c` light sky & optical blue gradients), base/porcelain Home Studio heatmaps (`#2563eb` / `#3b82f6` / `#60a5fa`), top optical ridge, `grid` dark high-level tiles (sky/ice blue instead of green), and `.t3p-hs-live` (`var(--t3p-hs-ink)` instead of hardcoded green).
+  - Reordered Settings options so blue presets lead (`mist` first in eye-care tints, `grid` before `aurora` in atmospheric backdrops, `porcelain` first in cover gallery) and updated `homeStudio` description to `"26 周 / 90 天热力图"` / `"26w / 90d heatmap"`.
+- **Real-Host `[data-chat-column]` Backdrops, Hold-to-Admire & Overlay Bounds (`prism.css`, `enhance.js`)**:
+  - Added `[data-chat-column]` to all 6 painted canvas backdrops (`porcelain`, `ceramic`, `obsidian`, `mica`, `aurora`, `grid`) across base, `soft`, `vivid`, and `dark`, plus `wallpaper` transparent pass-through, `eyeCare` background, and seamless inner `[data-chat-header]` / `[data-chat-workspace-drop-target="true"]` / `.messages-timeline-scroll` transparency.
+  - Added `[data-chat-column] [data-chat-workspace-drop-target="true"] > *` and `[data-chat-composer-overlay="true"]` to Hold-to-Admire (`data-t3p-admire="1"`).
+  - Updated `T3P_CONV_SEL` and `t3pGetConversationBounds()` to recognize `[data-chat-column]:not([data-chat-column-maximized-away="true"])`, `[data-chat-header]`, and clamp `effRight` cleanly against floating right-hand Details/Quota cards.
+- **3-Second Install Documentation & Continuity (`README.md`, `README.en.md`, `scripts/safe_install.py`)**:
+  - Led both READMEs with 3-second in-app Marketplace/GitHub hot-install + 1-click check-for-updates and offline ZIP import; clarified that `safe_install.py` is optional maintainer-only.
+  - Added `"0.22.2"` to `KNOWN_PRIOR_PRISM_VERSIONS`.
+
 ## v0.22.2 (2027-01-02)
 
 - **Real-Host Shortcut & Activation Fix (`web.js`, `settings.js`, `tests/test_prism_core.mjs`)**:

@@ -1,4 +1,4 @@
-// T3 Prism v0.22.2 — Scheme-A flat-bottom crystal cup, atmospheric canvas backdrops, top-pill dock,
+// T3 Prism v0.22.3 — Scheme-A flat-bottom crystal cup, default Porcelain Blue backdrop, top-pill dock,
 // global Hit Rate terminology, refactored 4-group Settings, English Starlight Effort Slider & 5-thread Vault (MIT).
 // 100% independent from quota panels: separate ID, storage, styles, and zero quota/billing code.
 
@@ -33,7 +33,7 @@
     eco: { rimIntensity: "soft", rimMode: "off", vialSensitivity: "static", prismBorders: false, toolbarTelemetry: true, backdropIntensity: "soft" },
   };
   const DEFAULT_CFG = {
-    canvasBackdrop: "native",
+    canvasBackdrop: "porcelain",
     backdropIntensity: "standard",
     wallpaperScrim: 80,
     wallpaperData: "",
@@ -43,7 +43,7 @@
     homeGreetingName: "",
     homeHeatmapSpan: "182",
     eyeCare: false,
-    eyeCareTint: "sage",
+    eyeCareTint: "mist",
     eyeCareSoftInk: true,
     eyeCareNight: false,
     readingPolish: true,
@@ -66,7 +66,7 @@
     homeStudioMode: "auto",
     effortStyle: "starlight",
     vialStyle: "tube",
-    accentTone: "auto",
+    accentTone: "cobalt",
     rimMode: "ridge",
     rimIntensity: "standard",
     prismBorders: true,
@@ -176,7 +176,7 @@
 
   const normStyle = (v) => (v === "capsule" ? "capsule" : v === "ring" ? "ring" : "tube");
   const normBackdrop = (v) =>
-    ["native", "aurora", "grid", "wallpaper", "porcelain", "ceramic", "obsidian", "mica"].includes(v) ? v : "native";
+    ["native", "aurora", "grid", "wallpaper", "porcelain", "ceramic", "obsidian", "mica"].includes(v) ? v : "porcelain";
   const normEffortStyle = (v) =>
     ["starlight", "crystal", "auto"].includes(v) ? v : "starlight";
   const normReadingScale = (v) => (["standard", "comfort", "large"].includes(v) ? v : "standard");
@@ -204,7 +204,7 @@
   };
   const normHomeStudioMode = (v) =>
     ["auto", "full", "compact", "off"].includes(v) ? v : "auto";
-  const normEyeTint = (v) => (["sage", "mist", "ivory"].includes(v) ? v : "sage");
+  const normEyeTint = (v) => (["sage", "mist", "ivory"].includes(v) ? v : "mist");
   const normQuotaScope = (v) => (["current", "all", "hide"].includes(v) ? v : "current");
   const isNightEyeHour = () => {
     const h = new Date().getHours();
@@ -262,7 +262,7 @@
   };
   const normHeatmapSpan = (v) => (String(v) === "90" ? "90" : "182");
   const normTone = (v) =>
-    ["auto", "cobalt", "platinum", "amber", "indigo", "iris", "mono"].includes(v) ? v : "auto";
+    ["auto", "cobalt", "platinum", "amber", "indigo", "iris", "mono"].includes(v) ? v : "cobalt";
   const normRimMode = (v) =>
     ["silver", "warm-corner", "prism-corner", "horizon-aura", "prism-aura", "off"].includes(v) ? v : "ridge";
   const normRim = (v) => (["soft", "standard", "vivid"].includes(v) ? v : "standard");
@@ -694,11 +694,11 @@
     toolbarMetrics: normMetrics(safeGet(STORAGE_KEYS.toolbarMetrics, DEFAULT_METRICS)),
     telemetryMode: normTelemetryMode(safeGet(STORAGE_KEYS.telemetryMode, "avg")),
     speedCardEnabled: safeGet(STORAGE_KEYS.speedCardEnabled, false) === true,
-    canvasBackdrop: normBackdrop(safeGet(STORAGE_KEYS.canvasBackdrop, "native")),
+    canvasBackdrop: normBackdrop(safeGet(STORAGE_KEYS.canvasBackdrop, "porcelain")),
     backdropIntensity: normBgIntensity(safeGet(STORAGE_KEYS.backdropIntensity, "standard")),
     wallpaperScrim: normScrim(safeGet(STORAGE_KEYS.wallpaperScrim, 80)),
     eyeCare: safeGet(STORAGE_KEYS.eyeCare, false) === true,
-    eyeCareTint: normEyeTint(safeGet(STORAGE_KEYS.eyeCareTint, "sage")),
+    eyeCareTint: normEyeTint(safeGet(STORAGE_KEYS.eyeCareTint, "mist")),
     eyeCareSoftInk: safeGet(STORAGE_KEYS.eyeCareSoftInk, true) !== false,
     eyeCareNight: safeGet(STORAGE_KEYS.eyeCareNight, false) === true,
     readingPolish: safeGet(STORAGE_KEYS.readingPolish, true) !== false,
@@ -770,7 +770,7 @@
           })()
       );
     })(),
-    accentTone: normTone(safeGet(STORAGE_KEYS.accentTone, "auto")),
+    accentTone: normTone(safeGet(STORAGE_KEYS.accentTone, "cobalt")),
     rimMode: normRimMode(safeGet(STORAGE_KEYS.rimMode, "ridge")),
     rimIntensity: normRim(safeGet(STORAGE_KEYS.rimIntensity, "standard")),
     guardThreshold: normGuardThreshold(safeGet(STORAGE_KEYS.guardThreshold, "85")),
@@ -5422,13 +5422,13 @@
   };
 
   const resetAppearanceConfig = () => {
-    state.canvasBackdrop = "native";
+    state.canvasBackdrop = "porcelain";
     state.backdropIntensity = "standard";
     state.wallpaperScrim = 80;
     state.composerSurface = "solid";
     state.composerBgScrim = 78;
     state.eyeCare = false;
-    state.eyeCareTint = "sage";
+    state.eyeCareTint = "mist";
     state.eyeCareSoftInk = true;
     state.eyeCareNight = false;
     state.nightActive = false;
@@ -5445,7 +5445,7 @@
     state.userBubbleStyle = "native";
     state.effortStyle = "starlight";
     state.focusMode = false;
-    state.accentTone = "auto";
+    state.accentTone = "cobalt";
     state.rimMode = "ridge";
     state.rimIntensity = "standard";
     state.lowQuotaRimBreath = false;
@@ -5488,13 +5488,13 @@
   const resetAllConfig = () => {
     const targetMods = { ...DEFAULT_MODULES };
     state.modules = { ...targetMods, thoughtTranslate: state.modules.thoughtTranslate };
-    state.canvasBackdrop = "native";
+    state.canvasBackdrop = "porcelain";
     state.backdropIntensity = "standard";
     state.wallpaperScrim = 80;
     state.composerSurface = "solid";
     state.composerBgScrim = 78;
     state.eyeCare = false;
-    state.eyeCareTint = "sage";
+    state.eyeCareTint = "mist";
     state.eyeCareSoftInk = true;
     state.eyeCareNight = false;
     state.nightActive = false;
@@ -5526,7 +5526,7 @@
     state.telemetryMode = "avg";
     state.speedCardEnabled = false;
     state.vialSensitivity = "normal";
-    state.accentTone = "auto";
+    state.accentTone = "cobalt";
     state.rimMode = "ridge";
     state.rimIntensity = "standard";
     state.guardThreshold = "85";

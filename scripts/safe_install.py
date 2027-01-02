@@ -132,7 +132,7 @@ DEFAULT_BACKUP_DIR = DEFAULT_USERDATA / "t3-prism-backups"
 DEFAULT_LOG_PATH = Path(tempfile.gettempdir()) / "t3code-prism-install.log"
 DEFAULT_LOCK_PATH = Path(tempfile.gettempdir()) / "t3code-prism-install.lock"
 T3_PROCESS_NAME = "T3 Code Extensions"
-KNOWN_PRIOR_PRISM_VERSIONS = ("0.13.0", "0.13.1", "0.14.0", "0.15.0", "0.15.1", "0.16.0", "0.17.0", "0.18.0", "0.18.1", "0.19.0", "0.20.0", "0.21.0", "0.21.1", "0.22.0", "0.22.1")
+KNOWN_PRIOR_PRISM_VERSIONS = ("0.13.0", "0.13.1", "0.14.0", "0.15.0", "0.15.1", "0.16.0", "0.17.0", "0.18.0", "0.18.1", "0.19.0", "0.20.0", "0.21.0", "0.21.1", "0.22.0", "0.22.1", "0.22.2")
 BASELINE_BACKUP_NAME = "server-baseline-original.asar.bak"
 BACKUP_MANIFEST_NAME = "manifest.json"
 

@@ -1,4 +1,4 @@
-// T3 Prism v0.22.2 — Refactored 4-Group Scheme-A Settings View (Canvas Backdrops, Wallpaper Scrim, Global Hit Rate).
+// T3 Prism v0.22.3 — Refactored 4-Group Scheme-A Settings View (Porcelain Blue Default, Wallpaper Scrim, Global Hit Rate).
 // Loaded in strict mode after effort.js and before web.js. Zero external dependencies.
 
 const T3P_WALLPAPER_MIME_RE = /^image\/(png|jpeg|jpg|webp|gif|avif)$/i;
@@ -353,14 +353,14 @@ function T3PSettingsView(ctx) {
   const isDark = t3pUseDarkMode(React);
   const resolvedTone = t3pResolveCarrierTone(snap.accentTone, snap.active?.driver, snap.active?.model);
   const effRimMode = snap.rimMode === "prism" ? "ridge" : snap.rimMode;
-  const effBackdrop = ["native", "aurora", "grid", "wallpaper", "porcelain", "ceramic", "obsidian", "mica"].includes(snap.canvasBackdrop) ? snap.canvasBackdrop : "native";
+  const effBackdrop = ["native", "aurora", "grid", "wallpaper", "porcelain", "ceramic", "obsidian", "mica"].includes(snap.canvasBackdrop) ? snap.canvasBackdrop : "porcelain";
   const effEffortStyle = ["starlight", "crystal", "auto"].includes(snap.effortStyle) ? snap.effortStyle : "starlight";
   const effHomeMode = ["auto", "full", "compact", "off"].includes(snap.homeStudioMode) ? snap.homeStudioMode : "auto";
   const effCompSurface = ["solid", "corner-tint", "frosted", "image"].includes(snap.composerSurface) ? snap.composerSurface : "solid";
   const effCompScrim = Number.isFinite(Number(snap.composerBgScrim)) ? Math.round(t3pClamp(Number(snap.composerBgScrim), 55, 92)) : 78;
   const hasCompBg = Boolean(snap.composerBgData && T3P_WALLPAPER_DATA_RE.test(snap.composerBgData));
   const effHeatmapSpan = String(snap.homeHeatmapSpan || "182") === "90" ? "90" : "182";
-  const effEyeTint = ["sage", "mist", "ivory"].includes(snap.eyeCareTint) ? snap.eyeCareTint : "sage";
+  const effEyeTint = ["sage", "mist", "ivory"].includes(snap.eyeCareTint) ? snap.eyeCareTint : "mist";
   const effQuotaScope = ["current", "all", "hide"].includes(snap.quotaScope) ? snap.quotaScope : "current";
   const effBgInt = snap.backdropIntensity || "standard";
   const effScrim = Number.isFinite(Number(snap.wallpaperScrim)) ? Math.round(t3pClamp(Number(snap.wallpaperScrim), 40, 95)) : 80;
@@ -379,7 +379,7 @@ function T3PSettingsView(ctx) {
   // Deduplicated 13 independent module switches (vial/rim/guard live directly inside Groups 1-3).
   const standaloneMods = [
     ["effortSlider", tr("星光推理滑块", "Starlight Effort Slider"), tr("按模型原色联动的纯英文能量滑轨，关闭恢复原控件", "Carrier-matched English energy rail; off restores native control")],
-    ["homeStudio", tr("空会话首页概览", "Home Studio"), tr("黄金居中 6 宫格、90 天热力图与压缩中枢（零耦合额度面板）", "Centered 6-KPI card, 90d heatmap & compression hub (zero quota coupling)")],
+    ["homeStudio", tr("空会话首页概览", "Home Studio"), tr("黄金居中 6 宫格、26 周 / 90 天热力图与压缩中枢（零耦合额度面板）", "Centered 6-KPI card, 26w / 90d heatmap & compression hub (zero quota coupling)")],
     ["caret", tr("丝滑惯性光标", "Smooth Caret"), tr("输入区阻尼平滑光学光标，静止自动隐身", "Spring-damped optical caret; hides when idle")],
     ["feather", tr("墨水渐显吐字", "Ink Stream Feather"), tr("基于原生 CSS.highlights 零节点 5 阶柔和浮现", "Zero-node 5-step CSS.highlights fade while streaming")],
     ["focusGuard", tr("流式防抢焦点", "Focus Guard"), tr("流式输出期间不夺光标，切会话自动备份草稿", "Prevents focus drop while streaming and protects drafts")],
@@ -497,12 +497,12 @@ function T3PSettingsView(ctx) {
   }) || "";
 
   const resetFns = {
-    canvasBackdrop: () => { cancelWallpaperTask(); setCanvasBackdrop?.("native"); },
+    canvasBackdrop: () => { cancelWallpaperTask(); setCanvasBackdrop?.("porcelain"); },
     backdropIntensity: () => setBackdropIntensity?.("standard"),
     wallpaperScrim: () => setWallpaperScrim?.(80),
     wallpaperData: () => { cancelWallpaperTask(); setWallpaperData?.(""); },
     eyeCare: () => setEyeCare?.(false),
-    eyeCareTint: () => setEyeCareTint?.("sage"),
+    eyeCareTint: () => setEyeCareTint?.("mist"),
     eyeCareSoftInk: () => setEyeCareSoftInk?.(true),
     eyeCareNight: () => setEyeCareNight?.(false),
     readingPolish: () => setReadingPolish?.(true),
@@ -523,7 +523,7 @@ function T3PSettingsView(ctx) {
     composerBgData: () => { cancelCompImgTask(); setComposerBgData?.(""); },
     effortStyle: () => setEffortStyle?.("starlight"),
     vialStyle: () => setVialStyle("tube"),
-    accentTone: () => setAccentTone("auto"),
+    accentTone: () => setAccentTone("cobalt"),
     rimMode: () => setRimMode("ridge"),
     rimIntensity: () => setRimIntensity("standard"),
     prismBorders: () => setPrismBorders(true),
@@ -589,8 +589,8 @@ function T3PSettingsView(ctx) {
 
   const backdropDefs = [
     ["native", isDark ? tr("原生默认", "Default") : tr("原生纯白", "Default")],
-    ["aurora", tr("冷极光", "Aurora Mist")],
     ["grid", tr("精密晶格", "Optic Grid")],
+    ["aurora", tr("冷极光", "Aurora Mist")],
     ["wallpaper", tr("壁纸+遮罩", "Wallpaper")],
   ];
   const coverDefs = [
@@ -599,11 +599,11 @@ function T3PSettingsView(ctx) {
     ["obsidian", tr("曜石", "Obsidian")],
     ["mica", tr("云母", "Mica")],
   ];
-  const activeBackdropLabel = ([...backdropDefs, ...coverDefs].find(([id]) => id === effBackdrop) || backdropDefs[0])[1];
+  const activeBackdropLabel = ([...backdropDefs, ...coverDefs].find(([id]) => id === effBackdrop) || coverDefs[0])[1];
   const eyeTintDefs = [
-    ["sage", tr("青雾", "Sage")],
-    ["mist", tr("柔灰", "Mist")],
+    ["mist", tr("柔灰蓝", "Cool Mist")],
     ["ivory", tr("轻象牙", "Ivory")],
+    ["sage", tr("青雾", "Sage")],
   ];
 
   const toneLabels = {
@@ -778,7 +778,7 @@ function T3PSettingsView(ctx) {
   const advExpanded = advOpen || modOnly || Boolean(q);
 
   const g1Rows = [
-    rowMatch(["canvasBackdrop", "backdropIntensity", "wallpaperData", "wallpaperScrim"], tr("画布背景", "Canvas backdrop"), tr("默认纯净中性底（零偏黄），输入区材质独立可调", "Pure neutral default (zero yellow); composer finish is separate"), "backdrop aurora grid native wallpaper intensity soft vivid 背景 纯白 极光 晶格 壁纸 遮罩 氛围 浓度")
+    rowMatch(["canvasBackdrop", "backdropIntensity", "wallpaperData", "wallpaperScrim"], tr("画布背景", "Canvas backdrop"), tr("默认清瓷蓝（零偏黄），可切原生纯白、氛围底或本地壁纸", "Default Porcelain Blue (zero yellow); switch to plain white, moods, or local wallpaper"), "backdrop porcelain aurora grid native wallpaper intensity soft vivid 背景 清瓷 蓝 纯白 极光 晶格 壁纸 遮罩 氛围 浓度")
       ? h(
           "div",
           { key: "canvasBackdrop", className: "t3p-set-row is-stacked", "data-t3p-set-row": "canvasBackdrop" },

@@ -972,7 +972,7 @@ HARNESS_HTML = r"""<!doctype html>
         },
         server: {
           call: async (name, params) => {
-            if (name === "ping") return { ok: true, version: "0.22.2", platform: "win32" };
+            if (name === "ping") return { ok: true, version: "0.22.3", platform: "win32" };
             if (name === "translate-thought" || name === "translate-thought-test") {
               return { ok: true, text: "正在核对布局并验证无回归。", cached: false, provider: params?.provider || "free" };
             }
@@ -1424,7 +1424,9 @@ def check_effort_panel(page, do_shots: bool) -> None:
                     theme = "dark" if dark else "light"
                     panel.screenshot(path=str(SHOT_DIR / f"effort-{geo['count']}-{theme}.png"))
 
-    # Verify live Model Picker carrier color switching + 3-tier starlight states
+    # Verify live Model Picker carrier color switching + 3-tier starlight states (explicitly in accentTone="auto")
+    page.evaluate("() => { window.__t3pTest.host.storage.set('accentTone', 'auto'); window.__t3pTest.flush(); }")
+    page.wait_for_timeout(80)
     page.set_viewport_size({"width": 1440, "height": 820})
     for mdl, expected_tone in (
         ("DeepSeek V4.1 Flash (OpenCode Go)", "cobalt"),
@@ -1462,6 +1464,8 @@ def check_effort_panel(page, do_shots: bool) -> None:
     if _save_shot("effort-low-dark.png", do_shots):
         panel.screenshot(path=str(SHOT_DIR / "effort-low-dark.png"))
 
+    page.evaluate("() => { window.__t3pTest.host.storage.set('accentTone', 'cobalt'); window.__t3pTest.flush(); }")
+    page.wait_for_timeout(60)
     page.set_viewport_size({"width": 1440, "height": 820})
     render(seven, lang="en")
     assert page.locator(".mock-effort-hd span[dir]").is_visible()
@@ -2580,7 +2584,7 @@ def main() -> int:
             page.mouse.move(0, 0)
             page.wait_for_timeout(80)
             assert page.locator('[data-chat-composer-main-surface="true"]').get_attribute("data-t3p-composer-rim") == "ridge", "Scheme-A 0fps top optical ridge rim must stay active while idle"
-            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "native", "Default canvas backdrop must be native pure white (zero yellow)"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "porcelain", "Default canvas backdrop must be porcelain blue (zero yellow)"
             assert page.locator('[data-t3p-bar="1"]').get_attribute("data-t3p-telem-mode") == "avg"
             spd_bar_txt = page.locator('[data-t3p-bar-speed="1"]').inner_text()
             assert "均速" in spd_bar_txt and "tok/s" in spd_bar_txt, spd_bar_txt
@@ -3220,13 +3224,13 @@ def main() -> int:
             assert "active" in (page.locator('[data-t3p-set-jump="workflow"]').get_attribute("class") or ""), "Clicked jump pill must activate"
             page.click('[data-t3p-set-jump="appearance"]')
             page.wait_for_timeout(40)
-            assert page.locator('[data-t3p-bg-intensity-well="1"]').count() == 0, "native backdrop must hide intensity well"
-            for bg_id in ("aurora", "grid", "native"):
+            assert page.locator('[data-t3p-bg-intensity-well="1"]').is_visible(), "Default porcelain backdrop must show intensity well"
+            for bg_id in ("aurora", "grid", "native", "porcelain"):
                 page.click(f'[data-t3p-set-backdrop="{bg_id}"]')
                 page.wait_for_timeout(60)
                 cur_attr = page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')")
                 assert cur_attr == bg_id, f"Expected backdrop {bg_id}, got {cur_attr}"
-                if bg_id in ("aurora", "grid"):
+                if bg_id in ("aurora", "grid", "porcelain"):
                     assert page.locator('[data-t3p-bg-intensity-well="1"]').is_visible(), f"{bg_id} must show intensity well"
                 else:
                     assert page.locator('[data-t3p-bg-intensity-well="1"]').count() == 0, "native must hide intensity well"
@@ -3236,8 +3240,8 @@ def main() -> int:
             page.click('[data-t3p-set-eyecare="1"]')
             page.wait_for_timeout(50)
             assert page.locator('[data-t3p-eyecare-sub="1"]').is_visible(), "eyeCare on must reveal child sub-well"
-            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-eyecare')") == "sage"
-            for tint_id in ("mist", "ivory", "sage"):
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-eyecare')") == "mist"
+            for tint_id in ("ivory", "sage", "mist"):
                 page.click(f'[data-t3p-set-eye-tint="{tint_id}"]')
                 page.wait_for_timeout(40)
                 assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-eyecare')") == tint_id
@@ -3249,7 +3253,7 @@ def main() -> int:
             page.keyboard.press("Alt+Shift+Z")
             page.wait_for_timeout(50)
             assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-focus')") == "1"
-            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-eyecare')") == "sage"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-eyecare')") == "mist"
             page.keyboard.press("Alt+Shift+Z")
             page.wait_for_timeout(50)
             assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-focus')") is None
@@ -3305,10 +3309,10 @@ def main() -> int:
             assert page.locator('[data-t3p-reset-appearance="1"]').is_visible()
             page.click('[data-t3p-reset-appearance="1"]')
             page.wait_for_timeout(100)
-            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "native", "Reset appearance must restore native pure-white backdrop"
+            assert page.evaluate("() => document.documentElement.getAttribute('data-t3p-backdrop')") == "porcelain", "Reset appearance must restore porcelain blue backdrop"
             assert page.locator('[data-t3p-canvas-bg="1"]').count() == 0, "Reset appearance must clear wallpaper element"
             assert ac_btn.get_attribute("aria-checked") == "false", "Reset appearance must NOT reset autoCompact workflow toggle"
-            assert page.locator('[data-t3p-set-tone="auto"]').get_attribute("aria-pressed") == "true" or "active" in (page.locator('[data-t3p-set-tone="auto"]').get_attribute("class") or "")
+            assert page.locator('[data-t3p-set-tone="cobalt"]').get_attribute("aria-pressed") == "true" or "active" in (page.locator('[data-t3p-set-tone="cobalt"]').get_attribute("class") or "")
             # Restore autoCompact default before subsequent checks
             ac_btn.click()
             page.wait_for_timeout(60)
@@ -3384,7 +3388,7 @@ def main() -> int:
             page.wait_for_timeout(140)
             assert page.locator('[data-t3p-vial-trigger="1"]').get_attribute("data-t3p-tone") == "platinum"
             preview_txt = page.locator('[data-t3p-settings-preview="1"]').inner_text()
-            assert "翡翠" in preview_txt and ("原生默认" in preview_txt or "原生纯白" in preview_txt), preview_txt
+            assert "翡翠" in preview_txt and "清瓷" in preview_txt, preview_txt
             for raw_slug in ("platinum", "capsule", "cobalt", "standard"):
                 assert raw_slug not in preview_txt.lower(), f"Raw slug leaked in ZH Settings preview: {raw_slug}"
             # Toggle inline toolbar telemetry strip off & back on
@@ -4446,6 +4450,20 @@ def main() -> int:
             page.wait_for_timeout(120)
             page.click('[data-t3p-dock-close="1"]')
             page.wait_for_timeout(220)
+            hs_hm4 = page.evaluate("""() => {
+              const hm4 = document.querySelector('.t3p-hs-cell[data-lv="4"]');
+              return hm4 ? getComputedStyle(hm4).backgroundColor : '';
+            }""")
+            assert hs_hm4 == "rgb(29, 78, 216)", f"Porcelain lv4 heatmap tile must be optical blue, got {hs_hm4}"
+            page.locator('[data-t3p-hs-tab="hub"]').click()
+            page.wait_for_timeout(80)
+            hs_live = page.evaluate("""() => {
+              const live = document.querySelector('.t3p-hs-live');
+              return live ? getComputedStyle(live).color : '';
+            }""")
+            assert hs_live == "rgb(29, 78, 216)", f"Porcelain live badge must be optical blue, got {hs_live}"
+            page.locator('[data-t3p-hs-tab="overview"]').click()
+            page.wait_for_timeout(80)
             if do_shots:
                 page.evaluate("() => { const s = document.createElement('style'); s.id = 't3p-shot-hide-toast'; s.textContent = '[data-t3p-toast=\"1\"] { display: none !important; }'; document.head.appendChild(s); }")
                 page.screenshot(path=str(SHOT_DIR / "home-studio-light.png"))

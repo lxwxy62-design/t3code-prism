@@ -1,14 +1,16 @@
 # T3 Prism (`t3code-prism`)
 
-Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.2`**) for **T3 Code Extensions** (`apiVersion 11`).
+Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-source redaction/SmartCrusher context engine, and multi-agent workflow suite (**`v0.22.3`**) for **T3 Code Extensions** (`apiVersion 11`).
 
 > **Strict Independence**: Completely standalone from `t3code-quota-panel` (extension ID `t3-prism`, isolated storage and CSS, zero port/billing/quota backend code). Optional read-only pulse events (`t3x:carrier-pulse`) and a 1-click locate event are supported when both are installed; otherwise T3 Prism runs silently on its own.
 
-## Quick Start (ZIP Install — Recommended)
+## Quick Start (3-Second Hot-Install, Zero Restart)
 
-1. Download **`t3code-prism-v0.22.2.zip`** (~`490 KB`, **~95% slimmer** runtime-only archive) and verify against **`SHA256SUMS.txt`**.
-2. In T3 Code Extensions, open **Settings → Extensions** and install from ZIP.
-3. Press **`Ctrl+Alt+P`** (`⌘⌥P` on macOS) for Prism Dock; **`Alt+Shift+Z`** toggles focus mode; **`Alt+Shift+F`** opens in-page conversation & code find.
+1. **In-app 1-click install (Recommended, zero restart)**: Open T3 Code Extensions → **Settings → Extensions → Extension Marketplace**, search `T3 Prism` (tagged `t3code-extension`), or paste **`https://github.com/lxwxy62-design/t3code-prism`** directly. Live in ~3 seconds; future updates take 1 click via **Check for updates**.
+2. **Offline ZIP import (3 seconds, zero restart)**: Download **`t3code-prism-v0.22.3.zip`** (~`500 KB`, **~95% slimmer** runtime-only archive), verify **`SHA256SUMS.txt`**, and import in **Settings → Extensions**.
+3. **Shortcuts**: **`Ctrl+Alt+P`** (`⌘⌥P` on macOS) opens Prism Dock; **`Alt+Shift+Z`** toggles focus mode; **`Ctrl+Alt+F`** / **`Alt+Shift+F`** (`⌘⌥F` on macOS) opens in-page conversation & code find.
+
+> Regular users never need Python, CLI scripts, or T3 Code restarts. `scripts/safe_install.py` below is an **optional maintainer-only tool** for offline pre-bundled `server.asar` replacement.
 
 ## Compatibility & Privacy
 
@@ -20,6 +22,12 @@ Clean-room **MIT-licensed** optical telemetry, empty-chat Home Studio, single-so
 
 - **100% Local & Redacted**: Telemetry, Draft Vault, CCR/FTS5 store, and cross-agent memory stay strictly on disk and redact secrets (including structured JSON objects and PowerShell `-Token`/`-Password` flags).
 - **Optional MCP Companion**: Requires **Node.js `>= 22.5`** (`node:sqlite`, zero npm dependencies), importing shared `lib/prism-storage.mjs`.
+
+## Highlights (`v0.22.3`)
+
+- **Default Porcelain Blue Theme (`porcelain` + `cobalt` + `mist`)**: First-open defaults now use **Porcelain Blue canvas**, crisp **optical blue (`#2563eb / #3b82f6`)** heatmap & ridge, **`cobalt`** default accent (never auto-jumping to emerald green), and **`mist`** (Cool Mist) default eye-care tint; removed green leakage from `grid` dark tiles and `.t3p-hs-live` (now `var(--t3p-hs-ink)`), and updated Settings copy (`26w / 90d heatmap`) and option ordering.
+- **Real-Host `[data-chat-column]` Backdrops & Zero-Occlusion Bounds**: Added `[data-chat-column]` and seamless inner `bg-background` pass-through across all 7 canvas backdrops (`porcelain` / `ceramic` / `obsidian` / `mica` / `aurora` / `grid` / `wallpaper`), Eye-Care, and Hold-to-Admire; updated `T3P_CONV_SEL` and `t3pGetConversationBounds()` to recognize `[data-chat-column]` and clamp against floating right-hand Details/Quota cards.
+- **3-Second Install Docs**: Promoted in-app Marketplace/GitHub hot-install and 1-click update to the top of both READMEs and marked `safe_install.py` as optional maintainer-only.
 
 ## Highlights (`v0.22.2`)
 

@@ -1,11 +1,11 @@
-// T3 Prism v0.22.2 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
+// T3 Prism v0.22.3 — Clean-room MIT micro-enhancements & atmospheric canvas backdrop controller.
 // Interactive optical prism border engine, smooth caret, 5-step CSS.highlights ink feathering,
 // live stream TTFT/TPS meter, smart Turn Bar, selection mini-bar, focus guard, sticky code folding,
 // conversation-aware zero-occlusion layout bounds, code line numbers, wide-table shadows,
 // floating reply heading outline & in-page CSS.highlights keyword finder.
 
 const T3P_EDITOR_SEL = '[data-testid="composer-editor"], .composer-tiptap, .mock-textarea, [data-chat-composer-main-surface="true"] [contenteditable="true"]';
-const T3P_CONV_SEL = '[data-workspace-area="conversation"], .messages-timeline-scroll, .mock-shell';
+const T3P_CONV_SEL = '[data-workspace-area="conversation"], [data-chat-column]:not([data-chat-column-maximized-away="true"]), .messages-timeline-scroll, .mock-shell';
 const T3P_USER_TURN_SEL = '[data-message-role="user"], .mock-user-msg';
 const T3P_ASSIST_SEL = '.chat-markdown, .mock-assistant-text';
 const T3P_MSG_SEL = '[data-message-role], .chat-markdown, [data-user-message-bubble], .mock-msg, .mock-assistant-text';
@@ -37,6 +37,7 @@ function t3pGetConversationBounds() {
   const vw = Math.max(240, Number(window.innerWidth || document.documentElement?.clientWidth) || 1024);
   const vh = Math.max(200, Number(window.innerHeight || document.documentElement?.clientHeight) || 768);
   let convPick = t3pFirstVis('[data-workspace-area="conversation"]', "[data-side-chat-pane]");
+  if (!convPick.el) convPick = t3pFirstVis('[data-chat-column]:not([data-chat-column-maximized-away="true"])', "[data-side-chat-pane]");
   if (!convPick.el) convPick = t3pFirstVis(".messages-timeline-scroll", "[data-side-chat-pane]");
   if (!convPick.el) convPick = t3pFirstVis(".mock-shell", "[data-side-chat-pane]");
   const conv = convPick.el;
@@ -48,11 +49,28 @@ function t3pGetConversationBounds() {
   const compEl = compPick.el;
   const compR = compPick.rect;
   const findR = t3pFirstVis('[data-t3p-findbar="1"]').rect;
-  const tbR = t3pFirstVis('.mock-header, [data-testid="chat-header"], header').rect;
+  const tbR = t3pFirstVis('.mock-header, [data-testid="chat-header"], [data-chat-header], header').rect;
   const topbarB = tbR && tbR.top < 24 && tbR.height <= 96 ? tbR.bottom : 44;
   const left = convR ? Math.max(0, convR.left) : 0;
   const right = convR ? Math.min(vw, convR.right) : vw;
-  const effRight = dockR && dockR.left < right && dockR.left > left ? dockR.left : right;
+  let effRight = dockR && dockR.left < right && dockR.left > left ? dockR.left : right;
+  // Clamp around real-host floating right-hand Details / Quota card inside the chat column
+  if (conv && typeof conv.querySelectorAll === "function" && typeof window.getComputedStyle === "function") {
+    const cands = conv.querySelectorAll('[data-workspace-area="details"], [data-right-panel], [style*="position"], .fixed, .absolute, aside, section');
+    for (let i = 0; i < cands.length; i++) {
+      const fEl = cands[i];
+      if (!fEl || fEl === compEl || fEl.closest?.(".t3p-dock, .t3p-popover, .t3p-modal, .t3p-home-studio, .t3p-basket, .t3p-turnbar, .t3p-outline, .t3p-findbar, .t3p-plaque, [data-chat-composer-overlay], [data-chat-composer-main-surface], [data-slot=\"composer-shell\"], [data-t3p-guard-banner], [data-slot=\"composer-banner\"], [data-side-chat-pane]")) continue;
+      if (fEl.getAttribute?.("role") === "dialog" || fEl.getAttribute?.("aria-modal") === "true") continue;
+      const cs = window.getComputedStyle(fEl);
+      if (!cs || cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) <= 0.01) continue;
+      if (cs.position !== "fixed" && cs.position !== "absolute") continue;
+      const fr = fEl.getBoundingClientRect();
+      if (!fr || fr.width < 160 || fr.width > 420 || fr.height < 100) continue;
+      if (fr.right >= right - 40 && fr.left > left + 360) {
+        effRight = Math.min(effRight, fr.left - 8);
+      }
+    }
+  }
   const width = Math.max(0, effRight - left);
   let guardR = null;
   if (typeof document !== "undefined" && document.querySelectorAll) {
@@ -1952,7 +1970,7 @@ function t3pCreateCanvasBackdrop() {
     const rawData = typeof (opts && opts.wallpaperData) === "string" ? opts.wallpaperData.trim() : "";
     const validImg = rawData.length <= 1_400_000 && T3P_SAFE_WALLPAPER_RE.test(rawData) ? rawData : "";
     const eyeCare = Boolean(opts && opts.eyeCare);
-    const eyeTint = ["sage", "mist", "ivory"].includes(opts && opts.eyeCareTint) ? opts.eyeCareTint : "sage";
+    const eyeTint = ["sage", "mist", "ivory"].includes(opts && opts.eyeCareTint) ? opts.eyeCareTint : "mist";
     const softInk = opts?.eyeCareSoftInk !== false;
     const readingPolish = opts?.readingPolish !== false;
     const quietDiff = opts?.quietDiff !== false;
