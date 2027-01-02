@@ -1,4 +1,4 @@
-// Read-only background system radar, thread telemetry, Home Studio stats & Prism Context Engine for T3 Prism v0.22.4 (apiVersion 11, entries.server).
+// Read-only background system radar, thread telemetry, Home Studio stats & Prism Context Engine for T3 Prism v0.22.5 (apiVersion 11, entries.server).
 // On-demand ONLY: zero background timers, zero mutations to T3 DB or user repos, zero secret/env/header leaks.
 // Sandboxed checkpoints live solely inside t3x.dataDir/checkpoints (max 5 per thread, secret-redacted).
 import { execFile } from "node:child_process";
@@ -157,7 +157,7 @@ export const CONTEXT_QUERIES = {
 };
 
 // >>> CONTEXT_ENGINE_BEGIN (auto-synced from context-engine.mjs — do not edit directly)
-// MIT License — Prism Context Engine v0.22.4
+// MIT License — Prism Context Engine v0.22.5
 // Pure ESM, zero Node/DOM/UI dependencies. Drop-in portable context X-Ray,
 // deterministic 0-token pruning, 6-section structured Memory Capsule builder,
 // secret redaction, and 3-track per-engine compaction router.
@@ -173,7 +173,7 @@ export const CONTEXT_QUERIES = {
 //     redactSecrets,
 //   } from "./context-engine.mjs";
 
-const CONTEXT_ENGINE_VERSION = "0.22.4";
+const CONTEXT_ENGINE_VERSION = "0.22.5";
 
 // >>> PRISM_REDACT_EXPORT_BEGIN (single source synced into physics.js)
 const _CRED_KEY_STEM = "(?:[A-Za-z][A-Za-z0-9_-]{0,32}[_-])?(?:secret[_-]?access[_-]?key|access[_-]?key(?:[_-]?id)?|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|pwd|token|secret)";
@@ -2685,13 +2685,15 @@ function resolveEngineCompactionStrategy(opts = {}) {
   const compactionCount = Math.max(0, Number(opts.compactionCount) || 0);
   const unsupported = Boolean(opts.unsupported);
   const preferHandoff = Boolean(opts.preferHandoff);
-  const hasHostAutoCompact =
-    Boolean(opts.hasHostAutoCompact) ||
+  const isHostCompactDriver =
     /^claude(?:[-_]?agent|[-_]?code)?$/i.test(driverRaw) ||
     driverRaw === "opencode" ||
     driverRaw === "opencode2" ||
-    driverRaw === "pi" ||
-    /(?:^|[-_/])(?:claude|sonnet|opus|haiku)\b/i.test(modelRaw);
+    driverRaw === "pi";
+  const hasHostAutoCompact =
+    Boolean(opts.hasHostAutoCompact) ||
+    isHostCompactDriver ||
+    (!driverRaw && /(?:^|[-_/])(?:claude|sonnet|opus|haiku)\b/i.test(modelRaw));
 
   if (preferHandoff || unsupported || compactionCount >= 2) {
     return {
@@ -2713,7 +2715,7 @@ function resolveEngineCompactionStrategy(opts = {}) {
       compactionCount,
     };
   }
-  if (hasHostAutoCompact && driverRaw !== "antigravity" && driverRaw !== "acpregistry" && driverRaw !== "dsh-acp") {
+  if (hasHostAutoCompact) {
     return {
       track: "host-precompute",
       reason: "host-auto-compact",
@@ -4943,9 +4945,9 @@ const PLUGIN_VERSION = (() => {
   try {
     const manifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "plugin.json");
     const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8").replace(/^\uFEFF/, ""));
-    return typeof parsed?.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.22.4";
+    return typeof parsed?.version === "string" && parsed.version.trim() ? parsed.version.trim() : "0.22.5";
   } catch {
-    return "0.22.4";
+    return "0.22.5";
   }
 })();
 
@@ -8116,7 +8118,11 @@ export async function activate(t3x) {
     const wsRoot = meta?.worktree_path || meta?.workspace_root || params?.workspaceRoot || "";
     const projectKey = resolveCanonicalProjectKey(wsRoot, params?.projectKey || "", meta?.project_id, rawId, envId);
     const git = wsRoot ? await inspectWorkspaceTruth(wsRoot) : { ok: false };
-    const ccrRefs = await harvestBulkyItemsToCcr(dataDir, rawId, projectKey, insp.recentItems || [], insp.ccrCandidates || []);
+    if (git && git.ok && meta?.worktree_path) git.worktreePath = meta.worktree_path;
+    let ccrRefs = [];
+    try {
+      ccrRefs = await harvestBulkyItemsToCcr(dataDir, rawId, projectKey, insp.recentItems || [], insp.ccrCandidates || []);
+    } catch {}
     const xray = { ...buildContextXRay(insp.recentItems || [], insp.recentMessages || [], { aggRows: insp.aggRows || [] }), base64SampledIncomplete: Boolean(insp.base64SampledIncomplete) };
     const priorMemory = projectKey ? await readProjectMemory(dataDir, projectKey, wsRoot, envId).catch(() => null) : null;
     const capsule = buildMemoryCapsule({

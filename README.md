@@ -1,13 +1,13 @@
 # T3 棱镜工具箱（`t3code-prism`）
 
-面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室编写的 **MIT 开源**光学遥测、空会话 Home Studio、单源脱敏压缩中枢与多 Agent 工作流增强套件（**`v0.22.4`**）。
+面向 **T3 Code Extensions**（`apiVersion 11`）从零洁净室编写的 **MIT 开源**光学遥测、空会话 Home Studio、单源脱敏压缩中枢与多 Agent 工作流增强套件（**`v0.22.5`**）。
 
 > **独立边界**：本插件与 `t3code-quota-panel` **完全独立**（独立扩展 ID `t3-prism`、独立存储与样式，不含任何端口、额度后端或账单逻辑）；仅通过可选只读浏览器事件 `t3x:carrier-pulse` 联动（未装额度面板时静默独立运行）。除可选被动展示外，插件还提供用于定位额度面板的双向事件跳转。
 
 ## 快速开始（3 秒热装与一键更新，零重启）
 
 1. **方式一｜应用内一键热装（最推荐，零重启）**：打开 T3 Code Extensions → **设置 → 扩展 → 扩展市场** 搜索 `T3 Prism`（仓库已打 `t3code-extension` 标签），或直接粘贴 **`https://github.com/lxwxy62-design/t3code-prism`** 点击安装，**约 3 秒生效**；后续升级只需在扩展页点击 **检查更新 → 更新**。
-2. **方式二｜离线 ZIP 导入（3 秒，零重启）**：前往 Releases 下载 **`t3code-prism-v0.22.4.zip`**（运行包已瘦身 **~95%**，仅约 `510 KB`）并核对 **`SHA256SUMS.txt`**，在 **设置 → 扩展** 导入即用。
+2. **方式二｜离线 ZIP 导入（3 秒，零重启）**：前往 Releases 下载 **`t3code-prism-v0.22.5.zip`**（运行包已瘦身 **~95%**，仅约 `510 KB`）并核对 **`SHA256SUMS.txt`**，在 **设置 → 扩展** 导入即用。
 3. **快捷键**：**`Ctrl+Alt+P`**（macOS **`⌘⌥P`**）呼出 Prism Dock 抽屉，**`Ctrl+Alt+K`**（macOS **`⌘⌥K`**）或 **`Alt + 点击晶杯`** 一键备份草稿并压缩/接力，**`Alt+Shift+Z`** 开关专注模式，**`Ctrl+Alt+F`** / **`Alt+Shift+F`**（macOS **`⌘⌥F`**）页内查找对话与代码。
 
 > 普通用户无需安装 Python、无需敲命令行、无需重启 T3 Code。下方的 `scripts/safe_install.py` **仅作维护者离线替换预装 `server.asar` 使用**。
@@ -22,6 +22,10 @@
 
 - **隐私与零外发**：所有遥测、草稿保险库、CCR/FTS5 缓存与跨 Agent 项目记忆仅落本机磁盘，自动递归脱敏密钥、对象型凭据与 PowerShell 敏感参数，绝不上传第三方服务器。
 - **可选 MCP 伴侣**：需 **Node.js `>= 22.5`**（依赖内置 `node:sqlite`，零 npm 依赖），直接复用共享模块 `lib/prism-storage.mjs`。
+
+## `v0.22.5` 核心亮点
+
+- **零人工自动压缩深度加固（对照真实宿主 `server.asar`）**：修正非 Claude 驱动（如 `antigravity`/`dsh-acp`/`copilot`/`cursor`/`acp`）跑 Claude 模型时的策略分流，确保统一走无损接力；新增冷启动 `awaitLocalEnvId(2500)` 等待与后台完成会话回切自动接力（不误触未运行过的旧空闲会话）；识别 `subagents`、`runStatus`、`lastRunStatus` 与 `providerInstanceId` 并按环境过滤 `providers`；`lateUsageSettled` 拓宽至 `12s`、快速回落即时结清并仅在真实回落低于安全线时解锁冷却；持续打字滚动延后防抢焦点；`server.mjs` `pre-distill` 补充 worktree 路径与 CCR `SQLITE_BUSY` 容错。
 
 ## `v0.22.4` 核心亮点
 

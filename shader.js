@@ -1,4 +1,4 @@
-// T3 Prism v0.22.4 — Clean-room MIT WebGL2 flat-bottom thick-base optical crystal tumbler,
+// T3 Prism v0.22.5 — Clean-room MIT WebGL2 flat-bottom thick-base optical crystal tumbler,
 // 6 unified carrier palettes, silver quartz rims, subsurface meniscus, refractive caustics & top optical ridge.
 // Loaded in strict mode after physics.js and before vial.js. Zero external dependencies.
 

@@ -1,4 +1,4 @@
-// T3 Prism v0.22.4 — Scheme-A Top-Pill Control Dock (5 tabs incl. refactored Settings),
+// T3 Prism v0.22.5 — Scheme-A Top-Pill Control Dock (5 tabs incl. refactored Settings),
 // Hit-Rate Context Lab KPI strip, titlebar-safe inset, hold-to-peek & Vault v2 (MIT).
 
 function t3pFmtTime(ts, tr) {

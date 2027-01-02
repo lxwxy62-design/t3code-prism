@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.22.5 (2027-01-02)
+
+- **Zero-Touch Real-Host Auto-Compression Hardening (7 fixes verified against T3 Code `server.asar`)**:
+  - **Accurate strategy routing (`context-engine.mjs`, `physics.js`)**: Restricted Claude/Sonnet/Opus/Haiku model-name `host-precompute` fallback strictly to omitted `driver` values so ACP/Antigravity/DSH/Copilot/Cursor/Kiro drivers running Claude models always take lossless `handoff`.
+  - **Cold-start machine-UUID wait (`web.js`)**: Added bounded `awaitLocalEnvId(2500)` backed by shared `localEnvPromise` across `triggerHandoff`, `triggerCompact`, and `runAutoPreDistill` (re-verifying thread/env liveness after await while keeping genuine remote envs blocked).
+  - **Real-host `subagents`, `runStatus`, `lastRunStatus`, `providerInstanceId` & env-scoped `providers` (`web.js`)**: Blocked auto-compression while subagents or `runStatus` are active and fired seamlessly on completion; ignored stale `runtime.lastError` when `lastRunStatus === "completed"`; fell back `instanceId` to `active.providerInstanceId`; filtered `providers` by `initialEnvId` for multi-environment `useProviders()`.
+  - **Background-finished turn handoff & wider `lateUsageSettled` (`web.js`)**: Tracked threads transitioning busy→idle while inactive in `HostThreadsReader` so switching back auto-compacts/hands off once without hijacking never-run idle threads; widened `lateUsageSettled` from `4s` to `12s`.
+  - **Fast-drop resolution & post-recovery cooldown reset (`web.js`)**: Enabled `pendingCompactDrop` while `sending === false` so fast `>=15%` drops resolve immediately without flashing `compacting: true`; cleared `lastCompactAtByThread` only when context actually drops safely below `min(72, guardThreshold - 12)` so genuine recoveries re-arm automatically under heavy bursts while preserving plateau guards.
+  - **Continuous non-interrupting typing deferment (`web.js`)**: Replaced single-shot `_deferredAfterTyping` with rolling `_typingDeferCount` (cap `18`, returns `typing-deferred-cap`), canceling pending timers cleanly on thread switch.
+  - **Worktree & CCR fault tolerance in `pre-distill` (`server.mjs`)**: Propagated `git.worktreePath` and wrapped `harvestBulkyItemsToCcr` in `try/catch` (matching `build-capsule`) so transient `SQLITE_BUSY` never aborts pre-distillation.
+- **Installer Continuity (`scripts/safe_install.py`)**:
+  - Added `"0.22.4"` to `KNOWN_PRIOR_PRISM_VERSIONS`.
+
 ## v0.22.4 (2027-01-02)
 
 - **Real-Host Machine-UUID Fixes & Zero-Perception Auto-Compression (`web.js`, `toolbox.js`, `settings.js`, `server.mjs`, `context-engine.mjs`, `physics.js`)**:

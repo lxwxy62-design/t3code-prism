@@ -1,4 +1,4 @@
-// T3 Prism v0.22.4 — Scheme-A flat-bottom crystal cup, default Porcelain Blue backdrop, top-pill dock,
+// T3 Prism v0.22.5 — Scheme-A flat-bottom crystal cup, default Porcelain Blue backdrop, top-pill dock,
 // global Hit Rate terminology, refactored 4-group Settings, English Starlight Effort Slider & 5-thread Vault (MIT).
 // 100% independent from quota panels: separate ID, storage, styles, and zero quota/billing code.
 
@@ -1310,6 +1310,8 @@
   const TELEMETRY_FORCE_COOLDOWN_MS = 500;
   let lastFetchedThreadKey = null;
   let lastWorkingByThread = {};
+  const bgRunningByThread = Object.create(null);
+  const bgJustFinishedAtByThread = Object.create(null);
   // disposed hoisted above persistModules
   const sendRef = { current: null };
   const threadsRef = { current: [] };
@@ -1320,6 +1322,7 @@
   let serverLocalEnvId = "";
   let localEnvRetryTimer = 0;
   let localEnvInFlight = false;
+  let localEnvPromise = null;
   let localEnvAttempts = 0;
   let lastLocalEnvAttemptAt = 0;
   const LOCAL_ENV_RETRY_DELAYS = [1200, 2500, 5000, 8000, 12000, 15000];
@@ -1352,10 +1355,10 @@
     } catch {
       req = Promise.reject(new Error("local-env-id-sync-error"));
     }
-    req.then(
+    const p = req.then(
       (res) => {
         localEnvInFlight = false;
-        if (disposed) return;
+        if (disposed) return "";
         const lid = typeof res?.localEnvironmentId === "string" ? res.localEnvironmentId.trim().toLowerCase() : "";
         if (lid) {
           if (localEnvRetryTimer && typeof window !== "undefined" && typeof window.clearTimeout === "function") {
@@ -1364,15 +1367,43 @@
           }
           serverLocalEnvId = lid;
           syncLocalEnvironmentId();
-        } else {
-          scheduleRetry();
+          return lid;
         }
+        scheduleRetry();
+        return "";
       },
       () => {
         localEnvInFlight = false;
         scheduleRetry();
+        return "";
       }
     );
+    localEnvPromise = p;
+    p.finally(() => {
+      if (localEnvPromise === p) localEnvPromise = null;
+    });
+  };
+  const awaitLocalEnvId = async (timeoutMs = 2500) => {
+    if (state.localEnvironmentId) return state.localEnvironmentId;
+    if (disposed || typeof host.server?.call !== "function") return "";
+    if (!localEnvPromise) ensureLocalEnvId(false);
+    const pending = localEnvPromise;
+    if (!pending) return state.localEnvironmentId || "";
+    let timer = 0;
+    try {
+      const cap =
+        typeof window !== "undefined" && typeof window.setTimeout === "function"
+          ? new Promise((resolve) => {
+              timer = window.setTimeout(() => resolve(""), Math.max(200, Number(timeoutMs) || 2500));
+            })
+          : null;
+      await (cap ? Promise.race([pending, cap]) : pending);
+    } finally {
+      if (timer && typeof window !== "undefined" && typeof window.clearTimeout === "function") {
+        window.clearTimeout(timer);
+      }
+    }
+    return state.localEnvironmentId || "";
   };
   const isLocalEnvId = (raw) => {
     const e = normEnvId(raw).toLowerCase();
@@ -1508,9 +1539,20 @@
     );
   const BUSY_STATUS_RE = /^(?:working|running|streaming|in[_-]?progress|starting|preparing|queued|pending|waiting|awaiting(?:[_-][a-z0-9]+)?|thinking|generating|initializing|connecting|resuming|compacting|busy)$/i;
   const FAILED_STATUS_RE = /^(?:failed|error|errored|cancelled|canceled|interrupted|aborted|stopped|timed[_-]?out|timeout|rejected)$/i;
+  const hasActiveSubagent = (subs) =>
+    Array.isArray(subs) &&
+    subs.some(
+      (s) =>
+        s &&
+        (BUSY_STATUS_RE.test(String(s.status || "").trim()) ||
+          (Array.isArray(s.workflow?.agents) &&
+            s.workflow.agents.some((a) => a && BUSY_STATUS_RE.test(String(a.status || "").trim()))))
+    );
   const getThreadStateFlags = (t, activeObj = null) => {
     const stRun = String(t?.runStatus || "").trim();
     const st = String(t?.status || "").trim();
+    const actRunSt = String(activeObj?.runStatus || "").trim();
+    const tLastRunSt = String(t?.lastRunStatus || "").trim();
     const busy = Boolean(
       activeObj?.working ||
         t?.working ||
@@ -1518,17 +1560,22 @@
         hasPendingNeed(activeObj) ||
         hasPendingNeed(t) ||
         BUSY_STATUS_RE.test(stRun) ||
-        BUSY_STATUS_RE.test(st)
+        BUSY_STATUS_RE.test(st) ||
+        BUSY_STATUS_RE.test(actRunSt) ||
+        hasActiveSubagent(activeObj?.subagents)
     );
     const hasUnsupOnErr = Boolean(
       t?.error && typeof t3pIsCompactUnsupportedError === "function" && t3pIsCompactUnsupportedError(t.error)
     );
+    const lastRunCompleted = tLastRunSt.toLowerCase() === "completed";
     const failed = Boolean(
       activeObj?.error ||
         FAILED_STATUS_RE.test(stRun) ||
         FAILED_STATUS_RE.test(st) ||
+        FAILED_STATUS_RE.test(actRunSt) ||
+        FAILED_STATUS_RE.test(tLastRunSt) ||
         isNonUnsupportedErr(t?.error) ||
-        (!hasUnsupOnErr && isNonUnsupportedErr(t?.lastError))
+        (!lastRunCompleted && !hasUnsupOnErr && isNonUnsupportedErr(t?.lastError))
     );
     return { busy, failed };
   };
@@ -2741,7 +2788,7 @@
       return { ok: false, reason: "stale" };
     }
     const initialEdgeKey = origin?.edgeKey || makeEdgeKey(initialEnvId, threadId, threadKey);
-    const initialInstanceId = origin ? String(origin.instanceId || "").trim() : String(matchedThread?.instanceId || matchedThread?.providerInstanceId || "").trim();
+    const initialInstanceId = origin ? String(origin.instanceId || "").trim() : String(matchedThread?.instanceId || matchedThread?.providerInstanceId || active?.providerInstanceId || "").trim();
     const initialDriver = origin ? String(origin.driver || "").trim().toLowerCase() : initDriverInfo.effectiveDriver.toLowerCase();
     const initialModel = origin ? String(origin.model || "").trim().toLowerCase() : initModInfo.effectiveModel.toLowerCase();
     const initialProjectId = origin ? String(origin.projectId || "").trim() : initProjInfo.effectiveProjectId;
@@ -2756,7 +2803,7 @@
       const curModInfo = resolveCanonicalModel(curAct, curTh);
       const curDriverInfo = resolveCanonicalDriver(curAct, curTh);
       const curProjInfo = resolveCanonicalProject(curAct, curTh);
-      const curInstanceId = String(curTh?.instanceId || curTh?.providerInstanceId || "").trim();
+      const curInstanceId = String(curTh?.instanceId || curTh?.providerInstanceId || curAct?.providerInstanceId || "").trim();
       const curRuntimeMode = String(curTh?.runtimeMode || "").trim().toLowerCase();
       const same =
         !curModInfo.conflict &&
@@ -2851,9 +2898,16 @@
       if (blockedAt > 0 && liveMax > 0 && liveUsed < blockedAt + Math.round(liveMax * 0.05)) return "plateau";
       return null;
     };
+    if (isAuto && initialEnvId !== "local" && !state.localEnvironmentId) {
+      await awaitLocalEnvId(2500);
+      if (disposed) return { ok: false, reason: "disposed" };
+    }
     const initialBlock = checkAutoGuards();
     if (initialBlock) return { ok: false, reason: initialBlock };
-    if (isAuto && !opts._deferredAfterTyping && lastComposerKeystrokeAt > 0 && Date.now() - lastComposerKeystrokeAt < 3500) {
+    const deferCount = Number(opts._typingDeferCount) || 0;
+    if (isAuto && lastComposerKeystrokeAt > 0 && Date.now() - lastComposerKeystrokeAt < 3500) {
+      if (deferCount >= 18) return { ok: false, reason: "typing-deferred-cap" };
+      const delayMs = Math.max(500, 3600 - (Date.now() - lastComposerKeystrokeAt));
       if (autoHandoffDeferTimer && typeof window !== "undefined") window.clearTimeout(autoHandoffDeferTimer);
       if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
         autoHandoffDeferTimer = window.setTimeout(() => {
@@ -2863,12 +2917,12 @@
           if (state.active?.working || state.active?.compacting) return;
           void triggerHandoff({
             ...opts,
-            _deferredAfterTyping: true,
+            _typingDeferCount: deferCount + 1,
             expectedThreadKey: threadKey,
             expectedThreadId: threadId,
             expectedEnvironmentId: initialEnvId,
           }).catch(() => {});
-        }, 3800);
+        }, delayMs);
       }
       return { ok: false, reason: "typing-deferred" };
     }
@@ -2966,8 +3020,18 @@
       }
 
       const projectId = opts.projectId || initialProjectId || "";
-      const providers = getAvailableProviders().filter((p) => p && p.enabled !== false);
-      const wantInst = opts.targetInstanceId || curMatchedThread?.instanceId || curMatchedThread?.providerInstanceId || "";
+      const allProvs = getAvailableProviders().filter((p) => p && p.enabled !== false);
+      const envProvs = allProvs.filter((p) => !p.environmentId || normEnvId(p.environmentId) === initialEnvId);
+      const hostCurProvs = (() => {
+        try {
+          const list = typeof host.agent?.providers === "function" ? host.agent.providers() : [];
+          return Array.isArray(list) ? list.filter((p) => p && p.enabled !== false) : [];
+        } catch {
+          return [];
+        }
+      })();
+      const providers = envProvs.length > 0 ? envProvs : hostCurProvs.length > 0 ? hostCurProvs : allProvs;
+      const wantInst = opts.targetInstanceId || curMatchedThread?.instanceId || curMatchedThread?.providerInstanceId || curActive?.providerInstanceId || "";
       const matchedProv = isAuto
         ? wantInst
           ? providers.find((p) => p.instanceId === wantInst) || null
@@ -3187,7 +3251,7 @@
       projectId: initProjInfo.effectiveProjectId,
       driver: initDriverInfo.effectiveDriver.toLowerCase(),
       model: initModelInfo.effectiveModel.toLowerCase(),
-      instanceId: String(initMatchedThread?.instanceId || initMatchedThread?.providerInstanceId || "").trim(),
+      instanceId: String(initMatchedThread?.instanceId || initMatchedThread?.providerInstanceId || active?.providerInstanceId || "").trim(),
       runtimeMode: String(initMatchedThread?.runtimeMode || "").trim().toLowerCase(),
       turnGen: turnGenerationByThread[compactEdgeKey] || 0,
       hadMatchedThread: Boolean(initMatchedThread),
@@ -3221,6 +3285,17 @@
 
     if (opts.mode === "handoff" || (strategy.track === "handoff" && opts.mode !== "native")) {
       return await triggerHandoff({ source: isAuto ? "auto" : source, triggerReason: opts.triggerReason || "", expectedThreadKey: threadKey, expectedThreadId: threadId, originSnapshot: compactOrigin });
+    }
+    if (isAuto && initEnvId !== "local" && !state.localEnvironmentId) {
+      await awaitLocalEnvId(2500);
+      if (disposed) return { ok: false, reason: "disposed" };
+      if (
+        (state.active?.threadKey || "__global__") !== threadKey ||
+        (state.active?.threadId || "") !== threadId ||
+        normEnvId(state.active?.environmentId) !== initEnvId
+      ) {
+        return { ok: false, reason: "stale" };
+      }
     }
     if (isAuto && !isLocalEnvId(initEnvId)) {
       return { ok: false, reason: "remote-environment-unsupported" };
@@ -3325,7 +3400,7 @@
       const compactDriverInfo = resolveCanonicalDriver(state.active, matchedThread);
       const compactModelInfo = resolveCanonicalModel(state.active, matchedThread);
       const compactProjInfo = resolveCanonicalProject(state.active, matchedThread);
-      const curInstCompact = String(matchedThread?.instanceId || matchedThread?.providerInstanceId || "").trim();
+      const curInstCompact = String(matchedThread?.instanceId || matchedThread?.providerInstanceId || state.active?.providerInstanceId || "").trim();
       const curModeCompact = String(matchedThread?.runtimeMode || "").trim().toLowerCase();
       if (isAuto) {
         if (liveCompactFlags.busy || liveCompactFlags.failed || compactModelInfo.conflict || compactDriverInfo.conflict || compactProjInfo.conflict) {
@@ -3469,7 +3544,7 @@
           const curDrvU = resolveCanonicalDriver(curActU, curThU);
           const curModU = resolveCanonicalModel(curActU, curThU);
           const curPrjU = resolveCanonicalProject(curActU, curThU);
-          const curInstU = String(curThU?.instanceId || curThU?.providerInstanceId || "").trim();
+          const curInstU = String(curThU?.instanceId || curThU?.providerInstanceId || curActU?.providerInstanceId || "").trim();
           const curModeU = String(curThU?.runtimeMode || "").trim().toLowerCase();
           const routeStillMatches =
             !(compactOrigin.hadMatchedThread && curListU.length > 0 && !curThU) &&
@@ -4175,7 +4250,16 @@
   const runAutoPreDistill = (tKey, tId, driver, model, envId = "") => {
     if (disposed || !tKey || !tId || preDistillInFlightByThread[tKey] || typeof host.server?.call !== "function") return;
     const reqEnvId = normEnvId(envId || (state.active?.threadKey === tKey ? state.active?.environmentId : ""));
-    if (!isLocalEnvId(reqEnvId)) return;
+    if (!isLocalEnvId(reqEnvId)) {
+      if (reqEnvId !== "local" && !state.localEnvironmentId) {
+        void awaitLocalEnvId(2500).then((lid) => {
+          if (!disposed && lid && isLocalEnvId(reqEnvId)) {
+            runAutoPreDistill(tKey, tId, driver, model, reqEnvId);
+          }
+        });
+      }
+      return;
+    }
     const turnOrd = Number(state.telemetryByThread?.[tKey]?.latestOrdinal) || 0;
     const turnGen = turnGenerationByThread[makeEdgeKey(reqEnvId, tId, tKey)] || 0;
     const distillKey = `${reqEnvId}:${tId}:${turnOrd}`;
@@ -6005,6 +6089,10 @@
     lastObservedIdentityByKey[nextKey] = nextEdgeKey;
 
     if (lastThreadKey && lastThreadKey !== nextKey) {
+      if (autoHandoffDeferTimer && typeof window !== "undefined" && typeof window.clearTimeout === "function") {
+        window.clearTimeout(autoHandoffDeferTimer);
+        autoHandoffDeferTimer = 0;
+      }
       if (state.draftAutoSave && lastDraftThreadKey === lastThreadKey && lastDraftSeen.trim()) {
         saveDraftSnapshot(lastThreadKey, lastDraftSeen, state.active?.model || state.active?.driver || "", "auto", lastDraftSeq);
       }
@@ -6094,7 +6182,7 @@
         compacting,
         wasCompacting: prevWasComp,
         error: chatProps?.error,
-        pendingCompactDrop: Boolean(activeEntry?.active && activeEntry?.compEnded),
+        pendingCompactDrop: Boolean(activeEntry?.active && (activeEntry?.compEnded || activeEntry?.sending === false)),
         pendingCompactBase: activeEntry?.baseTokens || 0,
       }
     );
@@ -6104,6 +6192,16 @@
       if (histRes.compacted) {
         state.compactionsByThread = { ...state.compactionsByThread, [nextKey]: histRes.compactions };
         delete autoCompactBlockedTokens[nextKey];
+        const postMaxTok =
+          Number(chatProps?.context?.maxTokens) ||
+          Number(state.telemetryByThread?.[nextKey]?.latestWindowMaxTokens) ||
+          (typeof t3pInferModelMaxTokens === "function" ? t3pInferModelMaxTokens(effectiveModel || effectiveDriver) : 0) ||
+          0;
+        const postPct = postMaxTok > 0 && curUsedTokens > 0 ? (curUsedTokens / postMaxTok) * 100 : null;
+        const safeResetLine = Math.min(72, Math.max(50, (Number(state.guardThreshold) || 85) - 12));
+        if (postPct !== null && postPct < safeResetLine) {
+          delete lastCompactAtByThread[nextKey];
+        }
         clearGuardDismiss(nextKey);
         setAutoStatus(nextKey, true);
         const activeAuto = state.autoCompactByThread?.[nextKey];
@@ -6212,6 +6310,9 @@
       (typeof matchedThread?.worktreePath === "string" && matchedThread.worktreePath.trim()) ||
       (typeof matchedThread?.worktree_path === "string" && matchedThread.worktree_path.trim()) ||
       null;
+    const nextSubagentsActive = hasActiveSubagent(chatProps?.subagents);
+    const nextProviderInstanceId = chatProps?.providerInstanceId || null;
+    const nextRunStatus = chatProps?.runStatus || null;
     const same =
       prev &&
       prev.threadKey === nextKey &&
@@ -6221,6 +6322,9 @@
       prev.worktreePath === nextWorktreePath &&
       prev.model === (nextModel || null) &&
       prev.driver === (nextDriver || null) &&
+      prev.providerInstanceId === nextProviderInstanceId &&
+      prev.runStatus === nextRunStatus &&
+      prev.subagentsActive === nextSubagentsActive &&
       prev.branch === nextBranch &&
       prev.working === working &&
       prev.compacting === compacting &&
@@ -6242,6 +6346,10 @@
         worktree_path: nextWorktreePath,
         model: nextModel || null,
         driver: nextDriver || null,
+        providerInstanceId: nextProviderInstanceId,
+        runStatus: nextRunStatus,
+        subagentsActive: nextSubagentsActive,
+        subagents: Array.isArray(chatProps?.subagents) ? chatProps.subagents : null,
         branch: nextBranch,
         working,
         compacting,
@@ -6279,15 +6387,24 @@
       delete turnStartOrdinalByThread[nextEdgeKey];
     }
     const settledAt = turnSettledAtByThread[nextEdgeKey] || 0;
-    const lateUsageSettled = !wasWorking && settledAt > 0 && Date.now() - settledAt <= 4000 && curUsedTok > prevUsedTok && curUsedTok > 0;
-    if (settledAt > 0 && Date.now() - settledAt > 4000) {
+    const lateUsageSettled = !wasWorking && settledAt > 0 && Date.now() - settledAt <= 12000 && curUsedTok > prevUsedTok && curUsedTok > 0;
+    if (settledAt > 0 && Date.now() - settledAt > 12000) {
       delete turnSettledAtByThread[nextEdgeKey];
+    }
+    const bgTk = curThreadId ? `${nextEnvId}\0${curThreadId}` : "";
+    const bgDoneAt = bgTk ? bgJustFinishedAtByThread[bgTk] || 0 : 0;
+    const bgJustFinished = Boolean(
+      bgDoneAt > 0 && Date.now() - bgDoneAt <= 600000 && !effectiveWorking && !turnFailed && !isCompactTurn
+    );
+    if (bgTk && (effectiveWorking || turnFailed || isCompactTurn || (bgDoneAt > 0 && Date.now() - bgDoneAt > 600000))) {
+      delete bgJustFinishedAtByThread[bgTk];
     }
     if (wasWorking && !effectiveWorking && !turnFailed && !isCompactTurn) {
       completedTurnsByThread[nextEdgeKey] = (completedTurnsByThread[nextEdgeKey] || 0) + 1;
     }
     const hasRouteConflict = Boolean(chatModelInfo.conflict || chatDriverInfo.conflict || chatProjInfo.conflict);
-    if ((wasWorking || lateUsageSettled) && !effectiveWorking && !turnFailed && !isCompactTurn && !hasRouteConflict && state.autoCompact && typeof t3pShouldAutoCompact === "function") {
+    if ((wasWorking || lateUsageSettled || bgJustFinished) && !effectiveWorking && !turnFailed && !isCompactTurn && !hasRouteConflict && state.autoCompact && typeof t3pShouldAutoCompact === "function") {
+      if (bgTk && bgJustFinished) delete bgJustFinishedAtByThread[bgTk];
       const curTel = state.telemetryByThread[nextKey] || null;
       const rawHostUsed = chatProps?.context?.usedTokens;
       const hasLiveHostUsed =
@@ -7030,6 +7147,23 @@
       const act = state.active;
       const tid = act?.threadId || "";
       const envId = normEnvId(act?.environmentId);
+      for (let i = 0; i < list.length; i += 1) {
+        const t = list[i];
+        if (!t || !t.threadId) continue;
+        const tEnv = normEnvId(t.environmentId);
+        const tk = `${tEnv}\0${t.threadId}`;
+        const isActiveTh = Boolean(act && act.threadId === t.threadId && envId === tEnv);
+        const tFlags = getThreadStateFlags(t, null);
+        if (tFlags.busy) {
+          bgRunningByThread[tk] = true;
+          delete bgJustFinishedAtByThread[tk];
+        } else if (bgRunningByThread[tk]) {
+          delete bgRunningByThread[tk];
+          if (!isActiveTh && !tFlags.failed) {
+            bgJustFinishedAtByThread[tk] = Date.now();
+          }
+        }
+      }
       const matched = findMatchingThread(list, tid, envId);
       const fl = getThreadStateFlags(matched, act);
       const sig = `${envId}:${tid}|${fl.busy ? 1 : 0}|${fl.failed ? 1 : 0}|${matched?.model || ""}|${matched?.driver || matched?.defaultProvider || ""}|${matched?.projectId || ""}|${matched?.worktreePath || matched?.worktree_path || ""}|${matched?.runtimeMode || ""}|${matched?.instanceId || matched?.providerInstanceId || ""}`;

@@ -972,7 +972,7 @@ HARNESS_HTML = r"""<!doctype html>
         },
         server: {
           call: async (name, params) => {
-            if (name === "ping") return { ok: true, version: "0.22.4", platform: "win32" };
+            if (name === "ping") return { ok: true, version: "0.22.5", platform: "win32" };
             if (name === "translate-thought" || name === "translate-thought-test") {
               return { ok: true, text: "正在核对布局并验证无回归。", cached: false, provider: params?.provider || "free" };
             }

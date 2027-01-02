@@ -1,4 +1,4 @@
-// T3 Prism v0.22.4 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
+// T3 Prism v0.22.5 — Fixed-timestep 120Hz hydrodynamics, 4-layer rate-quality & cache-break telemetry,
 // DB/stream telemetry hydration, passive host limits normalizer, persistent caches & Draft Vault v2.
 // Clean-room MIT implementation. Loaded before shader.js, enhance.js, vial.js, toolbox.js, and web.js in strict mode.
 // Zero browser globals required so Node unit tests can evaluate this file directly via node:vm.
@@ -2073,13 +2073,15 @@ function t3pResolveCompactionStrategy(opts = {}) {
   const compactionCount = Math.max(0, Number(opts.compactionCount) || 0);
   const unsupported = Boolean(opts.unsupported);
   const preferHandoff = Boolean(opts.preferHandoff);
-  const hasHostAutoCompact =
-    Boolean(opts.hasHostAutoCompact) ||
+  const isHostCompactDriver =
     /^claude(?:[-_]?agent|[-_]?code)?$/i.test(driverRaw) ||
     driverRaw === "opencode" ||
     driverRaw === "opencode2" ||
-    driverRaw === "pi" ||
-    /(?:^|[-_/])(?:claude|sonnet|opus|haiku)\b/i.test(modelRaw);
+    driverRaw === "pi";
+  const hasHostAutoCompact =
+    Boolean(opts.hasHostAutoCompact) ||
+    isHostCompactDriver ||
+    (!driverRaw && /(?:^|[-_/])(?:claude|sonnet|opus|haiku)\b/i.test(modelRaw));
 
   if (preferHandoff || unsupported || compactionCount >= 2) {
     return {
@@ -2101,7 +2103,7 @@ function t3pResolveCompactionStrategy(opts = {}) {
       compactionCount,
     };
   }
-  if (hasHostAutoCompact && driverRaw !== "antigravity" && driverRaw !== "acpregistry" && driverRaw !== "dsh-acp") {
+  if (hasHostAutoCompact) {
     return {
       track: "host-precompute",
       reason: "host-auto-compact",

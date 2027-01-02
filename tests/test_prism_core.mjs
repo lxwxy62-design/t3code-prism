@@ -31,7 +31,7 @@ async function loadPhysics() {
       t3pNormalizeVaultEntry, t3pTruncateVault, t3pSaveVaultVersion, t3pToggleVaultPin,
       t3pTrimHistoryCache, t3pMergeHistoryPoints, t3pTrimSpeedCache,
       t3pFmtQuotaEta, t3pNormalizeLimitGroups, t3pPickActiveLimitGroup,
-      t3pIsCompactUnsupportedError, t3pIsHandoffChildCoolingDown, t3pShouldAutoCompact, t3pIsGuardDismissed, t3pFormatProjectMemoryBrief, t3pRedactTitleSecrets, t3pResolveCapsuleBudgetChars, t3pComputeXRayAdvice
+      t3pIsCompactUnsupportedError, t3pResolveCompactionStrategy, t3pIsHandoffChildCoolingDown, t3pShouldAutoCompact, t3pIsGuardDismissed, t3pFormatProjectMemoryBrief, t3pRedactTitleSecrets, t3pResolveCapsuleBudgetChars, t3pComputeXRayAdvice
     };`,
     ctx
   );
@@ -5818,7 +5818,7 @@ test("v0.20.0 polish regressions: MCP --self-test/--version, project-memory muta
   // 1. MCP --version & --self-test
   const verRes = spawnSync(process.execPath, [mcpPath, "--version"], { encoding: "utf8" });
   assert.equal(verRes.status, 0, verRes.stderr);
-  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.4/);
+  assert.match(verRes.stdout, /prism-context-mcp\s+0\.22\.5/);
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "t3p-v020-pol-"));
   const dataDir = path.join(tmpDir, "data");
@@ -6225,7 +6225,7 @@ test("v0.21.0 Astra R1 regressions (all 6 P1 + 7 P2 fixes)", async () => {
       fs.readFile(path.join(ROOT, "prism.css"), "utf8"),
       fs.readFile(path.join(ROOT, "CHANGELOG.md"), "utf8"),
     ]);
-    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && !srvSrc.includes(': "0.22.1";') && !srvSrc.includes(': "0.22.2";') && !srvSrc.includes(': "0.22.3";') && srvSrc.includes(': "0.22.4";'), "PLUGIN_VERSION fallback must be 0.22.4");
+    assert.ok(!srvSrc.includes(': "0.20.0";') && !srvSrc.includes(': "0.21.0";') && !srvSrc.includes(': "0.21.1";') && !srvSrc.includes(': "0.22.0";') && !srvSrc.includes(': "0.22.1";') && !srvSrc.includes(': "0.22.2";') && !srvSrc.includes(': "0.22.3";') && !srvSrc.includes(': "0.22.4";') && srvSrc.includes(': "0.22.5";'), "PLUGIN_VERSION fallback must be 0.22.5");
     assert.ok(srvSrc.includes("if (canCache && value.ok === true && value.dbStatus === \"ok\")"), "force refresh must update cache when ok");
     assert.ok(webSrc.includes("confirm: Boolean(active?.awaiting)") && !webSrc.includes("awaitingConfirmation"), "web.js must use active.awaiting");
     assert.ok(webSrc.includes("state.homeStudioStatsAt = 0;"), "web.js must invalidate homeStudioStats cache on mutations");
@@ -9696,7 +9696,7 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
       // P2-8: no stale v0.15.0 / v0.20.0 file-header declarations in runtime JS/CSS/MJS
       for (const f of ["physics.js", "shader.js", "toolbox.js", "effort.js", "settings.js", "vial.js", "web.js", "prism.css", "enhance.js", "lib/prism-storage.mjs"]) {
         const firstLine = (await fs.readFile(path.join(ROOT, f), "utf8")).split(/\r?\n/, 1)[0];
-        assert.ok(firstLine.includes("v0.22.4"), `P2-8: ${f} header must declare v0.22.4, got: ${firstLine}`);
+        assert.ok(firstLine.includes("v0.22.5"), `P2-8: ${f} header must declare v0.22.5, got: ${firstLine}`);
       }
 
       // Real T3 Code host command & shortcut validation (prevents Alt+Shift+F activate() crash)
@@ -10101,7 +10101,7 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
 
         // 3. Static checks: compact-safe Mod+Alt+K, radar UUID fix, centered KPI CSS & empty Home Studio plaque hide
         assert.ok(wSrc.includes('shortcut: "Mod+Alt+K"'), "compact-safe must register Mod+Alt+K");
-        assert.ok(wSrc.includes("if (!isLocalEnvId(initialEnvId))") && wSrc.includes("if (isAuto && !isLocalEnvId(initEnvId))") && wSrc.includes("if (!isLocalEnvId(reqEnvId)) return;"), "web.js must use isLocalEnvId in auto-compact/handoff/pre-distill");
+        assert.ok(wSrc.includes("if (!isLocalEnvId(initialEnvId))") && wSrc.includes("if (isAuto && !isLocalEnvId(initEnvId))") && wSrc.includes("if (!isLocalEnvId(reqEnvId)) {"), "web.js must use isLocalEnvId in auto-compact/handoff/pre-distill");
         assert.ok(wSrc.includes('return { ok: false, reason: "empty-thread" };'), "triggerCompact must guard empty draft threads");
         assert.ok(vSrc.includes('data-t3p-action": "handoff"') && vSrc.includes("ev.altKey"), "vial.js must offer handoff button & Alt+Click quick compact");
         assert.ok(tSrc.includes("localEnvironmentId: snap?.localEnvironmentId"), "toolbox.js must pass localEnvironmentId to Radar tab");
@@ -10239,6 +10239,196 @@ test("v0.21.1 composer finishes, warm-corner, 7-row 182d/project Home Studio, re
           walkTree(simSlots["chat.overlay"](simChat));
           const rCodex = await simSb.__simCompact({ source: "auto" });
           assert.equal(rCodex.ok, true, `Real UUID Codex auto-compact failed: ${JSON.stringify(rCodex)}`);
+        } finally {
+          simHost._dispose?.();
+        }
+      }
+
+      // v0.22.5 regressions: zero-touch real-host auto-compression hardening (7 fixes verified against server.asar)
+      {
+        const eng = await import("../context-engine.mjs");
+        const { t3pResolveCompactionStrategy } = await loadPhysics();
+        const srvSrc25 = await fs.readFile(path.join(ROOT, "server.mjs"), "utf8");
+
+        // 1. Strategy routing: non-Claude drivers running Claude models MUST take lossless handoff (not host-precompute)
+        for (const drv of ["copilot", "cursor", "acp", "antigravity", "dsh-acp", "kiro", "gemini"]) {
+          assert.equal(eng.resolveEngineCompactionStrategy({ driver: drv, model: "claude-sonnet-4" }).track, "handoff", `engine: ${drv} + claude-sonnet-4 must handoff`);
+          assert.equal(t3pResolveCompactionStrategy({ driver: drv, model: "claude-sonnet-4" }).track, "handoff", `physics: ${drv} + claude-sonnet-4 must handoff`);
+        }
+        assert.equal(eng.resolveEngineCompactionStrategy({ driver: "claudeAgent", model: "sonnet-4" }).track, "host-precompute");
+        assert.equal(t3pResolveCompactionStrategy({ driver: "opencode", model: "gpt-5" }).track, "host-precompute");
+        assert.equal(eng.resolveEngineCompactionStrategy({ driver: "", model: "claude-opus-4" }).track, "host-precompute");
+        assert.equal(t3pResolveCompactionStrategy({ driver: "", model: "claude-opus-4" }).track, "host-precompute");
+
+        // 2. server.mjs pre-distill worktreePath & CCR try/catch fault tolerance
+        const pdIdx = srvSrc25.indexOf('t3x.handle("pre-distill"');
+        assert.ok(pdIdx > 0);
+        const pdSlice = srvSrc25.slice(pdIdx, pdIdx + 1800);
+        assert.ok(pdSlice.includes("if (git && git.ok && meta?.worktree_path) git.worktreePath = meta.worktree_path;"), "pre-distill must preserve git.worktreePath");
+        assert.ok(pdSlice.includes("try {\n      ccrRefs = await harvestBulkyItemsToCcr") || /try\s*\{\s*ccrRefs\s*=\s*await\s+harvestBulkyItemsToCcr/.test(pdSlice), "pre-distill must guard harvestBulkyItemsToCcr against SQLITE_BUSY");
+
+        // 3. Full runtime simulation for fixes #2–#6
+        const LOCAL_UUID = "7a11b22c-3344-5566-7788-9900aabbccdd";
+        const REMOTE_UUID = "deadbeef-0000-1111-2222-333344445555";
+        const parts = ["physics.js", "shader.js", "enhance.js", "vial.js", "toolbox.js", "effort.js", "settings.js", "web.js"];
+        const simBundle = (await Promise.all(parts.map((f) => fs.readFile(path.join(ROOT, f), "utf8")))).join("\n;\n")
+          .replace("const triggerCompact = async (opts = {}) => {", "const triggerCompact = globalThis.__s25Compact = async (opts = {}) => {")
+          .replace("const triggerHandoff = async (opts = {}) => {", "const triggerHandoff = globalThis.__s25Handoff = async (opts = {}) => {");
+        const simStore = new Map();
+        const simSlots = {};
+        const simSends = [];
+        const docListeners = {};
+        let simChat = { threadId: "th-other", threadKey: "th-other", projectId: "proj-1", environmentId: LOCAL_UUID, driver: "antigravity", providerInstanceId: "agy-local", model: "claude-sonnet-4", working: false, compacting: false, context: { usedTokens: 10000, maxTokens: 200000 } };
+        const simThreads = [
+          { threadId: "th-other", projectId: "proj-1", environmentId: LOCAL_UUID, instanceId: "agy-local", driver: "antigravity", model: "claude-sonnet-4", runtimeMode: "full-access", title: "Other", status: "idle", running: false },
+          { threadId: "th-bg", projectId: "proj-1", environmentId: LOCAL_UUID, instanceId: "agy-local", driver: "antigravity", model: "claude-sonnet-4", runtimeMode: "full-access", title: "BG Work", status: "running", running: true },
+          { threadId: "th-idle-never", projectId: "proj-1", environmentId: LOCAL_UUID, instanceId: "agy-local", driver: "antigravity", model: "claude-sonnet-4", runtimeMode: "full-access", title: "Old Idle", status: "idle", running: false },
+          { threadId: "th-sub", projectId: "proj-1", environmentId: LOCAL_UUID, instanceId: "agy-local", driver: "antigravity", model: "claude-sonnet-4", runtimeMode: "full-access", title: "Sub Work", status: "idle", running: false },
+          { threadId: "th-codex", projectId: "proj-1", environmentId: LOCAL_UUID, instanceId: "codex-local", driver: "codex", model: "gpt-6.3-astra", runtimeMode: "full-access", title: "Codex Fast", status: "idle", running: false },
+          { threadId: "th-rem25", projectId: "proj-1", environmentId: REMOTE_UUID, instanceId: "codex-remote", driver: "codex", model: "gpt-6.3-astra", runtimeMode: "full-access", title: "Remote", status: "idle", running: false },
+        ];
+        // Duplicate remote + local providers to verify env-scoped selection
+        const simProvs = [
+          { environmentId: REMOTE_UUID, instanceId: "agy-local", driver: "antigravity", enabled: true, runtimeModes: ["approval-required", "full-access"], models: ["claude-sonnet-4"] },
+          { environmentId: LOCAL_UUID, instanceId: "agy-local", driver: "antigravity", enabled: true, runtimeModes: ["approval-required", "full-access"], models: ["claude-sonnet-4"] },
+          { environmentId: LOCAL_UUID, instanceId: "codex-local", driver: "codex", enabled: true, runtimeModes: ["approval-required", "full-access"], models: ["gpt-6.3-astra"] },
+        ];
+        const simProjs = [{ projectId: "proj-1", id: "proj-1", title: "Demo", environmentId: LOCAL_UUID, workspaceRoot: "D:/repo" }];
+        const hookBuf = []; let hIdx = 0;
+        const mReact = {
+          createElement: (type, props, ...ch) => ({ type, props: props || {}, children: ch.flat(Infinity) }),
+          Fragment: (p) => p.children,
+          useState: (init) => { const i = hIdx++; if (!(i in hookBuf)) hookBuf[i] = typeof init === "function" ? init() : init; return [hookBuf[i], (v) => { hookBuf[i] = typeof v === "function" ? v(hookBuf[i]) : v; }]; },
+          useRef: (init) => { const i = hIdx++; if (!(i in hookBuf)) hookBuf[i] = { current: init }; return hookBuf[i]; },
+          useMemo: (fn) => fn(), useCallback: (fn) => fn,
+          useEffect: (fn) => { try { fn(); } catch {} }, useLayoutEffect: (fn) => { try { fn(); } catch {} },
+          useSyncExternalStore: (_, get) => get(),
+        };
+        let localEnvCalls = 0;
+        const simHost = {
+          React: mReact, h: mReact.createElement, lang: () => "zh", useLang: () => "zh", t: (z) => z,
+          register: (s, C) => { simSlots[s] = C; return () => {}; },
+          commands: { register: () => {} },
+          settings: () => {},
+          storage: { get: (k, fb) => (simStore.has(k) ? simStore.get(k) : fb), set: (k, v) => { simStore.set(k, v); return Promise.resolve(); }, subscribe: () => () => {} },
+          composer: { getText: () => "", setText: () => true, insert: () => true, focus: () => {} },
+          agent: {
+            providers: () => simProvs, useProviders: () => simProvs,
+            useEnvironments: () => [], // force cold-start server local-env-id delay!
+            useThreads: () => simThreads, useProjects: () => simProjs, useLimits: () => [],
+            useSend: () => async (req) => { simSends.push(req); return { environmentId: LOCAL_UUID, threadId: "th-c25-" + simSends.length }; },
+            open: () => {},
+          },
+          server: {
+            call: async (name) => {
+              if (name === "local-env-id") {
+                localEnvCalls += 1;
+                await new Promise((r) => setTimeout(r, 90));
+                return { ok: true, localEnvironmentId: LOCAL_UUID };
+              }
+              if (name === "build-capsule" || name === "pre-distill") {
+                return { ok: true, sourceCount: 6, checkpointSaved: true, checkpoint: { id: "cp-25" }, memorySaved: true, capsule: { markdown: "# CAP_V225", estimatedTokens: 100, savedTokens: 90000, compressionRatioPct: 95 } };
+              }
+              if (name === "thread-telemetry") {
+                return { ok: true, summary: { hasExactWindowUsage: true, latestOrdinal: 12, compactionCount: 0, estimatedUsedTokens: 180000 } };
+              }
+              return { ok: true };
+            },
+          },
+          ui: { toast: () => {} },
+          onDispose: (fn) => { simHost._dispose = fn; },
+        };
+        const simSb = vm.createContext({
+          window: { innerWidth: 1280, innerHeight: 800, setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => {}, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, navigator: { clipboard: { writeText: async () => {} } } },
+          document: { hidden: false, documentElement: { clientWidth: 1280, clientHeight: 800, setAttribute: () => {}, removeAttribute: () => {}, style: { setProperty: () => {}, removeProperty: () => {} } }, body: { appendChild: () => {}, querySelector: () => null, querySelectorAll: () => [] }, querySelector: () => null, querySelectorAll: () => [], createElement: () => ({ style: {}, classList: { add: () => {}, remove: () => {}, toggle: () => {} }, setAttribute: () => {}, removeAttribute: () => {}, appendChild: () => {}, remove: () => {}, addEventListener: () => {}, removeEventListener: () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) }), addEventListener: (ev, fn) => { docListeners[ev] = fn; }, removeEventListener: () => {} },
+          navigator: { clipboard: { writeText: async () => {} } },
+          localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+          CustomEvent: function (t, o) { this.type = t; this.detail = o?.detail; },
+          MutationObserver: function () { this.observe = () => {}; this.disconnect = () => {}; },
+          ResizeObserver: function () { this.observe = () => {}; this.disconnect = () => {}; },
+          console, Date, Math, Number, String, Array, Object, Boolean, RegExp, Set, Map, Float32Array, Promise, JSON, URL, Error, parseFloat, parseInt, isFinite, isNaN, setTimeout, clearTimeout,
+          host: simHost,
+        });
+        try {
+          vm.runInContext(simBundle, simSb);
+          const walkTree = (n) => { if (!n || typeof n !== "object") return; if (Array.isArray(n)) return n.forEach(walkTree); if (typeof n.type === "function") try { walkTree(n.type(n.props || {})); } catch {} if (n.children) walkTree(n.children); };
+          const renderAll = () => { hIdx = 0; walkTree(simSlots.app({})); walkTree(simSlots["chat.overlay"](simChat)); };
+
+          // 3a. Cold-start delayed local-env-id (90ms): auto-compact awaits and succeeds; remote UUID stays blocked
+          simChat = { threadId: "th-codex", threadKey: "th-codex", projectId: "proj-1", environmentId: LOCAL_UUID, driver: "codex", providerInstanceId: "codex-local", model: "gpt-6.3-astra", working: false, compacting: false, context: { usedTokens: 430000, maxTokens: 490200 } };
+          renderAll();
+          const rCold = await simSb.__s25Compact({ source: "auto" });
+          assert.equal(rCold.ok, true, `Cold-start delayed local-env-id must succeed: ${JSON.stringify(rCold)}`);
+          assert.ok(localEnvCalls >= 1);
+
+          // Confirmed remote UUID still blocked
+          simChat = { threadId: "th-rem25", threadKey: "th-rem25", projectId: "proj-1", environmentId: REMOTE_UUID, driver: "codex", providerInstanceId: "codex-remote", model: "gpt-6.3-astra", working: false, compacting: false, context: { usedTokens: 430000, maxTokens: 490200 } };
+          renderAll();
+          const rRem25 = await simSb.__s25Compact({ source: "auto" });
+          assert.equal(rRem25.ok, false);
+          assert.equal(rRem25.reason, "remote-environment-unsupported");
+
+          // 3b. Fast-drop compaction resolution (without flashing compacting:true) + post-recovery cooldown reset
+          simChat = { threadId: "th-codex", threadKey: "th-codex", projectId: "proj-1", environmentId: LOCAL_UUID, driver: "codex", providerInstanceId: "codex-local", model: "gpt-6.3-astra", working: false, compacting: false, context: { usedTokens: 170000, maxTokens: 490200 } };
+          renderAll(); // drops 430K -> 170K (34.7% < 72%), resolves active autoCompactByThread & clears cooldown!
+          simChat = { ...simChat, context: { usedTokens: 440000, maxTokens: 490200 } };
+          renderAll(); // climbs back to 89.8% inside <10 min -> allowed to auto-compact again!
+          const sendsBeforeBurst = simSends.length;
+          const rBurst = await simSb.__s25Compact({ source: "auto" });
+          assert.equal(rBurst.ok, true, `Verified recovery below 72% must reset cooldown for new burst: ${JSON.stringify(rBurst)}`);
+          assert.equal(simSends.length, sendsBeforeBurst + 1);
+
+          // Shallow drop staying above 72% (440K -> 400K = 81.6%) keeps cooldown enforced!
+          simChat = { ...simChat, context: { usedTokens: 400000, maxTokens: 490200 } };
+          renderAll();
+          simChat = { ...simChat, context: { usedTokens: 445000, maxTokens: 490200 } };
+          renderAll();
+          // (Even if called via triggerHandoff auto guard, cooldown/plateau applies while active Codex compact may also be in-flight)
+          const rInFlightOrWait = await simSb.__s25Compact({ source: "auto" });
+          assert.equal(rInFlightOrWait.ok, false);
+
+          // 3c. Background-finished thread handoff (plus stale lastError ignored when lastRunStatus==="completed") & multi-env provider scoping
+          simChat = { threadId: "th-other", threadKey: "th-other", projectId: "proj-1", environmentId: LOCAL_UUID, driver: "antigravity", providerInstanceId: "agy-local", model: "claude-sonnet-4", working: false, compacting: false, context: { usedTokens: 10000, maxTokens: 200000 } };
+          renderAll(); // observes th-bg as running:true
+          const sendsBeforeBg = simSends.length;
+          // Old never-run idle thread must NOT auto-handoff when opened
+          simChat = { threadId: "th-idle-never", threadKey: "th-idle-never", projectId: "proj-1", environmentId: LOCAL_UUID, driver: "antigravity", providerInstanceId: "agy-local", model: "claude-sonnet-4", working: false, compacting: false, context: { usedTokens: 185000, maxTokens: 200000 } };
+          renderAll();
+          await new Promise((r) => setTimeout(r, 40));
+          assert.equal(simSends.length, sendsBeforeBg, "Switching to an old never-run idle thread must NOT trigger auto-handoff");
+
+          // Now th-bg completes in the background with a stale lastError + lastRunStatus==="completed"
+          simThreads[1].running = false;
+          simThreads[1].status = "idle";
+          simThreads[1].lastRunStatus = "completed";
+          simThreads[1].lastError = "old transient error from turn 2";
+          renderAll(); // HostThreadsReader records bgJustFinishedAtByThread for th-bg
+          simChat = { threadId: "th-bg", threadKey: "th-bg", projectId: "proj-1", environmentId: LOCAL_UUID, driver: "antigravity", providerInstanceId: "agy-local", model: "claude-sonnet-4", working: false, compacting: false, context: { usedTokens: 185000, maxTokens: 200000 } };
+          renderAll();
+          await new Promise((r) => setTimeout(r, 60));
+          assert.equal(simSends.length, sendsBeforeBg + 1, "Returning to a background-finished thread must auto-handoff once (even with stale lastError after completed & duplicate multi-env providers)");
+          assert.ok(simSends[simSends.length - 1].text.includes("CAP_V225"));
+
+          // 3d. Active subagents block auto-handoff until completion
+          const sendsBeforeSub = simSends.length;
+          simChat = { threadId: "th-sub", threadKey: "th-sub", projectId: "proj-1", environmentId: LOCAL_UUID, driver: "antigravity", providerInstanceId: "agy-local", model: "claude-sonnet-4", working: false, compacting: false, subagents: [{ id: "sub-1", status: "running" }], context: { usedTokens: 185000, maxTokens: 200000 } };
+          renderAll();
+          const rSubBusy = await simSb.__s25Compact({ source: "auto" });
+          assert.equal(rSubBusy.ok, false);
+          assert.equal(rSubBusy.reason, "working", "Active subagent must block auto-handoff");
+          simChat = { ...simChat, subagents: [{ id: "sub-1", status: "completed" }] };
+          renderAll();
+          await new Promise((r) => setTimeout(r, 60));
+          assert.equal(simSends.length, sendsBeforeSub + 1, "Completing subagent must trigger auto-handoff automatically");
+
+          // 3e. Continuous typing deferment & safety cap
+          simChat = { threadId: "th-idle-never", threadKey: "th-idle-never", projectId: "proj-1", environmentId: LOCAL_UUID, driver: "antigravity", providerInstanceId: "agy-local", model: "claude-sonnet-4", working: false, compacting: false, context: { usedTokens: 185000, maxTokens: 200000 } };
+          renderAll();
+          docListeners.input?.({ target: { closest: () => ({}) } });
+          const rDef1 = await simSb.__s25Handoff({ source: "auto", _typingDeferCount: 2 });
+          assert.equal(rDef1.reason, "typing-deferred");
+          const rDefCap = await simSb.__s25Handoff({ source: "auto", _typingDeferCount: 18 });
+          assert.equal(rDefCap.reason, "typing-deferred-cap");
         } finally {
           simHost._dispose?.();
         }

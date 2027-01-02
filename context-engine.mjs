@@ -1,4 +1,4 @@
-// MIT License — Prism Context Engine v0.22.4
+// MIT License — Prism Context Engine v0.22.5
 // Pure ESM, zero Node/DOM/UI dependencies. Drop-in portable context X-Ray,
 // deterministic 0-token pruning, 6-section structured Memory Capsule builder,
 // secret redaction, and 3-track per-engine compaction router.
@@ -14,7 +14,7 @@
 //     redactSecrets,
 //   } from "./context-engine.mjs";
 
-export const CONTEXT_ENGINE_VERSION = "0.22.4";
+export const CONTEXT_ENGINE_VERSION = "0.22.5";
 
 // >>> PRISM_REDACT_EXPORT_BEGIN (single source synced into physics.js)
 const _CRED_KEY_STEM = "(?:[A-Za-z][A-Za-z0-9_-]{0,32}[_-])?(?:secret[_-]?access[_-]?key|access[_-]?key(?:[_-]?id)?|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|pwd|token|secret)";
@@ -2526,13 +2526,15 @@ export function resolveEngineCompactionStrategy(opts = {}) {
   const compactionCount = Math.max(0, Number(opts.compactionCount) || 0);
   const unsupported = Boolean(opts.unsupported);
   const preferHandoff = Boolean(opts.preferHandoff);
-  const hasHostAutoCompact =
-    Boolean(opts.hasHostAutoCompact) ||
+  const isHostCompactDriver =
     /^claude(?:[-_]?agent|[-_]?code)?$/i.test(driverRaw) ||
     driverRaw === "opencode" ||
     driverRaw === "opencode2" ||
-    driverRaw === "pi" ||
-    /(?:^|[-_/])(?:claude|sonnet|opus|haiku)\b/i.test(modelRaw);
+    driverRaw === "pi";
+  const hasHostAutoCompact =
+    Boolean(opts.hasHostAutoCompact) ||
+    isHostCompactDriver ||
+    (!driverRaw && /(?:^|[-_/])(?:claude|sonnet|opus|haiku)\b/i.test(modelRaw));
 
   if (preferHandoff || unsupported || compactionCount >= 2) {
     return {
@@ -2554,7 +2556,7 @@ export function resolveEngineCompactionStrategy(opts = {}) {
       compactionCount,
     };
   }
-  if (hasHostAutoCompact && driverRaw !== "antigravity" && driverRaw !== "acpregistry" && driverRaw !== "dsh-acp") {
+  if (hasHostAutoCompact) {
     return {
       track: "host-precompute",
       reason: "host-auto-compact",
